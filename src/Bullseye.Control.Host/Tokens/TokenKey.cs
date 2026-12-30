@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -33,7 +34,7 @@ public static class TokenKey
     /// False for what cannot be a key. An old key has nothing to check, so anything of its length is left to the database, one that happens
     /// to begin like a new key too.
     /// </summary>
-    public static bool LooksRight(string? presented) => presented?.Length switch
+    public static bool LooksRight([NotNullWhen(true)] string? presented) => presented?.Length switch
     {
         OldLength => true,
         Length => presented.StartsWith(Prefix, StringComparison.Ordinal)

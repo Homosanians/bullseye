@@ -7,6 +7,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.HomeAway;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -80,13 +81,13 @@ public static class ModesApi
 
         modes.MapGet(string.Empty, (ModeClock clock) => Results.Ok(Model(clock)))
             .WithName("GetModes")
-            .AcceptsModeToken()
+            .AcceptsModeToken(TokenRights.SeeMode)
             .RequireAccess(AccessAction.UseApp)
             .Produces<ModesModel>();
 
         modes.MapPut("active", SwitchAsync)
             .WithName("SwitchMode")
-            .AcceptsModeToken()
+            .AcceptsModeToken(TokenRights.SwitchMode)
             .RequireAccess(AccessAction.SwitchMode)
             .TakesJson<SwitchModeRequest>()
             .Produces<ModesModel>()
@@ -101,7 +102,7 @@ public static class ModesApi
                 return Results.Ok(Model(clock));
             })
             .WithName("BackToModeSchedule")
-            .AcceptsModeToken()
+            .AcceptsModeToken(TokenRights.SwitchMode)
             .RequireAccess(AccessAction.SwitchMode)
             .Produces<ModesModel>();
 
@@ -238,9 +239,16 @@ public static class ModesApi
         return errors.Count > 0 ? (null, errors) : (new SuggestedPlaces(whole, zoned), errors);
     }
 
+    /// <summary>What a mode token may do: see the mode and switch it.</summary>
+    private const TokenRights ModeRights = TokenRights.SeeMode | TokenRights.SwitchMode;
+
+    /// <summary>The tokens that are the mode's alone. One that may do more is not shown here, where it would pass for less than it is.</summary>
+    private static IEnumerable<AccessToken> OfTheMode(AccessTokens tokens) =>
+        tokens.List().Where(token => token.Rights != TokenRights.None && (token.Rights & ~ModeRights) == TokenRights.None);
+
     private static void MapTokens(RouteGroupBuilder modes)
     {
-        modes.MapGet("tokens", (ModeTokens tokens) => Results.Ok(new ModeTokensModel([.. tokens.List().Select(TokenModel)])))
+        modes.MapGet("tokens", (AccessTokens tokens) => Results.Ok(new ModeTokensModel([.. OfTheMode(tokens).Select(TokenModel)])))
             .WithName("ListModeTokens")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces<ModeTokensModel>();
@@ -255,9 +263,9 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, ModeTokens tokens) =>
+        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, AccessTokens tokens) =>
             {
-                if (tokens.Revoke(tokenId) is not { } revoked)
+                if (!OfTheMode(tokens).Any(token => string.Equals(token.Id, tokenId, StringComparison.Ordinal)) || tokens.Revoke(tokenId) is not { } revoked)
                 {
                     return Problems.Missing("The token");
                 }
@@ -271,7 +279,7 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<IResult> CreateTokenAsync(HttpContext context, ModeTokens tokens)
+    private static async Task<IResult> CreateTokenAsync(HttpContext context, AccessTokens tokens)
     {
         JsonBody.Read<CreateModeTokenRequest> body = await JsonBody.ReadAsync<CreateModeTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -280,13 +288,13 @@ public static class ModesApi
         }
 
         string name = body.Value!.Name?.Trim() ?? string.Empty;
-        if (name.Length == 0 || name.Length > ModeTokens.MaxNameLength || name.Any(char.IsControl))
+        if (name.Length == 0 || name.Length > AccessTokens.MaxNameLength || name.Any(char.IsControl))
         {
-            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {ModeTokens.MaxNameLength} characters."));
+            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {AccessTokens.MaxNameLength} characters."));
         }
 
         UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, user.Id, user.Name) is not { } made)
+        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name) is not { } made)
         {
             return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
@@ -295,10 +303,10 @@ public static class ModesApi
 
         // The one answer that holds the secret: kept by no cache on the way.
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Secret), statusCode: StatusCodes.Status201Created);
+        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Key), statusCode: StatusCodes.Status201Created);
     }
 
-    private static ModeTokenModel TokenModel(ModeToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
+    private static ModeTokenModel TokenModel(AccessToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
 
     private static async Task<IResult> SwitchAsync(HttpContext context, ModeClock clock)
     {

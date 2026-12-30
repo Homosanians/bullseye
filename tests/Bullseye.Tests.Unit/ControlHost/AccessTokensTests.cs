@@ -354,12 +354,12 @@ public sealed class AccessTokensTests : IDisposable
         (_, string all) = Make("All", TokenRights.Read);
         _time.Advance(TimeSpan.FromDays(2));
 
+        // It goes as the camera does, though its footage and its id are kept for a while.
         _cameras.Delete("gate");
-        Assert.True(_cameras.ReleaseRetiredId("gate"));
-
         Assert.Equal(["yard"], _tokens.Verify(both)!.Cameras!);
         Assert.Empty(_tokens.Verify(one)!.Cameras!);
         Assert.Null(_tokens.Verify(all)!.Cameras);
+        Assert.True(_cameras.ReleaseRetiredId("gate"));
 
         // A new camera takes the id: only a token for all cameras reaches it, and an expired one that is extended does not either.
         AddCamera("gate");

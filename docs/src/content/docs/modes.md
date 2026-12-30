@@ -236,7 +236,9 @@ home.
 **New token**, names it after what will use it and presses **Create**. The next dialog
 shows the token once, with **Copy** and the three addresses it may call. Copy it then: Bullseye
 keeps only a hash of it (SHA-256) and cannot show it again. If it is lost, revoke it and make a
-new one. The card lists each token with when it was made, by which admin, and when it was last used.
+new one. A new token starts with `bse_`; one made by an earlier version has no such start and goes on
+working. The card lists each token with when it was made, by which admin, and when it was last used
+(written at most once a minute).
 
 **What a token can do.** It reads the mode and switches it, and nothing else:
 

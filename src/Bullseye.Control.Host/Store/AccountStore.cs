@@ -923,10 +923,10 @@ public sealed class AccountStore
     public UserRecord UpdateUser(string userId, UserChange change) => UpdateUser(userId, change, out _);
 
     /// <summary>
-    /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the mode tokens they made, revoked in
-    /// the same transaction, whose names <paramref name="revokedModeTokens"/> gives.
+    /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the access tokens they made, revoked in
+    /// the same transaction, whose names <paramref name="revokedTokens"/> gives.
     /// </summary>
-    public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<string> revokedModeTokens)
+    public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<string> revokedTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentNullException.ThrowIfNull(change);
@@ -1000,7 +1000,7 @@ public sealed class AccountStore
             int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
             if (current.Role == Role.Admin && role != Role.Admin)
             {
-                revoked = HomeAway.ModeTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+                revoked = Tokens.AccessTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             }
 
             if (role != current.Role && Notifications.SubscriptionSync.Switched(connection, transaction))
@@ -1023,7 +1023,8 @@ public sealed class AccountStore
             }, sessions);
         });
         EndedOnPurpose(ended, EndedByUserChange);
-        revokedModeTokens = revoked;
+        revokedTokens = revoked;
+        TellOfTokens(revoked);
         return updated;
     }
 
@@ -1033,10 +1034,10 @@ public sealed class AccountStore
     public bool DeleteUser(string userId) => DeleteUser(userId, out _);
 
     /// <summary>
-    /// <see cref="DeleteUser(string)"/>, revoking the mode tokens the user made in the same transaction (their rows stay, for
-    /// the audit); <paramref name="revokedModeTokens"/> gives their names.
+    /// <see cref="DeleteUser(string)"/>, revoking the access tokens the user made in the same transaction (their rows stay, for
+    /// the audit); <paramref name="revokedTokens"/> gives their names.
     /// </summary>
-    public bool DeleteUser(string userId, out IReadOnlyList<string> revokedModeTokens)
+    public bool DeleteUser(string userId, out IReadOnlyList<string> revokedTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         IReadOnlyList<string> revoked = [];
@@ -1054,11 +1055,12 @@ public sealed class AccountStore
 
             int sessions = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId));
             Execute(connection, transaction, "DELETE FROM users WHERE id = $user;", ("$user", userId));
-            revoked = HomeAway.ModeTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+            revoked = Tokens.AccessTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             return (true, sessions);
         });
-        revokedModeTokens = revoked;
+        revokedTokens = revoked;
         EndedOnPurpose(ended, EndedByDeletion);
+        TellOfTokens(revoked);
         if (deleted)
         {
             UserDeleted?.Invoke(userId);
@@ -1072,6 +1074,19 @@ public sealed class AccountStore
     /// their wrong-detection marks stay, the dataset being the box's).
     /// </summary>
     public event Action<string>? UserDeleted;
+
+    /// <summary>
+    /// Raised after a change that revoked a user's access tokens is committed; it becomes <see cref="Tokens.AccessTokens.Ended"/>.
+    /// </summary>
+    public event Action? TokensRevoked;
+
+    private void TellOfTokens(IReadOnlyList<string> revoked)
+    {
+        if (revoked.Count > 0)
+        {
+            TokensRevoked?.Invoke();
+        }
+    }
 
     /// <summary>
     /// Makes an invite for a user: a random 256-bit token, stored only as its SHA-256, good for
