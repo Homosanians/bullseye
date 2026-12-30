@@ -420,6 +420,20 @@ public sealed class AccessTokensTests : IDisposable
         Assert.Equal("0", Stamps());
     }
 
+    [Fact]
+    public void A_token_used_a_moment_ago_is_refused_once_it_is_revoked()
+    {
+        (AccessToken made, string key) = Make();
+        CountStamps();
+        Assert.NotNull(Used(key));
+        AccessToken checkedJustNow = _tokens.Verify(key)!;
+
+        _tokens.Revoke(made.Id);
+
+        Assert.Null(_tokens.Use(checkedJustNow));
+        Assert.Equal("1", Stamps());
+    }
+
     /// <summary>The key's token once it is let in and used; null when it is not.</summary>
     private AccessToken? Used(string key) => _tokens.Verify(key) is { } token ? _tokens.Use(token) : null;
 
@@ -511,6 +525,21 @@ public sealed class AccessTokensTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => _accounts.DeleteUser(ada.Id));
 
         Assert.Equal([ada.Id], deleted);
+    }
+
+    [Fact]
+    public void A_listener_that_fails_on_the_deletion_does_not_keep_the_end_of_the_tokens_from_being_told()
+    {
+        _accounts.CreateFirstAdmin("Root", Password);
+        UserRecord ada = Admin("Ada");
+        Make(by: ada.Id);
+        int told = 0;
+        _accounts.UserDeleted += _ => throw new InvalidOperationException("The logs would not open.");
+        _accounts.TokensRevoked += () => told++;
+
+        Assert.Throws<InvalidOperationException>(() => _accounts.DeleteUser(ada.Id));
+
+        Assert.Equal(1, told);
     }
 
     [Fact]

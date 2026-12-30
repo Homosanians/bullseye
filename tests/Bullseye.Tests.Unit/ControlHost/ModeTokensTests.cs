@@ -221,6 +221,37 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
+    public async Task A_token_revoked_on_its_requests_way_to_the_route_is_refused_there()
+    {
+        string? revoke = null;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+            app.Use(async (context, next) =>
+            {
+                // After the key was checked and before the route decides.
+                if (context.Token() is { } token && token.Id == revoke)
+                {
+                    app.Services.GetRequiredService<AccessTokens>().Revoke(token.Id);
+                }
+
+                await next(context);
+            }));
+        await AuditHooksTests.StartAuditAsync(host);
+        await UsersApiTests.SignInAdminAsync(host);
+        (string id, string key) = await MakeAsync(host, "Door keypad", TokenRights.SeeMode);
+        HttpClient keypad = Bearer(host, key);
+
+        // Its last use is written now, so the next request has none to write.
+        Assert.Equal(HttpStatusCode.OK, (await keypad.GetAsync(Modes)).StatusCode);
+        revoke = id;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await keypad.GetAsync(Modes)).StatusCode);
+
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Equal(
+            "Door keypad was refused GET api/v1/modes/: it was revoked or has expired.",
+            Assert.Single(rows, row => row.Action == AuditActions.AccessRefused).Description);
+    }
+
+    [Fact]
     public async Task SecretShownOnce()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

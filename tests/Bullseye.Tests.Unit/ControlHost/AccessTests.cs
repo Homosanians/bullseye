@@ -145,8 +145,10 @@ public class AccessTests
         {
             RouteGroupBuilder api = app.MapApi();
 
-            // No action stated; one that no token may do; one not marked for tokens; one whose filter asks about the session alone.
+            // No action stated; one that is stated and that no filter decides on; one that no token may do; one not marked for tokens; one
+            // whose filter asks about the session alone.
             api.MapGet("forgotten", () => ++ran).AcceptsToken();
+            api.MapGet("stated", () => ++ran).AcceptsToken().WithMetadata(new Access.ActionMetadata(AccessAction.SeeMode));
             api.MapGet("never", () => ++ran).AcceptsToken().RequireAccess(AccessAction.ChangeSystemSettings);
             api.MapGet("unmarked", () => ++ran).RequireAccess(AccessAction.SeeMode);
             api.MapGet("hides/{id}", () => ++ran).AcceptsToken().RequireCameraAccess(AccessAction.ViewEvents);
@@ -155,7 +157,7 @@ public class AccessTests
 
         foreach (HttpClient program in await ProgramsAsync(host, TokenRightRules.All))
         {
-            foreach (string path in new[] { "api/v1/forgotten", "api/v1/never", "api/v1/unmarked", "api/v1/hides/gate" })
+            foreach (string path in new[] { "api/v1/forgotten", "api/v1/stated", "api/v1/never", "api/v1/unmarked", "api/v1/hides/gate" })
             {
                 Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await program.GetAsync(path)).StatusCode));
             }
