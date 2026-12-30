@@ -289,12 +289,11 @@ interface Chart {
   title: string;
   unit: string;
   areas: ChartSeries[];
-  stacked?: boolean;
 }
 
 /**
- * The open row's charts: load (CPU and accelerator stacked), a module's work on old footage (a part of that load, so a chart of its
- * own and never stacked on it), work, skipped, job time, then each own figure.
+ * The open row's charts: load (CPU and accelerator, two devices, each read from zero), a module's work on old footage (a part of that
+ * load, so a chart of its own), work, skipped, job time, then each own figure.
  */
 function chartsOf(
   t: Translate,
@@ -326,7 +325,6 @@ function chartsOf(
       key: 'load',
       title: t('aiLoad.chartLoad'),
       unit: 's/min',
-      stacked: true,
       areas: [
         { key: 'cpu', label: t('aiLoad.cpu'), color: 1, values: values('cpu') },
         {
@@ -513,7 +511,6 @@ export function AiLoadDetails({ source }: { source: AiLoadSource }): JSX.Element
                 startMs={first.startUnixMs}
                 stepMs={first.stepMs}
                 areas={chart.areas}
-                stacked={chart.stacked}
                 leftUnit={chart.unit}
               />
             </Card>

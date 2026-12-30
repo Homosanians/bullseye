@@ -4044,7 +4044,7 @@ function AiLoadPattern() {
     <Block
       id="ai-load"
       title="AI load"
-      rule="System, AI load (patterns/system.md, AI load): a row for the detector and each module, measured by the AI service around every job. Its state is a dot and a word (Active now success, Loaded info, Idle neutral, Failed and Stuck danger, far over its usual a warning dot with quiet words after the state); CPU and accelerator in seconds a minute, memory, work, skipped, and the day as a Sparkline. A row opens onto its other facts, the module's own figures and its charts over the day. Don't: a TimeChart in a cell, or a coloured state word."
+      rule="System, AI load (patterns/system.md, AI load): a row for the detector and each module, measured by the AI service around every job. Its state is a dot and a word (Active now success, Loaded info, Idle neutral, Failed and Stuck danger, far over its usual a warning dot with quiet words after the state); CPU and accelerator in seconds a minute, memory, work, skipped, and the day as a Sparkline. A row opens onto its other facts, the module's own figures and its charts over the day. A chart's tooltip lists its series as they are drawn at that moment, highest first; one at 0 is under every one that has a height. Don't: a TimeChart in a cell, a coloured state word, or Accelerator 0 s/min listed above CPU 17.5 s/min."
     >
       <AiLoadSpecimen />
     </Block>

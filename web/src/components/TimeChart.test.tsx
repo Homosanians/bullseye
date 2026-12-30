@@ -117,7 +117,7 @@ test('arrow keys move the crosshair and the tooltip names each series with its v
 
   await user.keyboard('{ArrowRight}');
   expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(1);
-  expect(rows(container)).toEqual(['RecordingNot measured yet', 'Detection7%', 'Load average3']);
+  expect(rows(container)).toEqual(['Detection7%', 'RecordingNot measured yet', 'Load average3']);
 
   await user.keyboard('{ArrowLeft}');
   expect(rows(container)).toEqual(['Recording20%', 'Detection6%', 'Load average2']);
@@ -150,6 +150,85 @@ test('a stacked chart lists its areas from the top of the stack down, the right-
 
   const items = screen.getAllByRole('listitem').map((item) => item.textContent);
   expect(items).toEqual(['Detection', 'Recording', 'Load averageright scale']);
+});
+
+test('overlapping areas are listed as high as they are drawn at that moment: the highest first, a zero last', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <TimeChart
+      label="Load"
+      startMs={START}
+      stepMs={STEP}
+      areas={[
+        { key: 'cpu', label: 'CPU', color: 1, values: [17.5, 0, 20] },
+        { key: 'accelerator', label: 'Accelerator', color: 2, values: [0, 40, 80] },
+      ]}
+      leftUnit="s/min"
+    />,
+  );
+
+  await user.tab();
+  await user.keyboard('{ArrowLeft}');
+  expect(rows(container)).toEqual(['Accelerator80 s/min', 'CPU20 s/min']);
+  await user.keyboard('{ArrowLeft}');
+  expect(rows(container)).toEqual(['Accelerator40 s/min', 'CPU0 s/min']);
+  await user.keyboard('{ArrowLeft}');
+  expect(rows(container)).toEqual(['CPU17.5 s/min', 'Accelerator0 s/min']);
+});
+
+test('a stacked area of zero has no place in the stack: it is listed under the others and draws no line on them', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={START}
+      stepMs={STEP}
+      areas={[
+        { key: 'rec', label: 'Recording', color: 1, values: [10, 10, 10, 10, 10] },
+        { key: 'det', label: 'Detection', color: 2, values: [0, 0, 0, 0, 0] },
+        { key: 'other', label: 'Other', color: 3, values: [4, 4, 4, 4, 4] },
+      ]}
+      stacked
+      line={load}
+      leftUnit="%"
+    />,
+  );
+
+  await user.tab();
+  await user.keyboard('{ArrowLeft}');
+  expect(rows(container)).toEqual([
+    'Other4%',
+    'Recording10%',
+    'Detection0%',
+    'Load averageNot measured yet',
+  ]);
+  const edges = [...container.querySelectorAll(`path.${cssClass(styles, 'edge')}`)].map((edge) =>
+    edge.getAttribute('d'),
+  );
+  expect(edges).toHaveLength(3);
+  expect(edges[0]).not.toBe('');
+  expect(edges[1]).toBe('');
+  expect(edges[2]).not.toBe('');
+});
+
+test('a stacked area that rises from zero draws its line from the moment before', () => {
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={START}
+      stepMs={STEP}
+      areas={[
+        { key: 'rec', label: 'Recording', color: 1, values: [10, 10, 10, 10, 10] },
+        { key: 'det', label: 'Detection', color: 2, values: [0, 0, 0, 5, 5] },
+      ]}
+      stacked
+      leftUnit="%"
+    />,
+  );
+
+  // Five moments over a plot 1000 wide: the third is at 500.
+  const edge = container.querySelectorAll(`path.${cssClass(styles, 'edge')}`)[1];
+  expect(edge?.getAttribute('d')).toMatch(/^M500,/);
 });
 
 test('pointer events move and clear the crosshair, a finger keeps it until a tap outside', () => {
