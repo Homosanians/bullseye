@@ -255,6 +255,11 @@ token cannot see cameras, footage, events, users or settings, and cannot change 
 mode. Such a refusal writes **Access refused** to the audit log, one row per address and route
 within a minute, with a count.
 
+The answer is the one a signed-in user gets, except that a token is not told who switched the mode:
+`manual.by` is always `null` for it. A token that was not given the right a request needs is refused
+with 403, and `right` in the answer names what is missing: `see_mode` or `switch_mode`. A token made
+under **Settings › Modes** has both.
+
 **Which hold.** A presence automation usually wants `"indefinite"`: the switch then holds until
 the automation switches again or goes back to the schedule. With `"schedule"` the next hour where
 the schedule changes mode ends it.
@@ -280,12 +285,16 @@ The caller must trust Bullseye's certificate: see
 
 **What is logged.** A switch by a token is logged like any other, naming the token: "Away,
 switched by Door keypad, until changed." The audit row **Switched the mode** names the token
-and the address it came from. The token itself is never logged, stored or shown again.
+and the address it came from, and so does **Access refused** when a token that works is refused for
+want of a right. **Last used** counts only requests that were let in. The token itself is never
+logged, stored or shown again.
 
 **Revoke.** **Revoke** on a token's row asks first, then revokes it. The next request with it is
 refused (401); one already being answered finishes. Deleting an admin revokes every token they
-made, and the audit log says so. A revoked token leaves the list, but Bullseye keeps its row (name,
-maker, dates, never the secret) for the audit, and its name can be used again.
+made, and the audit log says so; so does making them something less than an admin. Disabling an
+admin revokes nothing: their tokens are refused (401) while they are disabled, and work again once
+they are enabled. A revoked token leaves the list, but Bullseye keeps its row (name, maker, dates,
+never the secret) for the audit, and its name can be used again.
 
 **Wrong tokens.** A wrong or revoked token is refused with 401 and written to the audit log.
 Wrong tokens are counted per address (an IPv6 address by its /64), with the rules of sign-in but
@@ -293,7 +302,9 @@ in a count of their own, so they never slow down a sign-in. After five, the addr
 seconds, then twice as long after each further wrong token, up to 15 minutes. Every token is still
 checked first, wait or not: a right one is let in at once, whatever else comes from its address,
 and a wrong one sent during the wait answers 429 with `Retry-After` instead of 401 and is not
-counted again. The server log says each kind of refusal once a minute per address.
+counted again. A token that works but lacks a right, or whose maker is disabled, is no wrong token
+and is not counted. The server log says each kind of refusal once a minute per address, or per token
+when it is known.
 
 ## What is logged
 

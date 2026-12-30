@@ -390,10 +390,10 @@ public static class UsersApi
         string what = fields.Count == 0 ? "nothing" : string.Join(", ", fields);
         context.Record(context.Audit(AuditActions.UserChanged, $"{admin.Name} changed {updated.Name}: {what}.", target: updated.Name));
 
-        // An admin no more: the mode tokens they made were revoked in the same change.
+        // An admin no more: the access tokens they made were revoked in the same change.
         foreach (string revoked in revokedTokens)
         {
-            context.Record(AuditActions.SettingsChanged, $"{updated.Name} is no longer an admin, so the mode token {revoked} was revoked.");
+            context.Record(AuditActions.SettingsChanged, $"{updated.Name} is no longer an admin, so the access token {revoked} was revoked.");
         }
 
         return Results.Ok(UserSummaryModel.Of(updated, admin.Id, registry.Features));
@@ -427,10 +427,10 @@ public static class UsersApi
         ControlLog.UserDeleted(logger, admin.Name, userId);
         context.Record(context.Audit(AuditActions.UserDeleted, $"{admin.Name} deleted {deletedName ?? "a user"}.", target: deletedName));
 
-        // The mode tokens the user made went with them, in the same transaction: revoked, their rows kept for the audit.
+        // The access tokens the user made went with them, in the same transaction: revoked, their rows kept for the audit.
         foreach (string revoked in revokedTokens)
         {
-            context.Record(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the mode token {revoked}.");
+            context.Record(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the access token {revoked}.");
         }
 
         return Results.NoContent();

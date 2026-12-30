@@ -134,9 +134,10 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// The token whose key is <paramref name="presented"/>, with its last use written when the last one is a minute old; null when there is
-    /// none, or it was revoked or has expired. What cannot be a key is refused without the database. Any other is compared with every stored
-    /// hash in constant time, those of revoked and expired tokens too, so the time taken says nothing of which nor how close.
+    /// The token whose key is <paramref name="presented"/>; null when there is none, or it was revoked or has expired. What cannot be a key
+    /// is refused without the database. Any other is compared with every stored hash in constant time, those of revoked and expired tokens
+    /// too, so the time taken says nothing of which nor how close. Nothing is written: whether the token may do what it is here for is not
+    /// known yet, and <see cref="Use"/> says that it was let in.
     /// </summary>
     public AccessToken? Verify(string? presented)
     {
@@ -145,21 +146,27 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
             return null;
         }
 
-        using (SqliteConnection connection = database.Connect())
+        using SqliteConnection connection = database.Connect();
+        return FindLive(connection, null, id, time.GetUtcNow());
+    }
+
+    /// <summary>
+    /// Writes that the token, just verified, was let in, when its last use is a minute old, and answers it as it is then; null when it was
+    /// revoked or has expired since, and the request is to be refused after all.
+    /// </summary>
+    public AccessToken? Use(AccessToken token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (!IsStampDue(token, time.GetUtcNow()))
         {
-            DateTimeOffset now = time.GetUtcNow();
-            AccessToken? found = FindLive(connection, null, id, now);
-            if (found is null || !IsStampDue(found, now))
-            {
-                return found;
-            }
+            return token;
         }
 
         // Looked at again where no one else writes: it may have been revoked meanwhile, or another request may have written the use.
         return database.Write((connection, transaction) =>
         {
             DateTimeOffset now = time.GetUtcNow();
-            AccessToken? found = FindLive(connection, transaction, id, now);
+            AccessToken? found = FindLive(connection, transaction, token.Id, now);
             if (found is null || !IsStampDue(found, now))
             {
                 return found;
@@ -169,14 +176,11 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
             command.Transaction = transaction;
             command.CommandText = "UPDATE access_tokens SET last_used = $now WHERE id = $id;";
             command.Parameters.AddWithValue("$now", Text(now));
-            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$id", found.Id);
             command.ExecuteNonQuery();
             return found with { LastUsed = now };
         });
     }
-
-    /// <summary>Writes that the token was used, and answers it as it is now; null when it has ended since.</summary>
-    public AccessToken? Use(AccessToken token) => token;
 
     /// <summary>
     /// Gives a token another expiry, or none, and answers it; null when there is no such token or it was revoked. An expired one is let in

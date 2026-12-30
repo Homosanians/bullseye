@@ -1509,7 +1509,7 @@ export function isAuditEntry(value: unknown): value is AuditEntryModel {
     isRecord(value) &&
     isString(value.id) &&
     isIso(value.at) &&
-    (value.actorKind === 'user' || value.actorKind === 'share' || value.actorKind === 'system') &&
+    isOneOf(['user', 'token', 'share', 'system'], value.actorKind) &&
     isNullable(isString)(value.actorName) &&
     isString(value.action) &&
     (value.outcome === 'done' || value.outcome === 'refused') &&

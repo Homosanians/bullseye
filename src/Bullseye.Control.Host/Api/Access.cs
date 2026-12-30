@@ -13,8 +13,9 @@ namespace Bullseye.Control.Host.Api;
 /// the container's health check, the invite and share-link routes (a token is the proof), the sign-in form's words, the local
 /// CA's public certificate and a camera's event notifications. A route that forgets to say what it does still needs a session.
 /// The OpenAPI document, the one route outside <c>/api</c>, states <see cref="AccessAction.ChangeSystemSettings"/>: admins only.</item>
-/// <item>A request with <c>Authorization: Bearer</c> is a mode token's: <see cref="TokenGate"/> refuses it on every route
-/// but the three marked <see cref="TokenGate.AcceptsToken"/>, and on those this gate and <see cref="RequireAccess"/> let a valid one through.</item>
+/// <item>A request with <c>Authorization: Bearer</c> is an access token's: <see cref="TokenGate"/> refuses it on every route but those marked
+/// <see cref="TokenGate.AcceptsToken"/>. On those this gate lets a live one through, and <see cref="RequireAccess"/> decides for it as for a
+/// user, with <see cref="TokenGate.TokenPrincipal"/>. No other filter here knows of tokens, so each refuses them.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a
 /// camera, the route's <c>id</c>. With one admin user the answer is yes, but
@@ -44,7 +45,7 @@ public static class Access
     {
         EndpointMetadataCollection? metadata = context.GetEndpoint()?.Metadata;
         bool open = metadata?.GetMetadata<OpenRouteMetadata>() is not null || metadata?.GetMetadata<FallbackMetadata>() is not null
-            || (TokenGate.Accepts(context) && context.Token() is not null);
+            || context.TokenPrincipal() is not null;
         if (context.Request.Path.StartsWithSegments("/api") && !open && context.Principal() is null)
         {
             context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
@@ -64,10 +65,10 @@ public static class Access
             .AddEndpointFilter(async (context, next) =>
             {
                 HttpContext http = context.HttpContext;
-                if (TokenGate.Accepts(http) && http.Token() is not null)
+                string? cameraId = AccessControl.ConcernsCamera(action) ? http.GetRouteValue("id") as string : null;
+                if (http.TokenPrincipal() is not null)
                 {
-                    // A mode token the gate let in, on one of the three routes that take one (TokenGate).
-                    return await next(context).ConfigureAwait(false);
+                    return TokenGate.Refusal(http, action, cameraId) ?? await next(context).ConfigureAwait(false);
                 }
 
                 if (http.Principal() is not { } principal)
@@ -76,7 +77,6 @@ public static class Access
                     return Problems.NoSession();
                 }
 
-                string? cameraId = AccessControl.ConcernsCamera(action) ? http.GetRouteValue("id") as string : null;
                 AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
                 if (!decision.Allowed)
                 {

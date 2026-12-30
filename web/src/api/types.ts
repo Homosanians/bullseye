@@ -2205,7 +2205,7 @@ export const AUDIT_ACTIONS = [
 export interface AuditEntryModel {
   id: string;
   at: string;
-  actorKind: 'user' | 'share' | 'system';
+  actorKind: 'user' | 'token' | 'share' | 'system';
   actorName: string | null;
   action: string;
   outcome: 'done' | 'refused';
