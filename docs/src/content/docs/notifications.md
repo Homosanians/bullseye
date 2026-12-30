@@ -69,6 +69,13 @@ kept and read as the new setting. A camera's **Notifications** tab holds its own
 them; the two about cameras going down together are for the whole server. See
 [Camera and recording health](./health.md) for each threshold and for when the notices go out.
 
+## Filters of face and plate lists
+
+Each [face list](./faces.md#face-lists) and [plate list](./plates.md) has a filter, made with it.
+These filters are listed under **Face lists** and **Plate lists**, apart from the ones people made
+under **Shared**. **Notify me**, conditions and rules work on them as on any filter. Rename or delete
+the list itself, and its filter goes along.
+
 ## Notify only in a mode
 
 A filter can check the mode Bullseye was in when the event started: **Home** or **Away** (see

@@ -21,6 +21,9 @@ public enum FilterRefusal
     /// <summary>A built-in filter (All events, Detections, a system filter) is not changed or deleted.</summary>
     BuiltIn,
 
+    /// <summary>A module's filter is renamed and deleted through the list it was made with; alone, the list would point at nothing or at another name.</summary>
+    OfModule,
+
     /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it.</summary>
     NotToPrivate,
 
@@ -41,7 +44,7 @@ public sealed record FilterPlace(string FilterId, int Position, bool Pinned, boo
 /// </summary>
 public sealed class FilterStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms, note";
+    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms, note, module";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -151,11 +154,16 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(filter);
+        if (filter.Module is not null && (filter.Visibility != FilterVisibility.Public || filter.BuiltIn is not null))
+        {
+            throw new ArgumentException("A module's filter is public and no built-in.", nameof(filter));
+        }
+
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO filters ({Columns})
-            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated, $note);
+            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated, $note, $module);
             """;
         command.Parameters.AddWithValue("$id", filter.Id);
         command.Parameters.AddWithValue("$name", filter.Name);
@@ -168,6 +176,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$created", filter.Created.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$updated", filter.Updated.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$note", (object?)filter.Note ?? DBNull.Value);
+        command.Parameters.AddWithValue("$module", (object?)filter.Module ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -225,7 +234,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     /// <summary>
     /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes. A private filter
     /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
-    /// private. Built-ins are not changed. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (so
+    /// private. Built-ins are not changed, and a module's filter keeps its name. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (so
     /// a rename of a filter this release cannot read never turns it into every event).
     /// </summary>
     public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions? conditions, FilterVisibility visibility,
@@ -246,6 +255,11 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 if (stored.BuiltIn is not null)
                 {
                     return (null, FilterRefusal.BuiltIn);
+                }
+
+                if (stored.Module is not null && name != stored.Name)
+                {
+                    return (null, FilterRefusal.OfModule);
                 }
 
                 if (stored.Visibility == FilterVisibility.Public && visibility == FilterVisibility.Private)
@@ -291,7 +305,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         }
     }
 
-    /// <summary>Deletes a filter, with its places, subscriptions and rules (the keys cascade). Built-ins are not deleted.</summary>
+    /// <summary>Deletes a filter, with its places, subscriptions and rules (the keys cascade). Built-ins are not deleted, nor is a module's filter: its list takes it along.</summary>
     public FilterRefusal Remove(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -305,6 +319,11 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
             if (stored.BuiltIn is not null)
             {
                 return FilterRefusal.BuiltIn;
+            }
+
+            if (stored.Module is not null)
+            {
+                return FilterRefusal.OfModule;
             }
 
             // The new tables are the truth; a filter that is still an alert rule's or a feed view's takes its old row with it, so the
@@ -513,6 +532,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
             {
                 Note = reader.IsDBNull(10) ? null : reader.GetString(10),
+                Module = reader.IsDBNull(11) ? null : reader.GetString(11),
             });
         }
 

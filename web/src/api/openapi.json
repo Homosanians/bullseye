@@ -32986,6 +32986,12 @@
               "null",
               "string"
             ]
+          },
+          "module": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

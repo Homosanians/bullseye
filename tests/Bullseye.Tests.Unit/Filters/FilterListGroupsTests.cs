@@ -8,7 +8,7 @@ namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
 /// One grouping for every filter list: the list route gives each filter its group and the ordered groups; the core's
-/// four; a group registered beside them (as a module's will be) takes its place by order, then id.
+/// four; a group registered beside them (as a module's is, from its manifest) takes its place by order, then id.
 /// </summary>
 public sealed class FilterListGroupsTests
 {
@@ -60,9 +60,10 @@ public sealed class FilterListGroupsTests
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));
 
-        Assert.Equal(CoreIds, GroupIds(list));
+        // The modules' groups come from their manifests, between Shared and Other people's.
+        Assert.Equal(["system", "mine", "shared", "faces", "plates", "other"], GroupIds(list));
         Assert.Equal(
-            ["System", "Mine", "Shared", "Other people's"],
+            ["System", "Mine", "Shared", "Face lists", "Plate lists", "Other people's"],
             list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("label").GetString()!));
         int[] orders = [.. list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("order").GetInt32())];
         Assert.Equal(orders.Order(), orders);
@@ -71,7 +72,7 @@ public sealed class FilterListGroupsTests
     [Fact]
     public async Task A_group_registered_beside_the_cores_takes_its_place_by_order_then_id()
     {
-        // Test-only registrations, as a module's manifest will add one: two at the same order, between Mine and Shared.
+        // Test-only registrations beside the modules' own: two at the same order, between Mine and Shared.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.AddSingleton(new FilterListGroup("assigned", "Assigned to me", 150));
@@ -81,7 +82,7 @@ public sealed class FilterListGroupsTests
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));
 
-        Assert.Equal(["system", "mine", "archive", "assigned", "shared", "other"], GroupIds(list));
+        Assert.Equal(["system", "mine", "archive", "assigned", "shared", "faces", "plates", "other"], GroupIds(list));
     }
 
     [Fact]

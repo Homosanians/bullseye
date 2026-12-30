@@ -140,15 +140,17 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
   as in a search. A list never takes a plate one character off: that would put the wrong car on a
   blacklist.
 - **Every list has a filter,** made with it and named after it: a public filter whose one
-  condition is **On a list**, that list. **Open its filter**, in the menu (**⋯**) of the list's
-  card, leads to it. Renaming the list renames its filter too, as long as the filter still has the
-  list's old name (a filter you renamed yourself keeps your name). Deleting the list deletes its filter,
-  and its vehicles stay known.
+  condition is **On a list**, that list. It belongs to licence plates, not to a person, so lists of
+  filters show it under **Plate lists**. **Open its filter**, in the menu (**⋯**) of the list's
+  card, leads to it. You can change what it matches and who it tells, but not its name, and you
+  cannot delete it there. Renaming the list renames its filter too (a filter you renamed yourself in
+  an earlier version keeps your name). Deleting the list deletes its filter, and its vehicles stay
+  known.
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told of the
   list's matches; off, you are not, and everyone else still is. It saves at once. Whoever made the
   list starts with it on. The channels and a pause are in the filter; a filter you leave and follow
-  again later starts with the usual ones. If an administrator deletes the filter, the card says that
-  the list notifies no one.
+  again later starts with the usual ones. A list whose filter was deleted in an earlier version
+  notifies no one, and its card says so.
 
 ### When a list notifies
 

@@ -91,7 +91,7 @@ public static class ExplainEventApi
     }
 
     private static IResult Explain(
-        string id, string? filter, HttpContext context, EventStore events, FilterStore filters, CameraStore cameras, ZoneStore zones, ObjectStore objects,
+        string id, string? filter, HttpContext context, EventStore events, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones, ObjectStore objects,
         SettingsStore settings, NoticeLogStore notices, VerdictStore verdicts, AccountStore accounts)
     {
         if (string.IsNullOrEmpty(filter))
@@ -147,7 +147,7 @@ public static class ExplainEventApi
         StoredVerdict verdict = verdicts.Find(e.Id) ?? StoredVerdict.None;
         return Results.Ok(new ExplainEventModel(
             e.Id,
-            FiltersApi.Model(stored, FiltersApi.ViewingOf(viewer, cameras, zones)),
+            FiltersApi.Model(stored, FiltersApi.ViewingOf(viewer, cameras, zones, groups)),
             stored.Revision,
             stored.Updated > e.StartUtc || noticed.Any(row => row.FilterId == stored.Id && row.FilterRevision != stored.Revision),
             [.. lines.Select(line => new ExplainConditionModel(line.Index, line.Kind, StateName(line.State), line.Score,
