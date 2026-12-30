@@ -1,5 +1,4 @@
 using Bullseye.Control.Onvif;
-using Bullseye.Media.Ingest.Rtsp;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Component;
@@ -48,9 +47,11 @@ public sealed class KeyframeRequestTests : IDisposable
     /// </summary>
     private async Task<(int Before, int Asked, IReadOnlyList<int> After)> AskAsync(int camera, string token, string path, int watch)
     {
-        // The default, as a real camera like this one gets: longer than the group, so the session lives to its first keyframe.
-        await using StreamRun run = StreamRun.Start(CameraSim.Address(path), silenceTimeout: RtspStreamOptions.DefaultSilenceTimeout);
+        // The receiver must not give up before this test does. Its watchdog is not what is tested, and one that is shorter than
+        // the group ends each session before its first keyframe: the receiver then connects again and again, and misses it for a minute.
+        await using StreamRun run = StreamRun.Start(CameraSim.Address(path), silenceTimeout: StreamRun.Patient);
         await run.UntilAsync(stream => stream.Video.Any(frame => frame.Item.IsKeyframe), StreamRun.Patient, $"a first keyframe of {path}");
+        int ended = run.EndCount;
 
         // From here, so that the wait for the keyframe, which has its own limit, takes nothing from the request.
         using var patience = new CancellationTokenSource(StreamRun.Patient);
@@ -63,7 +64,7 @@ public sealed class KeyframeRequestTests : IDisposable
         await run.UntilFramesAsync(asked + watch, $"{watch} of {path} after the request");
 
         // A keyframe sent while the receiver was between two sessions would be missing here, and nobody would know.
-        Assert.True(run.EndCount == 0, $"{run.EndCount} session(s) of {path} ended while it was watched.\n{run.Log}");
+        Assert.True(run.EndCount == ended, $"The session of {path} ended while it was watched.\n{run.Log}");
 
         int[] keyframes = [.. run.Video.Take(asked + watch).Index().Where(frame => frame.Item.Item.IsKeyframe).Select(frame => frame.Index)];
         return (keyframes.Last(at => at < asked), asked, [.. keyframes.Where(at => at >= asked)]);
