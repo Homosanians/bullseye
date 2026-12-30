@@ -4,11 +4,13 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -224,9 +226,9 @@ public sealed class ModeTokensTests
         Assert.Equal(HttpStatusCode.Created, status);
         string secret = made.GetProperty("secret").GetString()!;
 
-        // 32 random bytes, base64url without padding.
-        Assert.Equal(43, secret.Length);
-        Assert.Matches("^[A-Za-z0-9_-]{43}$", secret);
+        // The form of an access token's key.
+        Assert.Equal(53, secret.Length);
+        Assert.Matches("^bse_[A-Za-z0-9_-]{43}[0-9a-f]{6}$", secret);
         string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
         await Bearer(host, secret).PutAsJsonAsync(Active, new { mode = "away", hold = "schedule" });
@@ -243,7 +245,7 @@ public sealed class ModeTokensTests
         {
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "SELECT group_concat(id || name || hash || created_by || created || ifnull(last_used, ''), '|') FROM mode_tokens;";
+            command.CommandText = "SELECT group_concat(id || name || hash || created_by || created || ifnull(last_used, ''), '|') FROM access_tokens;";
             return (string)command.ExecuteScalar()!;
         });
         Assert.Contains(hash, stored, StringComparison.Ordinal);
@@ -390,7 +392,7 @@ public sealed class ModeTokensTests
         Assert.Equal(["Door keypad"], after.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
 
         // The row stays, marked revoked, for the audit; its name may be used again.
-        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM access_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
         Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" })).StatusCode);
 
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
@@ -420,7 +422,7 @@ public sealed class ModeTokensTests
             new { level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } }));
         Assert.Equal(HttpStatusCode.OK, changed);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, adas, "192.0.2.44").GetAsync(Modes)).StatusCode);
-        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM access_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
 
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "Ada L is no longer an admin, so the mode token Gantry tablet was revoked.");
@@ -437,7 +439,7 @@ public sealed class ModeTokensTests
         // The last admin cannot be deleted, and their tokens are not revoked by the try.
         Assert.NotEqual(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{me}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Bearer(host, mine, "192.0.2.45").GetAsync(Modes)).StatusCode);
-        Assert.Equal(0, Count(host, "SELECT count(*) FROM mode_tokens WHERE revoked IS NOT NULL;"));
+        Assert.Equal(0, Count(host, "SELECT count(*) FROM access_tokens WHERE revoked IS NOT NULL;"));
     }
 
     [Fact]
@@ -448,7 +450,7 @@ public sealed class ModeTokensTests
         (string id, _) = await CreateAsync(host);
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{id}")).StatusCode);
 
-        Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE revoked IS NOT NULL;"));
+        Assert.Equal(1, Count(host, "SELECT count(*) FROM access_tokens WHERE revoked IS NOT NULL;"));
         (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
         Assert.Equal(0, list.GetProperty("items").GetArrayLength());
     }
@@ -477,5 +479,92 @@ public sealed class ModeTokensTests
         using var lower = new HttpRequestMessage(HttpMethod.Get, "api/v1/devices");
         lower.Headers.TryAddWithoutValidation("Authorization", "bearer anything");
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(lower)).StatusCode);
+    }
+
+    /// <summary>A token of the admin's with these rights, made in the store: no route makes one yet.</summary>
+    private static async Task<(string Id, string Key)> MakeAsync(ControlHostFixture host, string name, TokenRights rights)
+    {
+        string me = (await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/users"))).Body.GetProperty("items")[0].GetProperty("id").GetString()!;
+        (AccessToken token, string key) = host.Services.GetRequiredService<AccessTokens>().Create(name, rights, null, null, me, "admin")!.Value;
+        return (token.Id, key);
+    }
+
+    [Fact]
+    public async Task ATokenWithoutTheModeRightsGetsNothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string reads) = await MakeAsync(host, "Reader", TokenRights.Read | TokenRights.Images | TokenRights.Names);
+        (string brokenId, string broken) = await MakeAsync(host, "Broken", TokenRights.SeeMode | TokenRights.SwitchMode);
+
+        // Switching without seeing is no set of rights: it allows nothing.
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"UPDATE access_tokens SET rights = 16 WHERE id = '{brokenId}';";
+            return command.ExecuteNonQuery();
+        });
+
+        foreach (string key in new[] { reads, broken })
+        {
+            // An admin's session beside the token does not help it, and being refused is not counted as guessing.
+            HttpClient client = host.NewBrowser(IPAddress.Parse("192.0.2.50"));
+            await UsersApiTests.SignInAdminAsync(host, client);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            for (int attempt = 0; attempt <= SignInThrottle.PairFailuresBeforeDelay; attempt++)
+            {
+                using HttpResponseMessage read = await client.GetAsync(Modes);
+                Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);
+                Assert.DoesNotContain("home", await read.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.DeleteAsync(Active)).StatusCode);
+        }
+
+        Assert.Equal("home", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(rows, row => row.Action == AuditActions.AccessRefused && row.Description == "A mode token was refused PUT api/v1/modes/active.");
+    }
+
+    [Fact]
+    public async Task ATokenThatOnlySeesTheModeCannotSwitchIt()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, string key) = await MakeAsync(host, "Wall panel", TokenRights.SeeMode);
+        HttpClient panel = Bearer(host, key);
+
+        Assert.Equal(HttpStatusCode.OK, (await panel.GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await panel.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await panel.DeleteAsync(Active)).StatusCode);
+        Assert.Equal("home", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
+    }
+
+    [Fact]
+    public async Task OnlyTokensOfTheModeAloneAreListedAndRevokedHere()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        await CreateAsync(host);
+        (string seesId, _) = await MakeAsync(host, "Wall panel", TokenRights.SeeMode);
+        (string wideId, _) = await MakeAsync(host, "Everything", TokenRightRules.All);
+
+        AccessToken made = host.Services.GetRequiredService<AccessTokens>().List().Single(token => token.Name == "Door keypad");
+        Assert.Equal(TokenRights.SeeMode | TokenRights.SwitchMode, made.Rights);
+        Assert.Null(made.Cameras);
+        Assert.Null(made.Expires);
+
+        (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
+        Assert.Equal(["Door keypad", "Wall panel"], list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()).Order());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"{Tokens}/{wideId}")).StatusCode);
+        Assert.True(host.Services.GetRequiredService<AccessTokens>().IsLive(wideId));
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{seesId}")).StatusCode);
+
+        // A name is one token's, listed here or not.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "everything" })).StatusCode);
     }
 }
