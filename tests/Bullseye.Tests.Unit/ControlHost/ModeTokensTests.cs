@@ -296,7 +296,7 @@ public sealed class ModeTokensTests
         ]);
         Assert.DoesNotContain(secret, everything, StringComparison.Ordinal);
         Assert.DoesNotContain(hash, everything, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the mode token Door keypad.");
+        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the access token Door keypad.");
     }
 
     [Fact]
