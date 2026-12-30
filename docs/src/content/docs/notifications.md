@@ -18,7 +18,8 @@ e-mail. The rows are in three groups, and the groups are never merged:
   and the camera health notices: Camera stream down, Camera stream keeps dropping, Recording low
   quality only, Recording has gaps and Cameras down together, each with a row of its own for when
   it is over. **Mode changed** tells you when Bullseye switches between Home and Away (see
-  [Home and Away](./modes.md)).
+  [Home and Away](./modes.md)). **Access token expiring** tells admins, 14 days ahead, that an
+  [access token](./modes.md#access-tokens) stops working.
 
 **For cameras** under the matrix says which cameras may send you notices (All, All except, or
 Only). Whatever you choose, only cameras you may watch can send you anything.
@@ -37,6 +38,7 @@ Until a user changes their matrix:
 | Camera back online | push | off |
 | Recorder not answering | push and e-mail | off |
 | Storage problem | push and e-mail | (not listed) |
+| Access token expiring | push | (not listed) |
 | Camera stream down, Cameras down together | push and e-mail | off |
 | Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
 | Each health problem's "over" row | push | off |
@@ -44,8 +46,8 @@ Until a user changes their matrix:
 | Motion, Audio alarm, Input signal | off | off |
 | Mode changed | off | off |
 
-Motion is off because many cameras report it all day. Storage problem and Cameras down together
-are listed for admins only. Anyone who gets Camera offline and would not get a group's notice by its own
+Motion is off because many cameras report it all day. Storage problem, Access token expiring and
+Cameras down together are listed for admins only. Anyone who gets Camera offline and would not get a group's notice by its own
 row (everyone but admins, and an admin who turned that row off) is told of a group of cameras they may
 see through it, on a server whose notices run on subscriptions; on the old notification matrix,
 cameras in a group send no Camera offline (see [Camera and recording health](./health.md#who-is-told)). A server that already had its notices moved to subscriptions gets the

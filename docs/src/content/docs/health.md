@@ -82,6 +82,7 @@ Admins see the problems at the top of the **System** page, in two parts.
 
 **Active problems** lists every server event that is still open, newest first: camera problems,
 the recorder not answering, a storage problem, and the other things the health indicator reports.
+An access token that expires within 14 days is listed too, as information; the indicator does not show it.
 Each row shows its severity, the camera (or **Server**), what is wrong, how long it has lasted
 and, for a camera problem, how many times it dropped and how much recorded video it lost so far.
 The list reads itself again every 15 seconds. Left out:

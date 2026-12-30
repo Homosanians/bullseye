@@ -306,6 +306,34 @@ counted again. A token that works but lacks a right, or whose maker is disabled,
 and is not counted. The server log says each kind of refusal once a minute per address, or per token
 when it is known.
 
+### Access tokens
+
+A mode token is one kind of **access token**: one with the rights to see the mode and to switch it, and
+no end. Through the API an admin can also make a token with fewer rights, and one that expires.
+
+| Right | What it allows |
+| --- | --- |
+| `see_mode` | Read the mode |
+| `switch_mode` | Switch the mode, and go back to the schedule |
+| `read`, `images`, `names` | Events, pictures and recordings, and the names of people. They can be given already, but no address takes a token for them yet: only the three addresses above do. |
+
+- **It works for 30 days, 365 days or with no end.** `expiresInDays` is `30`, `365` or `null`, and must be
+  sent. An expired token is refused (401) and stays in the list until it is revoked; given more time, it
+  works again.
+- **Bullseye warns 14 days before a token expires**, with an **Access token expiring** event that names the
+  token and the day. Admins alone see it, under **Logs › Events** and **System › Health**, and get a
+  [notification](./notifications.md#the-defaults). It is over when the token gets more time, is revoked, is
+  replaced or has expired.
+- **Its rights and cameras never change.** Replace it instead: the new token has a key of its own, and
+  the old one stops at once (`"oldStops": "now"`) or in 24 hours (`"in24Hours"`), so there is time to give
+  the new key to the program. An old token that would expire sooner still does. While both are listed,
+  the old one's name ends in "(old)". A replaced token is not warned of.
+- **It stops with its admin.** While the admin who made it is disabled, a token is refused (401), and it works
+  again once they are enabled. Deleting the admin, or making them something less than an admin, revokes
+  it. A token that replaces another belongs to the admin who replaced it.
+
+The addresses are under [The API](#the-api).
+
 ## What is logged
 
 Each time the active mode or its reason changes, Bullseye writes a **Mode changed** event under
@@ -324,7 +352,7 @@ says which mode, and why:
 | The mode changed while the server was stopped | Away, by the schedule, while Bullseye was stopped. |
 
 Each switch, and each return to the schedule, also writes an audit row, **Switched the mode**.
-Saving the schedule, and making or revoking a mode token, writes **Changed settings**.
+Saving the schedule, and making, extending, replacing or revoking a token, writes **Changed settings**.
 
 **Mode changed** is also a row under **Settings › Notifications**, off for everyone until they
 turn it on. See [Notifications](./notifications.md).
@@ -342,6 +370,11 @@ turn it on. See [Notifications](./notifications.md).
 | `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "createdBy", "created", "lastUsed" }] }`, the live tokens, never a secret |
 | `POST /api/v1/modes/tokens` | admins | `{ "name": "Door keypad" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
 | `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
+| `GET /api/v1/access-tokens` | admins | Every token that is not revoked, mode tokens too: `{ "items": [{ "id", "name", "rights", "cameras", "createdBy", "created", "expires", "lastUsed", "replacedBy", "refused" }] }`, never a key. `refused` is the last right it asked for and does not have, since the server started. |
+| `POST /api/v1/access-tokens` | admins | `{ "name": "Hallway tablet", "rights": ["see_mode"], "cameras": null, "expiresInDays": 365 }` makes a token (201) and answers `{ "token", "key" }`, the one answer that holds the key. `cameras` is for `read`: a list of camera ids, or `null` for all cameras, later ones too. A value that cannot be taken is refused (422); `cameras` or `expiresInDays` left out is 400. |
+| `PUT /api/v1/access-tokens/{tokenId}/expiry` | admins | `{ "expiresInDays": 30 }` from now, or `null` for no end. 404 for none or a revoked one. |
+| `POST /api/v1/access-tokens/{tokenId}/replacement` | admins | The body of a new token, and `"oldStops": "now"` or `"in24Hours"`. Answers as for a new one (201). |
+| `DELETE /api/v1/access-tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
 | `POST /api/v1/modes/suggested` | admins | Set up as suggested: `{ "whole": ["yard"], "zoned": { "gate": ["zone-id"] } }`, the perimeter's cameras on their whole picture and cameras in some of their zones. Answers `{ "filterIds": [perimeter, anyPerson], "already": false }`, or `"already": true` with the filters there and nothing made. Nothing picked while Perimeter at night is to be made, an unknown camera, or a zone of another camera is refused (422). |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and
