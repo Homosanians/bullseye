@@ -222,6 +222,11 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* A link inside a note's words. */
+.filtersNoteLink {
+  color: var(--color-text-accent);
+}
+
 /* ---------- The editor, under the selected filter ---------- */
 .filtersEditToggle {
   align-self: flex-start;

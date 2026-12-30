@@ -22,6 +22,7 @@ import {
   NOTICE_LEVELS,
   PROBLEM_AUDIENCE_PUBLIC_ONLY,
   PROBLEM_BUILTIN_RULE,
+  PROBLEM_MODULE_FILTER,
   PROBLEM_FILTER_IN_USE,
   PROBLEM_RULES_PUBLIC_ONLY,
   PROBLEM_RULE_EXISTS,
@@ -35,6 +36,7 @@ import {
   type FeedView,
   type FieldError,
   type FilterCondition,
+  type FilterListGroup,
   type FilterConditions,
   type FilterPlace,
   type FilterRule,
@@ -64,6 +66,8 @@ export interface FiltersEnv {
   now: number;
   /** The signed-in user's id. */
   userId(): string;
+  /** The groups the modules add to the filter lists, from their manifests. */
+  moduleGroups?: () => readonly FilterListGroup[];
   /** Whether the signed-in user is an admin (public filters, rules, others' subscriptions). */
   isAdmin(): boolean;
   /** What the signed-in user sees of a camera. */
@@ -286,6 +290,12 @@ function countConditions(all: readonly FilterCondition[]): number {
 
 export interface MockFilters {
   handlers: FiltersHandlers;
+  /** A module's own filter, as the server makes one with a list; renamed and dropped with the list only. */
+  ofModule: {
+    make: (module: string, name: string, conditions: FilterConditions) => string;
+    rename: (id: string, name: string) => void;
+    drop: (id: string) => void;
+  };
   /**
    * Whether an event passes a saved filter I may use (its stored conditions, never the reader's
    * cut: a camera list emptied by hiding is not "any"); null when there is no such filter for me.
@@ -683,11 +693,13 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     return errors;
   };
 
+  // A module's filters have names of their own: they stand in the module's group.
   const nameTaken = (name: string, ownerUserId: string | null, except?: string) =>
     all().some(
       (filter) =>
         filter.id !== except &&
         filter.builtIn === null &&
+        !filter.module &&
         filter.ownerUserId === ownerUserId &&
         filter.name.toLowerCase() === name.toLowerCase(),
     );
@@ -802,6 +814,19 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   const builtInRefused = () =>
     problem(409, 'A built-in filter cannot be changed or deleted', { type: PROBLEM_BUILTIN_RULE });
 
+  const moduleRefused = () =>
+    problem(409, 'This filter comes with a list: rename or delete it with the list', {
+      type: PROBLEM_MODULE_FILTER,
+    });
+
+  const forget = (id: string) => {
+    own.delete(id);
+    deleted.add(id);
+    for (const [key, subscription] of subscriptions)
+      if (subscription.filterId === id) subscriptions.delete(key);
+    for (const [key, rule] of rules) if (rule.filterId === id) rules.delete(key);
+  };
+
   const handlers: FiltersHandlers = {
     'GET filters': () => {
       const order = new Map(placesOf().map((place) => [place.filterId, place.position]));
@@ -811,11 +836,13 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         group:
           filter.builtIn !== null
             ? 'system'
-            : filter.ownerUserId === null
-              ? 'shared'
-              : filter.ownerUserId === env.userId()
-                ? 'mine'
-                : 'other',
+            : filter.module
+              ? filter.module
+              : filter.ownerUserId === null
+                ? 'shared'
+                : filter.ownerUserId === env.userId()
+                  ? 'mine'
+                  : 'other',
       });
       const mine = all()
         .filter(usable)
@@ -831,6 +858,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         { id: 'mine', label: 'Mine', order: 100 },
         { id: 'shared', label: 'Shared', order: 200 },
         { id: 'other', label: "Other people's", order: 300 },
+        ...(env.moduleGroups?.() ?? []),
       ];
       return ok(200, others ? { filters: mine, others, groups } : { filters: mine, groups });
     },
@@ -917,6 +945,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!mayWrite) return forbidden();
       const owned = oldRouteOwns(id);
       if (owned) return owned;
+      if (stored.module && request.name !== stored.name) return moduleRefused();
       const errors = draftErrors(request);
       if (errors.length > 0) return invalid('The filter was not saved', errors);
       const visibility = request.visibility ?? stored.visibility;
@@ -926,7 +955,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ]);
       if (visibility === 'public' && !env.isAdmin()) return forbidden();
       const owner = visibility === 'public' ? null : stored.ownerUserId;
-      if (nameTaken(request.name, owner, id))
+      if (!stored.module && nameTaken(request.name, owner, id))
         return invalid('The filter was not saved', [
           { path: 'name', message: 'Another filter has this name.' },
         ]);
@@ -957,11 +986,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!mayWrite) return forbidden();
       const owned = oldRouteOwns(id);
       if (owned) return owned;
-      own.delete(id);
-      deleted.add(id);
-      for (const [key, subscription] of subscriptions)
-        if (subscription.filterId === id) subscriptions.delete(key);
-      for (const [key, rule] of rules) if (rule.filterId === id) rules.delete(key);
+      if (stored.module) return moduleRefused();
+      forget(id);
       return noContent;
     },
 
@@ -1532,5 +1558,31 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     return rule ? (find(rule.filterId)?.name ?? 'a filter') : null;
   };
 
-  return { handlers, passes, usable: usableId, critical, zoneUsers, followFilterName };
+  const ofModule: MockFilters['ofModule'] = {
+    make: (module, name, conditions) => {
+      const id = newId('filter');
+      own.set(id, {
+        id,
+        name,
+        visibility: 'public',
+        builtIn: null,
+        ownerUserId: null,
+        createdBy: env.userId(),
+        conditions,
+        revision: 1,
+        created: at(),
+        updated: at(),
+        hiddenCameras: 0,
+        module,
+      });
+      return id;
+    },
+    rename: (id, name) => {
+      const stored = own.get(id);
+      if (stored) own.set(id, { ...stored, name, updated: at() });
+    },
+    drop: forget,
+  };
+
+  return { handlers, ofModule, passes, usable: usableId, critical, zoneUsers, followFilterName };
 }

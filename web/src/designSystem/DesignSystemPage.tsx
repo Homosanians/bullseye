@@ -3855,7 +3855,7 @@ function FiltersPattern() {
         <Block
           id="filters"
           title="Filters"
-          rule="The Events page's left column: the filters in the one grouping (System, Mine, Shared, a hairline between groups), the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), one page of setting cards: Where (the cameras), What (the objects as chips, each added condition its own card with Remove) and Then (Notify me and Notify others, each a switch on its card's title line with its settings as rows under it; the rules for everyone), the name with who sees it as a quiet select on its line, the preview's quiet line under the name, and one foot: Delete filter, Save as copy and Save (patterns/filters.md)."
+          rule="The Events page's left column: the filters in the one grouping (System, Mine, Shared, then each module's own group such as Face lists; a hairline between groups, each but System under its label; a module's filter never under Shared), the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), one page of setting cards: Where (the cameras), What (the objects as chips, each added condition its own card with Remove) and Then (Notify me and Notify others, each a switch on its card's title line with its settings as rows under it; the rules for everyone), the name with who sees it as a quiet select on its line, the preview's quiet line under the name, and one foot: Delete filter, Save as copy and Save (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
             <FilterEditor

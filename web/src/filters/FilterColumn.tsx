@@ -47,7 +47,8 @@ export interface FilterColumnProps {
 /**
  * The Events page's left column:
  * the filters in the one grouping every filter list shares (`filterSections`): System (All events,
- * Detections), Mine, Shared, and any group a module adds, a hairline between groups. Each
+ * Detections), Mine, Shared, and any group a module adds, a hairline between groups and each but
+ * System under its name. Each
  * row is one line: a bell when it notifies me (or people when it notifies everyone), the name, and
  * its count, where the pencil shows on hover, focus and the selected row. Pin, hide and the grips
  * are only in Edit list, where the hidden filters show greyed; All events and Detections stay
@@ -271,6 +272,8 @@ export function FilterColumn({
       {sections.map((section, at) => (
         <Fragment key={section.id}>
           {at > 0 && <hr className={styles.filtersSeparator} />}
+          {/* Whose they are: System's two rows say it themselves. */}
+          {section.label !== null && <h3 className={styles.filtersGroupTitle}>{section.label}</h3>}
           {group(section)}
         </Fragment>
       ))}

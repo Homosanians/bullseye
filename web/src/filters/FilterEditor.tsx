@@ -61,6 +61,7 @@ import {
 } from './filterDraft';
 import { DETECTOR_SOURCE } from '../events/eventKinds';
 import { useModuleConditionWords, useModuleConditions } from '../modules/conditions';
+import { useModules } from '../modules/useModules';
 import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
 import { sameObjectHint } from './conditionWords';
@@ -179,6 +180,24 @@ export interface FilterEditorProps {
   onDeleted: () => void;
 }
 
+/** Says that a module made this filter with a list of its own, and leads to the module's page, where the list is. */
+function ModuleFilterNote({ module: id }: { module: string }) {
+  const { t } = useTranslation('core');
+  const module = useModules().find((one) => one.id === id);
+  if (module === undefined) return null;
+  const route = module.screens[0]?.route;
+  return (
+    <SettingNote>
+      {t('filters.ofModule.note', { module: module.name })}{' '}
+      {route !== undefined && (
+        <a className={styles.filtersNoteLink} href={`#${route}`}>
+          {t('filters.ofModule.open', { module: module.name })}
+        </a>
+      )}
+    </SettingNote>
+  );
+}
+
 /** "Add condition"'s value for a module's kind: the prefix, then the kind. */
 const MODULE_KIND = 'module:';
 
@@ -209,6 +228,8 @@ export function FilterEditor({
   const { me, isAdmin } = usePermissions();
   const isNew = filter.id === NEW_FILTER_ID;
   const writable = isNew || mayWrite(filter, me, isAdmin);
+  // A module's filter comes with a list: the list gives it its name and its end.
+  const ofModule = filter.module ?? null;
   const saved = filter.conditions ?? NO_CONDITIONS;
   // What is saved: a new revision, name or visibility read back puts the editor on it again.
   const savedKey = `${filter.id}|${String(filter.revision)}|${filter.name}|${filter.visibility}`;
@@ -892,7 +913,7 @@ export function FilterEditor({
         <SettingNote>{filter.note}</SettingNote>
       )}
       <div className={styles.filtersTitleRow}>
-        {writable ? (
+        {writable && ofModule === null ? (
           <TextInput
             label="Name"
             hideLabel
@@ -958,6 +979,7 @@ export function FilterEditor({
           setPreviewOpen(true);
         }}
       />
+      {ofModule !== null && <ModuleFilterNote module={ofModule} />}
       {filter.builtIn !== null && (
         <Callout tone="info">
           A built-in list: it cannot be changed or deleted. Change the conditions and save them as a
@@ -1009,10 +1031,11 @@ export function FilterEditor({
           // Where the conditions cannot be saved (a built-in), Save as copy is the way to keep them.
           data-saving={(dirty && (writable || !filterDirty)) || undefined}
         >
-          {/* Only where I may delete it (a built-in never; a public filter an administrator's). */}
+          {/* Only where I may delete it (a built-in and a module's never; a public filter an administrator's). */}
           {writable &&
             !isNew &&
             filter.builtIn === null &&
+            ofModule === null &&
             (!undeletable || refusals.of('delete') !== null) && (
               <ConfirmAction
                 label="Delete filter"

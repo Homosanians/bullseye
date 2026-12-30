@@ -36,6 +36,7 @@ import {
   type ApiRoutes,
   type FieldError,
   type FilterCondition,
+  type FilterListGroup,
   type ModuleDataDependent,
   type ModuleInfo,
   type PlateList,
@@ -126,10 +127,11 @@ export interface Phase1fEnv {
   smartSearchModelMissing?: () => boolean;
   /**
    * The filter a new list is born with: made public and named as the list, its id
-   * returned, its maker following it; `kind` is what the list holds; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
+   * returned, its maker following it; `kind` is what the list holds; `rename` and `drop` follow the list. Without it a list has no filter (`ruleId` null).
    */
   listFilter?: {
     make(name: string, kind: 'plate' | 'face'): string | null;
+    rename(filterId: string, name: string): void;
     drop(filterId: string): void;
   };
 }
@@ -209,6 +211,11 @@ export const PLATES_MODULE = moduleFromManifest(platesManifest);
 
 /** The face recognition module (1h) as `GET modules` lists it, from its manifest's copy in its folder. */
 export const FACES_MODULE = moduleFromManifest(facesManifest);
+
+/** The groups the modules add to the filter lists: each named by its module's id, as the server registers them. */
+export const MODULE_FILTER_GROUPS: readonly FilterListGroup[] = [facesManifest, platesManifest].map(
+  (manifest) => ({ id: manifest.id, ...manifest.contributes.filterGroup }),
+);
 
 /** Smart search (1g) as `GET modules` lists it, from its manifest's copy in its folder. */
 export const SMART_SEARCH_MODULE = moduleFromManifest(smartSearchManifest);
@@ -433,6 +440,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     ...(env.listFilter && {
       listFilter: {
         make: (name) => env.listFilter?.make(name, 'face') ?? null,
+        rename: (filterId, name) => env.listFilter?.rename(filterId, name),
         drop: (filterId) => env.listFilter?.drop(filterId),
       },
     }),
@@ -771,6 +779,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       const errors = nameErrors(request.name);
       if (errors.length > 0) return invalid(errors);
       list.name = request.name.trim();
+      if (list.ruleId) env.listFilter?.rename(list.ruleId, list.name);
       return ok(200, asList(list));
     },
 
