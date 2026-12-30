@@ -218,13 +218,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         return command.ExecuteNonQuery() > 0;
     });
 
-    /// <summary>Leaves out the next <paramref name="count"/> numbers: no change ever has them.</summary>
-    internal void SkipNumbers(long count) => database.Write((connection, transaction) =>
+    /// <summary>
+    /// Takes the last number ahead by <paramref name="step"/>, or to <paramref name="least"/> when that is higher: no change ever has the
+    /// numbers between.
+    /// </summary>
+    internal void GoAhead(long step, long least) => database.Write((connection, transaction) =>
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE event_changes SET last = last + $count;";
-        command.Parameters.AddWithValue("$count", count);
+        command.CommandText = "UPDATE event_changes SET last = max(last + $step, $least);";
+        command.Parameters.AddWithValue("$step", step);
+        command.Parameters.AddWithValue("$least", least);
         return command.ExecuteNonQuery();
     });
 

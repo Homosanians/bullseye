@@ -14,7 +14,7 @@ namespace Bullseye.Control.Host.Events;
 /// <remarks>
 /// The mark never falls: while the logs are refused or missing nothing is known of the journal, and it may come back. What the mark cannot
 /// tell, writes lost with the power or both databases put back from one copy, is why the numbers also go ahead at every start
-/// (<see cref="Ahead"/>). A copy older than the last start is not covered by that: the run before went ahead from it too.
+/// (<see cref="Ahead"/>). Not told is a start whose numbers were lost with the power when the mark could not be written at that start either.
 /// </remarks>
 public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, EventStore events, TimeProvider time, ILoggerFactory loggers) : IHostedService, IDisposable
 {
@@ -22,9 +22,18 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How far the numbers go ahead at every start, so that none given in one run is given again in another: the last writes of a run may be
-    /// lost with the power while a program has their numbers already. Far more than the changes that can be lost so. JSON readers hold a whole
-    /// number exactly up to 2^53, which is nine thousand million starts away.
+    /// The least the numbers go ahead at every start, so that none given in one run is given again in another: the last writes of a run may be
+    /// lost with the power while a program has their numbers already. Far more than the changes that can be lost so.
+    /// <para>
+    /// A start also takes them at least to the clock's milliseconds since 1970. That covers a copy older than the last start, from which the
+    /// run before went ahead by the same step: the clock has gone on since, and faster than changes come. It holds while the clock is right and
+    /// the numbers are not above it, as they are for a while when starts follow each other within the milliseconds of this step, some
+    /// seventeen minutes. With a clock set back this step alone counts.
+    /// </para>
+    /// <para>
+    /// JSON readers hold a whole number exactly up to 2^53. The clock's milliseconds stay below a thirtieth of that until the year 9999, which
+    /// leaves thousands of millions of starts.
+    /// </para>
     /// </summary>
     public const long Ahead = 1_000_000;
 
@@ -50,7 +59,7 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
 
         try
         {
-            events.SkipNumbers(Ahead);
+            events.GoAhead(Ahead, time.GetUtcNow().ToUnixTimeMilliseconds());
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
         {
