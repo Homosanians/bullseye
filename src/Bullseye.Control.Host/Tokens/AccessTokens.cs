@@ -159,7 +159,9 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(token);
         if (!IsStampDue(token, time.GetUtcNow()))
         {
-            return token;
+            // Nothing to write, but it may have been revoked meanwhile all the same.
+            using SqliteConnection reading = database.Connect();
+            return FindLive(reading, null, token.Id, time.GetUtcNow());
         }
 
         // Looked at again where no one else writes: it may have been revoked meanwhile, or another request may have written the use.

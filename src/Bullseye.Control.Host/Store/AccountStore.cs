@@ -1060,13 +1060,20 @@ public sealed class AccountStore
         });
         revokedTokens = revoked;
         EndedOnPurpose(ended, EndedByDeletion);
-        if (deleted)
+        try
         {
-            UserDeleted?.Invoke(userId);
+            if (deleted)
+            {
+                UserDeleted?.Invoke(userId);
+            }
+        }
+        finally
+        {
+            // Last, and always: neither a listener that fails to close what a token held open nor one that fails to forget the user
+            // keeps the other from being told.
+            TellOfTokens(revoked);
         }
 
-        // Last: what is kept of the user goes even when a listener fails to close what a token held open.
-        TellOfTokens(revoked);
         return deleted;
     }
 

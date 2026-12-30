@@ -62,6 +62,7 @@ public static class Access
     public static RouteHandlerBuilder RequireAccess(this RouteHandlerBuilder route, AccessAction action) =>
         route
             .WithMetadata(new ActionMetadata(action))
+            .WithMetadata(new DecidedMetadata(action))
             .AddEndpointFilter(async (context, next) =>
             {
                 HttpContext http = context.HttpContext;
@@ -276,6 +277,19 @@ public static class Access
             // Not audited.
         }
     }
+
+    /// <summary>
+    /// The action the filter of <see cref="RequireAccess"/> decides on for the route, for a session and a token alike; null when it has no
+    /// such filter. <see cref="ActionMetadata"/> says only what a route is about: it may decide by itself, and knows no tokens then.
+    /// </summary>
+    internal static AccessAction? DecidedAction(EndpointMetadataCollection metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return metadata.GetMetadata<DecidedMetadata>()?.Action;
+    }
+
+    /// <summary>Private, so that no route can say it without the filter.</summary>
+    private sealed record DecidedMetadata(AccessAction Action);
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);

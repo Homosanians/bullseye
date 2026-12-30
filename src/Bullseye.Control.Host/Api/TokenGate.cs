@@ -9,10 +9,12 @@ using Bullseye.Control.Host.Tokens;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// Access tokens at the door. A request that carries <c>Authorization: Bearer</c> is a token's, whatever else it carries:
+/// Access tokens at the door. A request that carries <c>Authorization: Bearer</c> is a token's, also when it brings a session cookie. The
+/// session is read before this, and an account that must choose its password first is told so before this; everything after goes by the
+/// token:
 /// <list type="bullet">
-/// <item>Routed anywhere but a route that takes tokens (<see cref="Accepts"/>), it answers 401 before anything else runs, a session cookie
-/// or not. The key is not even looked at there.</item>
+/// <item>Routed anywhere but a route that takes tokens (<see cref="Accepts"/>), it answers 401, a session cookie or not. The
+/// key is not even looked at there.</item>
 /// <item>On such a route the key is checked first. One that is not a live token's is counted per source in the tokens' own throttle
 /// (<see cref="TokenGuard.Throttle"/>, the sign-in throttle's rules in an instance of its own, so it never delays a sign-in): 401, and 429
 /// with <c>Retry-After</c> while that source waits. A right key is never kept waiting for what others sent from its source.</item>
@@ -47,19 +49,19 @@ public static class TokenGate
     public static AccessToken? Token(this HttpContext context) => LetInOf(context)?.Token;
 
     /// <summary>
-    /// Marks a route a token may call. Whether one may is decided by the action the route states with <see cref="Access.RequireAccess"/>:
-    /// without one, or with one no token may do, the route takes no token after all.
+    /// Marks a route a token may call. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without it, or with an
+    /// action no token may do, no token is taken after all.
     /// </summary>
     public static RouteHandlerBuilder AcceptsToken(this RouteHandlerBuilder route) => route.WithMetadata(new AcceptsTokenMetadata());
 
-    /// <summary>True when the route the request was sent to takes tokens: it is marked so and states an action a token may be given.</summary>
+    /// <summary>True when the route the request was sent to takes tokens: it is marked so, and its access filter decides on an action a token may be given.</summary>
     public static bool Accepts(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.GetEndpoint()?.Metadata is { } metadata
             && metadata.GetMetadata<AcceptsTokenMetadata>() is not null
-            && metadata.GetMetadata<Access.ActionMetadata>() is { } stated
-            && TokenRightRules.NeededFor(stated.Action) != TokenRights.None;
+            && Access.DecidedAction(metadata) is { } action
+            && TokenRightRules.NeededFor(action) != TokenRights.None;
     }
 
     public static IApplicationBuilder UseTokens(this IApplicationBuilder app) => app.Use(async (context, next) =>
