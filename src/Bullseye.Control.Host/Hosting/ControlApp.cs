@@ -1572,6 +1572,12 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<SeenKindStore>(),
             services.GetRequiredService<BasicNotificationSubscriptions>()));
+        builder.Services.AddSingleton(services => new EventJournalMark(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1995,6 +2001,9 @@ public static class ControlApp
 
             // The modules, read and checked now: a manifest that does not pass is logged at start, its module off and failed.
             app.Services.GetRequiredService<ModuleRegistry>();
+
+            // The event journal against its mark, before anything can write an event: a copy put back takes another name now.
+            app.Services.GetRequiredService<EventJournalMark>().Settle();
 
             // The logs database and the events left open by the last run, now: a lock held by another process stops the start.
             app.Services.GetRequiredService<OpenEvents>();

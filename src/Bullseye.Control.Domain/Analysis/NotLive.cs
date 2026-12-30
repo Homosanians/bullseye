@@ -8,5 +8,5 @@ namespace Bullseye.Control.Domain.Analysis;
 public static class NotLive
 {
     /// <summary>Whether an event's data marks it as one that was never live.</summary>
-    public static bool Of(IReadOnlyDictionary<string, string>? data) => false;
+    public static bool Of(IReadOnlyDictionary<string, string>? data) => FoundLater.Of(data) || LateKept.Of(data);
 }

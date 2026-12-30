@@ -1320,4 +1320,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event journal is older than the one that ran here last: it was put back from a copy, or it is new. It has another name now, and programs that follow the events read them anew")]
+    public static partial void EventJournalRenamed(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The last number of the event journal could not be marked in the control database ({ErrorType}); it is tried again each hour and at the next start")]
+    public static partial void EventJournalNotMarked(ILogger logger, string errorType);
 }

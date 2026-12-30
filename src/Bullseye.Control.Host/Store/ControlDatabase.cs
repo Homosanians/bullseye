@@ -61,6 +61,8 @@ public sealed class ControlDatabase : IDisposable
     private const string SchemaVersionKey = "schema_version";
     private const string ConfigVersionKey = "config_version";
     private const string ReplacementHoldKey = "replacement_hold";
+    private const string EventJournalMarkKey = "event_journal_mark";
+    private const string EventJournalMarkName = "mark of the event journal";
     private const int SqliteCorrupt = 11;
     private const int SqliteNotADatabase = 26;
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -1329,10 +1331,31 @@ public sealed class ControlDatabase : IDisposable
         return command.ExecuteNonQuery() > 0;
     });
 
-    public long EventJournalMark() => 0;
+    /// <summary>
+    /// The highest number of a change of an event this database was told of (<see cref="RaiseEventJournalMark"/>); zero before the first.
+    /// Kept here because a copy of the logs database, put back, brings its own old numbers with it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The stored mark is not a whole number of zero or more.</exception>
+    public long EventJournalMark()
+    {
+        using SqliteConnection connection = Connect();
+        return ReadNumber(connection, null, EventJournalMarkKey, EventJournalMarkName, _path) ?? 0;
+    }
 
+    /// <summary>Raises the mark to <paramref name="seen"/>; one that is there already or higher stays.</summary>
+    /// <exception cref="InvalidDataException">The stored mark is not a whole number of zero or more.</exception>
     public void RaiseEventJournalMark(long seen)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(seen);
+        Write((connection, transaction) =>
+        {
+            if (seen > (ReadNumber(connection, transaction, EventJournalMarkKey, EventJournalMarkName, _path) ?? 0))
+            {
+                WriteNumber(connection, transaction, EventJournalMarkKey, seen);
+            }
+
+            return 0;
+        });
     }
 
     /// <summary>

@@ -191,7 +191,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
             return;
         }
 
-        if (Domain.Analysis.FoundLater.Of(change.Event.Data) || Domain.Analysis.LateKept.Of(change.Event.Data))
+        if (Domain.Analysis.NotLive.Of(change.Event.Data))
         {
             // Never live (found later), or reported only as its track ended (kept late): it tells no one.
             return;

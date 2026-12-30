@@ -27,6 +27,12 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 /// <summary>
 /// The event log: <c>events</c> in <c>logs.sqlite</c>. Events are listed newest first by id, and ids sort by
 /// the time an event started (<see cref="EventIds"/>), so a page is "the rows below this id".
+/// <para>
+/// Every insert and update takes the next number of the journal in its own transaction, so a program can read what changed after the last
+/// number it has (<see cref="ChangedAfter"/>). Writes come one at a time, so a number is never seen before a lower one. A deletion takes
+/// none: the events are simply gone. Neither does deleting a module's data (<see cref="Modules.ModuleData"/>), which takes its facts out of
+/// the whole log in one statement: no event is told as changed for it.
+/// </para>
 /// </summary>
 /// <param name="bestFrames">Where the best frames of the purged objects are deleted, after the purge commits; none when null.</param>
 /// <param name="crops">Where the crops of the purged objects' enrichments are deleted, after the purge commits; none when null.</param>
@@ -42,6 +48,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     private DateTimeOffset _kindsAt;
 
     private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
+    private const int ColumnCount = 9;
 
     /// <summary>
     /// The ids of objects deleted, with what hangs from them (their vectors among it), raised once the deleting transaction has committed:
@@ -55,6 +62,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// </summary>
     public Func<string?>? ActiveMode { get; set; }
 
+    /// <summary>Writes a new event; one of the same id that is there is changed instead.</summary>
+    /// <param name="past">A correction of the past (old footage read again): it takes a number, and is no live change. An event that was
+    /// never live (<see cref="Domain.Analysis.NotLive"/>) is always one.</param>
     public void Insert(BoxEvent e, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -65,15 +75,18 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     internal int InsertIn(SqliteConnection connection, SqliteTransaction transaction, BoxEvent e, bool past = false)
     {
         {
+            long change = NextChange(connection, transaction)!.Value;
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, found_later, mode)
-                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak, $foundLater, $mode)
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak, found_later, mode, change, live_change)
+                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak, $foundLater, $mode, $change, $liveChange)
                 ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, end_ms = excluded.end_ms,
-                    message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms;
+                    message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms,
+                    change = excluded.change, live_change = max(live_change, excluded.live_change);
                 """;
             Bind(command, e);
+            BindChange(command, e, change, past);
 
             // A weak detection is weak from its start; its data says so, and the column lets today's screens leave it out.
             command.Parameters.AddWithValue("$weak", Domain.Analysis.WeakDetections.Of(e.Data) ? 1 : 0);
@@ -96,19 +109,27 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         return command.ExecuteScalar() as string;
     }
 
-    /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing.</summary>
+    /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing and takes no number.</summary>
+    /// <param name="past">As for <see cref="Insert"/>: a live change that came before it is still told, with the event as it is now.</param>
     public void Update(BoxEvent e, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(e);
         database.Write((connection, transaction) =>
         {
+            if (NextChange(connection, transaction, e.Id) is not { } change)
+            {
+                return 0;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE events SET severity = $severity, end_ms = $end, message = $message, data = $data, updated_ms = $updated, found_later = $foundLater
+                UPDATE events SET severity = $severity, end_ms = $end, message = $message, data = $data, updated_ms = $updated, found_later = $foundLater,
+                    change = $change, live_change = max(live_change, $liveChange)
                 WHERE id = $id;
                 """;
             Bind(command, e);
+            BindChange(command, e, change, past);
 
             // The column follows the data as on insert: a detection found later that a late-kept track joined is found later no more.
             command.Parameters.AddWithValue("$foundLater", Domain.Analysis.FoundLater.Of(e.Data) ? 1 : 0);
@@ -116,13 +137,111 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         });
     }
 
-    public EventPage ChangedAfter(long after, int limit, bool live) => new([], after, false);
+    /// <summary>
+    /// The events that changed after the number <paramref name="after"/>, in the order of their numbers, each once and as it is now. Weak
+    /// detections are left out, as on every screen; so are events from before the numbers. The next page is after
+    /// <see cref="EventPage.Scanned"/>.
+    /// </summary>
+    /// <param name="live">Only live changes: no correction of the past, and no event that was never live.</param>
+    public EventPage ChangedAfter(long after, int limit, bool live)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        using SqliteConnection connection = database.Connect();
 
-    internal static string ChangedAfterQuery(bool live) => $"SELECT {Columns}, {(live ? "live_change" : "change")} FROM events;";
+        // One look at the database for both reads: a change committed between them would be counted as read and never given.
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        long last = Changes(connection, transaction).Last;
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = ChangedAfterQuery(live);
+        command.Parameters.AddWithValue("$after", after);
+        command.Parameters.AddWithValue("$limit", limit + 1L);
+        var items = new List<(BoxEvent Event, long Change)>();
+        using (SqliteDataReader reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                items.Add((ReadEvent(reader), reader.GetInt64(ColumnCount)));
+            }
+        }
 
-    public (string Journal, long Last) Changes() => (string.Empty, 0);
+        if (items.Count <= limit)
+        {
+            return new EventPage(items, last, false);
+        }
 
-    internal bool BecomeAnotherJournal(long mark) => database.Problem is not null && mark < 0;
+        items.RemoveAt(limit);
+        return new EventPage(items, items[^1].Change, true);
+    }
+
+    /// <summary>
+    /// The query of <see cref="ChangedAfter"/>. The bare <c>&gt; 0</c> is what lets SQLite use the partial index, and it stands after the
+    /// bound asked for: SQLite begins its search at the first of the two, and at zero it would pass over every number ever given.
+    /// </summary>
+    internal static string ChangedAfterQuery(bool live)
+    {
+        string number = live ? "live_change" : "change";
+        return $"SELECT {Columns}, {number} FROM events WHERE {number} > $after AND {number} > 0 AND weak = 0 ORDER BY {number} LIMIT $limit;";
+    }
+
+    /// <summary>
+    /// The journal's name and the last number it gave. The number never falls, whatever is deleted. The name tells whose numbers they are: a
+    /// new journal, and one put back from a copy (<see cref="Bullseye.Control.Host.Events.EventJournalMark"/>), has another.
+    /// </summary>
+    public (string Journal, long Last) Changes()
+    {
+        using SqliteConnection connection = database.Connect();
+        return Changes(connection, null);
+    }
+
+    private static (string Journal, long Last) Changes(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT journal, last FROM event_changes;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        reader.Read();
+        return (reader.GetString(0), reader.GetInt64(1));
+    }
+
+    /// <summary>
+    /// Gives the journal another random name when its last number is below <paramref name="mark"/>, and lets it go on above the mark: left
+    /// below, it would look older at every start until it caught up. False when it is not below, and nothing changed.
+    /// </summary>
+    internal bool BecomeAnotherJournal(long mark) => database.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE event_changes SET journal = lower(hex(randomblob(16))), last = $mark WHERE last < $mark;";
+        command.Parameters.AddWithValue("$mark", mark);
+        return command.ExecuteNonQuery() > 0;
+    });
+
+    /// <summary>
+    /// Takes the next number in the caller's transaction, so a write undone gives it back. With <paramref name="id"/>, only when that event
+    /// is there; null when it is not, and then no number is taken.
+    /// </summary>
+    private static long? NextChange(SqliteConnection connection, SqliteTransaction transaction, string? id = null)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = id is null
+            ? "UPDATE event_changes SET last = last + 1 RETURNING last;"
+            : "UPDATE event_changes SET last = last + 1 WHERE EXISTS (SELECT 1 FROM events WHERE id = $id) RETURNING last;";
+        if (id is not null)
+        {
+            command.Parameters.AddWithValue("$id", id);
+        }
+
+        return (long?)command.ExecuteScalar();
+    }
+
+    /// <summary>The numbers a write puts on its event: zero for the live one leaves the one it has.</summary>
+    private static void BindChange(SqliteCommand command, BoxEvent e, long change, bool past)
+    {
+        command.Parameters.AddWithValue("$change", change);
+        command.Parameters.AddWithValue("$liveChange", past || Domain.Analysis.NotLive.Of(e.Data) ? 0 : change);
+    }
 
     /// <summary>One event by id, or null when there is none (or it was purged).</summary>
     public BoxEvent? Find(string id)
@@ -872,20 +991,23 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            events.Add(new BoxEvent(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                ParseSeverity(reader.GetString(4)),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
-                reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
-                reader.GetString(7),
-                ParseData(reader.GetString(8))));
+            events.Add(ReadEvent(reader));
         }
 
         return events;
     }
+
+    /// <summary>The event of a row that begins with <see cref="Columns"/>.</summary>
+    private static BoxEvent ReadEvent(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.IsDBNull(3) ? null : reader.GetString(3),
+        ParseSeverity(reader.GetString(4)),
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+        reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+        reader.GetString(7),
+        ParseData(reader.GetString(8)));
 
     private static Dictionary<string, string> ParseData(string json)
     {
@@ -927,6 +1049,10 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);
 
 /// <summary>One page of the changes of events (<see cref="EventStore.ChangedAfter"/>).</summary>
+/// <param name="Items">The events in the order of their numbers, each with the number it was found by.</param>
+/// <param name="Scanned">How far the page read: the last item's number when there is more, else the last number given to any change, so
+/// that a reader moves past the changes its list leaves out.</param>
+/// <param name="More">Whether there are changes after this page.</param>
 public sealed record EventPage(IReadOnlyList<(BoxEvent Event, long Change)> Items, long Scanned, bool More);
 
 /// <summary>Rows of a module that hang from one source's objects: <paramref name="Count"/> rows of <paramref name="Table"/>.</summary>

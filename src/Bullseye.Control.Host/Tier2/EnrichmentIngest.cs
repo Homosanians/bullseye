@@ -284,7 +284,7 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
-    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody. Better is, for a module that pools its frames,
+    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody, and is no live change of the journal. Better is, for a module that pools its frames,
     /// a consensus read over a read that is none (never the other way); of two consensus reads, one that is not low (sure, and of a format)
     /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
     /// consensus never replaces a better one. Without consensus reads, the surer read.
@@ -361,7 +361,7 @@ public sealed class EnrichmentIngest : ITier2Results
         var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
         if (_events.Find(id) is not { } held)
         {
-            _open.Record(made);
+            _open.Record(made, past: reindex);
             return;
         }
 
@@ -375,7 +375,7 @@ public sealed class EnrichmentIngest : ITier2Results
         if (reindex || better)
         {
             // The better text is matched again: its lists replace the held ones.
-            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, past: reindex);
         }
     }
 

@@ -295,7 +295,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         // Written by the store, which throws when the write fails (OpenEvents.Revise would log and go on): a delete never finishes over
         // an event still naming the person. Then told quietly, so open screens drop the name and nothing notifies.
         BoxEvent revised = face with { Data = data };
-        events.Update(revised);
+        events.Update(revised, past: true);
         bus?.Publish(new EventChange(revised, EventPhase.Updated) { Quiet = true });
     }
 

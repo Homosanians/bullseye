@@ -305,6 +305,7 @@ public sealed class FaceIngest : ITier2Results
         }
     }
 
+    /// <param name="quiet">A correction, or old footage read again: its lists alert nobody, and it is no live change of the journal.</param>
     /// <param name="threshold">The camera's match threshold the decision was made at; the name's word is from it.</param>
     /// <param name="unclear">Every face of the track is under the recognition floor: an unclear face, never an unknown one.</param>
     private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold, bool correction, bool unclear)
@@ -403,7 +404,7 @@ public sealed class FaceIngest : ITier2Results
             // A correction of the past never makes or revives an event: one purged, or never recorded, stays so.
             if (!correction)
             {
-                _open.Record(made);
+                _open.Record(made, past: quiet);
             }
 
             return;
@@ -411,7 +412,7 @@ public sealed class FaceIngest : ITier2Results
 
         if (!Same(held.Data, data))
         {
-            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction, past: quiet);
         }
     }
 
