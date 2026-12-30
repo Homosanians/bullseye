@@ -60,12 +60,12 @@ public class PtzPermissionTests
     }
 
     [Fact]
-    public void An_editor_token_on_an_admin_may_still_move_and_a_viewer_token_may_not()
+    public void No_token_on_an_admin_may_move_a_camera()
     {
         User admin = User.Admin("a");
 
-        Assert.True(AccessControl.Decide(new Principal(admin, ApiToken.Create("k", "a", Role.Editor)), AccessAction.MovePtz, Porch).Allowed);
-        Assert.False(AccessControl.Decide(new Principal(admin, ApiToken.Create("k", "a", Role.Viewer)), AccessAction.MovePtz, Porch).Allowed);
+        Assert.Equal(AccessReason.TokenTooNarrow, AccessControl.Decide(new Principal(admin, new ApiToken("k", "a", TokenRightRules.All)), AccessAction.MovePtz, Porch).Reason);
+        Assert.False(AccessControl.Decide(new Principal(admin, new ApiToken("k", "a", TokenRights.Read | TokenRights.Images)), AccessAction.MovePtz, Porch).Allowed);
         Assert.Equal(AccessReason.CameraRequired, AccessControl.Decide(new Principal(admin), AccessAction.MovePtz).Reason);
     }
 

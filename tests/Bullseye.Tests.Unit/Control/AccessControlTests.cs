@@ -76,7 +76,7 @@ public class AccessControlTests
             (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.DeleteCamera or AccessAction.DeleteFootage) =>
                 Deny(AccessReason.PermissionMissing),
             // Every shape here leaves the view scope holding at least one camera, so cases are open.
-            (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
+            (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.SeeMode or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
             (Role.Editor, AccessAction.DeleteCamera or AccessAction.DeleteFootage) => Deny(AccessReason.PermissionMissing),
             // Switching the mode is the SwitchMode permission's, which neither role holds by default (2026-11-23).
             (Role.Viewer or Role.Editor, AccessAction.SwitchMode) => Deny(AccessReason.PermissionMissing),
@@ -118,9 +118,9 @@ public class AccessControlTests
     {
         var viewer = new User("v", Role.Viewer, CameraScope.None, CameraScope.All);
 
-        // UseApp names no camera and needs no scope. ManageCases needs a view scope holding a camera, which this one lacks.
+        // UseApp and SeeMode name no camera and need no scope. ManageCases needs a view scope holding a camera, which this one lacks.
         Assert.All(
-            AllActions.Where(action => action is not AccessAction.UseApp),
+            AllActions.Where(action => action is not (AccessAction.UseApp or AccessAction.SeeMode)),
             action => Assert.False(Decide(viewer, action, Camera).Allowed));
     }
 
@@ -160,7 +160,7 @@ public class AccessControlTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(19)]
+    [InlineData(20)]
     [InlineData(99)]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
@@ -173,7 +173,7 @@ public class AccessControlTests
             Assert.Equal(Deny(AccessReason.UnknownAction), Decide(user, action, null));
             Assert.Equal(
                 Deny(AccessReason.UnknownAction),
-                AccessControl.Decide(new Principal(user, new ApiToken("t", "u", role)), action, Camera));
+                AccessControl.Decide(new Principal(user, new ApiToken("t", "u", TokenRightRules.All)), action, Camera));
         }
     }
 
@@ -190,7 +190,7 @@ public class AccessControlTests
     {
         User viewer = User.Viewer("v", CameraScope.AllExcept(Camera));
         User editor = User.Editor("e", CameraScope.AllExcept(Camera), CameraScope.AllExcept(Camera));
-        var token = new Principal(User.Admin("a"), new ApiToken("t", "a", Role.Admin, CameraScope.AllExcept(Camera)));
+        var token = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRightRules.All, CameraScope.AllExcept(Camera)));
 
         Assert.False(CameraScope.AllExcept(Camera).Contains(variant));
         Assert.False(CameraScope.All.Contains(variant));
@@ -226,7 +226,7 @@ public class AccessControlTests
             Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.Decide(new Principal(null!), action, Camera));
             Assert.Equal(
                 Deny(AccessReason.NoPrincipal),
-                AccessControl.Decide(new Principal(null!, ApiToken.Create("t", null!)), action, Camera));
+                AccessControl.Decide(new Principal(null!, new ApiToken("t", null!, TokenRights.Read | TokenRights.Images)), action, Camera));
         }
     }
 
@@ -234,18 +234,18 @@ public class AccessControlTests
     public void A_token_without_an_owner_id_does_not_match_a_user_without_an_id()
     {
         var nameless = new User(null!, Role.Admin, CameraScope.All, CameraScope.All);
-        var who = new Principal(nameless, new ApiToken("t", null!, Role.Admin));
+        var who = new Principal(nameless, new ApiToken("t", null!, TokenRightRules.All));
 
         Assert.All(AllActions, action => Assert.Equal(Deny(AccessReason.TokenOwnerMismatch), AccessControl.Decide(who, action, Camera)));
     }
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(3)]
+    [InlineData(32)]
     [InlineData(99)]
-    public void A_token_with_a_role_outside_the_enum_is_denied_everything(int cap)
+    public void A_token_with_a_right_outside_the_enum_is_denied_everything(int rights)
     {
-        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", (Role)cap));
+        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", (TokenRights)rights));
 
         Assert.All(AllActions, action => Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Camera)));
     }
@@ -260,16 +260,19 @@ public class AccessControlTests
     }
 
     [Fact]
-    public void A_token_with_its_owners_role_and_no_scope_acts_exactly_as_its_owner()
+    public void A_token_with_every_right_and_no_scope_acts_as_its_owner_on_what_is_open_to_tokens_and_does_nothing_else()
     {
         User editor = User.Editor("e", CameraScope.NoneExcept(Camera), CameraScope.NoneExcept(Camera));
-        var token = new ApiToken("t", "e", Role.Editor);
+        var token = new ApiToken("t", "e", TokenRightRules.All);
+        AccessAction[] open = [AccessAction.ViewEvents, AccessAction.ViewRecordings, AccessAction.SeeMode, AccessAction.SwitchMode];
 
         foreach (AccessAction action in AllActions)
         {
             foreach (string camera in new[] { Camera, "yard" })
             {
-                Assert.Equal(Decide(editor, action, camera), AccessControl.Decide(new Principal(editor, token), action, camera));
+                AccessDecision asOwner = Decide(editor, action, camera);
+                AccessDecision expected = open.Contains(action) || !asOwner.Allowed ? asOwner : Deny(AccessReason.TokenTooNarrow);
+                Assert.Equal(expected, AccessControl.Decide(new Principal(editor, token), action, camera));
             }
         }
     }
@@ -277,7 +280,7 @@ public class AccessControlTests
     [Fact]
     public void A_token_presented_with_another_user_is_denied()
     {
-        var token = new ApiToken("t", "someone-else", Role.Admin);
+        var token = new ApiToken("t", "someone-else", TokenRightRules.All);
 
         AccessDecision decision = AccessControl.Decide(new Principal(User.Admin("a"), token), AccessAction.ViewLive, Camera);
 
@@ -285,46 +288,51 @@ public class AccessControlTests
     }
 
     [Fact]
-    public void A_tokens_scope_narrows_viewing_and_editing()
+    public void A_tokens_scope_narrows_what_it_reads_and_it_edits_nothing()
     {
         User editor = User.Editor("e", CameraScope.All, CameraScope.All);
-        var who = new Principal(editor, new ApiToken("t", "e", Role.Editor, CameraScope.NoneExcept(Camera)));
+        var who = new Principal(editor, new ApiToken("t", "e", TokenRightRules.All, CameraScope.NoneExcept(Camera)));
 
-        Assert.Equal(Allow(AccessReason.InViewScope), AccessControl.Decide(who, AccessAction.ViewLive, Camera));
-        Assert.Equal(Allow(AccessReason.InEditScope), AccessControl.Decide(who, AccessAction.EditCamera, Camera));
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ViewLive, "yard"));
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.EditCamera, "yard"));
+        Assert.Equal(Allow(AccessReason.InViewScope), AccessControl.Decide(who, AccessAction.ViewEvents, Camera));
+        Assert.Equal(Allow(AccessReason.InViewScope), AccessControl.Decide(who, AccessAction.ViewRecordings, Camera));
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewEvents, "yard"));
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewRecordings, "yard"));
+        foreach (string camera in new[] { Camera, "yard" })
+        {
+            Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ViewLive, camera));
+            Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.EditCamera, camera));
+        }
     }
 
     [Fact]
-    public void A_tokens_role_below_its_owners_lowers_the_role()
+    public void An_admins_token_does_what_its_rights_name_and_edits_nothing()
     {
-        var asViewer = new Principal(User.Admin("a"), new ApiToken("t", "a", Role.Viewer));
-        var asEditor = new Principal(User.Admin("a"), new ApiToken("t", "a", Role.Editor));
+        var reads = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRights.Read | TokenRights.Images));
+        var everything = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRightRules.All));
 
-        Assert.True(AccessControl.Decide(asViewer, AccessAction.ViewRecordings, Camera).Allowed);
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(asViewer, AccessAction.EditCamera, Camera));
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(asViewer, AccessAction.AddCamera));
-        Assert.True(AccessControl.Decide(asEditor, AccessAction.EditCamera, Camera).Allowed);
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(asEditor, AccessAction.DeleteCamera, Camera));
-        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(asEditor, AccessAction.ManageUsers));
+        Assert.True(AccessControl.Decide(reads, AccessAction.ViewRecordings, Camera).Allowed);
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(reads, AccessAction.EditCamera, Camera));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(reads, AccessAction.AddCamera));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(everything, AccessAction.EditCamera, Camera));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(everything, AccessAction.DeleteCamera, Camera));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(everything, AccessAction.ManageUsers));
     }
 
-    public static TheoryData<Role, Role, AccessAction, bool, bool> TokenMatrix
+    public static TheoryData<Role, TokenRights, AccessAction, bool, bool> TokenMatrix
     {
         get
         {
-            var data = new TheoryData<Role, Role, AccessAction, bool, bool>();
+            var data = new TheoryData<Role, TokenRights, AccessAction, bool, bool>();
             foreach (Role ownerRole in Enum.GetValues<Role>())
             {
-                foreach (Role tokenRole in Enum.GetValues<Role>())
+                foreach (TokenRights rights in new[] { TokenRights.Read, TokenRights.Read | TokenRights.Images, TokenRightRules.All })
                 {
                     foreach (AccessAction action in AllActions)
                     {
-                        data.Add(ownerRole, tokenRole, action, false, false);
-                        data.Add(ownerRole, tokenRole, action, true, false);
-                        data.Add(ownerRole, tokenRole, action, false, true);
-                        data.Add(ownerRole, tokenRole, action, true, true);
+                        data.Add(ownerRole, rights, action, false, false);
+                        data.Add(ownerRole, rights, action, true, false);
+                        data.Add(ownerRole, rights, action, false, true);
+                        data.Add(ownerRole, rights, action, true, true);
                     }
                 }
             }
@@ -335,7 +343,7 @@ public class AccessControlTests
 
     [Theory]
     [MemberData(nameof(TokenMatrix))]
-    public void Owner_role_by_token_role_by_action_by_scope(Role ownerRole, Role tokenRole, AccessAction action, bool inView, bool inEdit)
+    public void Owner_role_by_token_rights_by_action_by_scope(Role ownerRole, TokenRights rights, AccessAction action, bool inView, bool inEdit)
     {
         // This oracle assumes default owner sets: users built with new User(...) hold their role's
         // default permissions. Custom sets are covered in AccessDecisionTableTests.
@@ -345,11 +353,8 @@ public class AccessControlTests
             inView ? CameraScope.NoneExcept(Camera) : CameraScope.None,
             inEdit ? CameraScope.NoneExcept(Camera) : CameraScope.None);
 
-        // The token acts with the lower of the two roles, on the cameras its owner may reach
-        // and its own scope lets through.
-        Role role = (Role)Math.Min((int)ownerRole, (int)tokenRole);
+        // The token reads the cameras its owner may view and its own scope lets through.
         bool ownerViews = ownerRole == Role.Admin || inView || (ownerRole == Role.Editor && inEdit);
-        bool ownerEdits = ownerRole == Role.Admin || (ownerRole == Role.Editor && inEdit);
 
         CameraScope?[] tokenScopes =
         [
@@ -366,81 +371,84 @@ public class AccessControlTests
             bool inToken = tokenScope?.Contains(Camera) ?? true;
             bool expected = action switch
             {
-                AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents => ownerViews && inToken,
-                AccessAction.Talk or AccessAction.MovePtz => role != Role.Viewer && ownerViews && inToken,
-                AccessAction.EditCamera or AccessAction.ControlPtz => role != Role.Viewer && ownerEdits && inToken,
-                AccessAction.DeleteCamera or AccessAction.DeleteFootage or AccessAction.TestPtz => role == Role.Admin && inToken,
-                AccessAction.UseApp => true,
-
-                // Playback on at least one camera: the owner reaches one and the token's scope lets one through.
-                // An editor's edit scope counts only when the token itself acts as an editor.
-                AccessAction.ManageCases =>
-                    (ownerRole == Role.Admin || inView || (role == Role.Editor && inEdit)) && tokenScope != CameraScope.None,
+                AccessAction.ViewEvents => ownerViews && inToken,
+                AccessAction.ViewRecordings => rights != TokenRights.Read && ownerViews && inToken,
 
                 // The token's scope is about cameras; it does not touch what concerns none.
-                AccessAction.AddCamera => role != Role.Viewer,
-                _ => role == Role.Admin,
+                AccessAction.SeeMode => rights == TokenRightRules.All,
+                AccessAction.SwitchMode => rights == TokenRightRules.All && ownerRole == Role.Admin,
+
+                // Live view, talking, moving, editing, cases and the rest are open to no token.
+                _ => false,
             };
 
-            bool allowed = AccessControl.Decide(new Principal(owner, new ApiToken("t", "o", tokenRole, tokenScope)), action, Camera).Allowed;
+            bool allowed = AccessControl.Decide(new Principal(owner, new ApiToken("t", "o", rights, tokenScope)), action, Camera).Allowed;
 
             Assert.True(expected == allowed, $"token scope {tokenScope?.ToString() ?? "none"}: expected {expected}");
         }
     }
 
     [Fact]
-    public void A_new_token_is_a_viewer_unless_a_role_is_chosen()
+    public void A_token_with_no_rights_may_do_nothing_whoever_owns_it()
     {
-        Assert.Equal(Role.Viewer, ApiToken.Create("t", "a").Role);
-        Assert.Equal(Role.Viewer, ApiToken.Create("t", "a", scope: CameraScope.NoneExcept(Camera)).Role);
-        Assert.Equal(Role.Admin, ApiToken.Create("t", "a", Role.Admin).Role);
+        foreach (CameraScope? scope in new[] { null, CameraScope.NoneExcept(Camera) })
+        {
+            var who = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRights.None, scope));
+            Assert.All(AllActions, action => Assert.False(AccessControl.Decide(who, action, Camera).Allowed));
+        }
     }
 
     [Theory]
-    [InlineData(Role.Viewer, false)]
-    [InlineData(Role.Editor, false)]
-    [InlineData(Role.Admin, true)]
-    public void An_admins_camera_scoped_token_has_admin_power_only_when_it_was_made_an_admin_token(Role tokenRole, bool allowed)
+    [InlineData(TokenRights.Read | TokenRights.Images)]
+    [InlineData(TokenRightRules.All)]
+    public void An_admins_camera_scoped_token_never_has_admin_power(TokenRights rights)
     {
-        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", tokenRole, CameraScope.NoneExcept(Camera)));
+        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", rights, CameraScope.NoneExcept(Camera)));
 
         foreach (AccessAction action in new[] { AccessAction.ManageUsers, AccessAction.ChangeSystemSettings, AccessAction.TuneStream, AccessAction.DeleteCamera, AccessAction.TestPtz })
         {
-            AccessDecision decision = AccessControl.Decide(who, action, Camera);
-            Assert.Equal(allowed ? Allow(AccessReason.Admin) : Deny(AccessReason.TokenTooNarrow), decision);
+            Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Camera));
         }
     }
 
     [Fact]
-    public void An_admins_camera_scoped_token_made_the_default_way_cannot_manage_users_or_settings()
+    public void An_admins_camera_scoped_token_that_reads_cannot_manage_users_or_settings()
     {
-        var who = new Principal(User.Admin("a"), ApiToken.Create("t", "a", scope: CameraScope.NoneExcept(Camera)));
+        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRights.Read | TokenRights.Images, CameraScope.NoneExcept(Camera)));
 
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ManageUsers));
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ChangeSystemSettings));
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.AddCamera));
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.EditCamera, Camera));
-        Assert.True(AccessControl.Decide(who, AccessAction.ViewLive, Camera).Allowed);
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ViewLive, Camera));
+        Assert.True(AccessControl.Decide(who, AccessAction.ViewEvents, Camera).Allowed);
+        Assert.True(AccessControl.Decide(who, AccessAction.ViewRecordings, Camera).Allowed);
     }
 
     [Fact]
-    public void A_token_made_with_a_higher_role_than_its_owner_has_acts_with_the_owners()
+    public void A_token_with_a_right_its_owner_lacks_has_it_only_once_the_owner_does()
     {
-        var token = new ApiToken("t", "u", Role.Admin);
+        var token = new ApiToken("t", "u", TokenRightRules.All);
         User editor = User.Editor("u", CameraScope.All, CameraScope.All);
+        User admin = User.Admin("u");
+
+        Assert.Equal(Deny(AccessReason.PermissionMissing), AccessControl.Decide(new Principal(editor, token), AccessAction.SwitchMode));
+        Assert.Equal(Allow(AccessReason.Admin), AccessControl.Decide(new Principal(admin, token), AccessAction.SwitchMode));
 
         Assert.Equal(Deny(AccessReason.AdminOnly), AccessControl.Decide(new Principal(editor, token), AccessAction.ManageUsers));
-        Assert.True(AccessControl.Decide(new Principal(editor, token), AccessAction.EditCamera, Camera).Allowed);
-        Assert.True(AccessControl.Decide(new Principal(User.Admin("u"), token), AccessAction.ManageUsers).Allowed);
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(new Principal(editor, token), AccessAction.EditCamera, Camera));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(new Principal(admin, token), AccessAction.ManageUsers));
     }
 
     [Fact]
     public void A_token_cannot_widen_its_owner()
     {
         User viewer = User.Viewer("v", CameraScope.NoneExcept(Camera));
-        var who = new Principal(viewer, new ApiToken("t", "v", Role.Admin, CameraScope.All));
+        var who = new Principal(viewer, new ApiToken("t", "v", TokenRightRules.All, CameraScope.All));
 
-        Assert.True(AccessControl.Decide(who, AccessAction.ViewLive, Camera).Allowed);
+        Assert.True(AccessControl.Decide(who, AccessAction.ViewEvents, Camera).Allowed);
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewEvents, "yard"));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ViewLive, Camera));
         Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewLive, "yard"));
         Assert.Equal(Deny(AccessReason.PermissionMissing), AccessControl.Decide(who, AccessAction.EditCamera, Camera));
         Assert.Equal(Deny(AccessReason.AdminOnly), AccessControl.Decide(who, AccessAction.ManageUsers));
@@ -449,9 +457,11 @@ public class AccessControlTests
     [Fact]
     public void An_admins_token_with_a_scope_is_held_to_that_scope()
     {
-        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", Role.Admin, CameraScope.NoneExcept(Camera)));
+        var who = new Principal(User.Admin("a"), new ApiToken("t", "a", TokenRightRules.All, CameraScope.NoneExcept(Camera)));
 
-        Assert.Equal(Allow(AccessReason.Admin), AccessControl.Decide(who, AccessAction.DeleteCamera, Camera));
+        Assert.Equal(Allow(AccessReason.Admin), AccessControl.Decide(who, AccessAction.ViewRecordings, Camera));
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.ViewRecordings, "yard"));
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.DeleteCamera, Camera));
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.DeleteCamera, "yard"));
         Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, AccessAction.ViewLive, "yard"));
     }
@@ -459,14 +469,18 @@ public class AccessControlTests
     [Fact]
     public void Narrowing_the_owner_narrows_the_token_at_the_next_decision()
     {
-        var token = new ApiToken("t", "e", Role.Editor, CameraScope.NoneExcept(Camera, "yard"));
+        var token = new ApiToken("t", "e", TokenRightRules.All, CameraScope.NoneExcept(Camera, "yard"));
         User before = User.Editor("e", CameraScope.All, CameraScope.All);
         User scopedDown = before with { ViewScope = CameraScope.NoneExcept("yard"), EditScope = CameraScope.None };
         User demoted = before with { Role = Role.Viewer };
 
-        Assert.True(AccessControl.Decide(new Principal(before, token), AccessAction.EditCamera, Camera).Allowed);
+        Assert.True(AccessControl.Decide(new Principal(before, token), AccessAction.ViewRecordings, Camera).Allowed);
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewRecordings, Camera));
+        Assert.True(AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewRecordings, "yard").Allowed);
+
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(new Principal(before, token), AccessAction.EditCamera, Camera));
         Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewLive, Camera));
-        Assert.True(AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewLive, "yard").Allowed);
+        Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(new Principal(scopedDown, token), AccessAction.ViewLive, "yard"));
         Assert.Equal(Deny(AccessReason.PermissionMissing), AccessControl.Decide(new Principal(demoted, token), AccessAction.EditCamera, Camera));
     }
 

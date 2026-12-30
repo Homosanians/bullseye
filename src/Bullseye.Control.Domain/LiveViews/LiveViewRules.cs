@@ -128,15 +128,15 @@ public static class LiveViewRules
             }
         }
 
-        bool mine = !view.Shared && viewer?.User?.Id is { } id && string.Equals(view.OwnerId, id, StringComparison.Ordinal);
-        return new ViewerLiveView(view with { Slots = visible }, visible, mine, MayEdit(view, viewer!));
+        bool mine = !view.Shared && IsOwner(view, viewer);
+        return new ViewerLiveView(view with { Slots = visible }, visible, mine, MayEdit(view, viewer));
     }
 
-    /// <summary>The owner for a private view; ChangeSystemSettings for a shared one.</summary>
+    /// <summary>The owner for a private view; ChangeSystemSettings for a shared one. Never a token, its owner's included.</summary>
     public static bool MayEdit(StoredLiveView view, Principal viewer)
     {
         ArgumentNullException.ThrowIfNull(view);
-        if (viewer?.User is null)
+        if (!IsUser(viewer))
         {
             return false;
         }
@@ -146,20 +146,26 @@ public static class LiveViewRules
             return IsOwner(view, viewer);
         }
 
-        // A narrowed admin token must not overwrite what it cannot see.
+        // An admin watches every camera, so this refuses only a view with a slot that is no valid camera id.
         return AccessControl.Decide(viewer, AccessAction.ChangeSystemSettings, null).Allowed
             && view.Slots.All(camera => camera is null || MayWatch(viewer, camera));
     }
 
-    /// <summary>Whether the viewer may read it at all (their own, or shared).</summary>
+    /// <summary>Whether the viewer may read it at all (their own, or shared). Never a token, its owner's included.</summary>
     public static bool MayRead(StoredLiveView view, Principal viewer)
     {
         ArgumentNullException.ThrowIfNull(view);
-        return viewer?.User is not null && (view.Shared || IsOwner(view, viewer));
+        return IsUser(viewer) && (view.Shared || IsOwner(view, viewer));
     }
 
+    /// <summary>
+    /// A signed-in user, not a token. A token carries its owner's id, so asking only whose view it is would open the owner's private
+    /// views to every token they made.
+    /// </summary>
+    private static bool IsUser(Principal? viewer) => viewer is { User: not null, Token: null };
+
     private static bool IsOwner(StoredLiveView view, Principal viewer) =>
-        view.OwnerId is not null && string.Equals(view.OwnerId, viewer.User.Id, StringComparison.Ordinal);
+        IsUser(viewer) && view.OwnerId is not null && string.Equals(view.OwnerId, viewer.User.Id, StringComparison.Ordinal);
 
     private static bool MayWatch(Principal? viewer, string camera) =>
         AccessControl.Decide(viewer, AccessAction.ViewLive, camera).Allowed;

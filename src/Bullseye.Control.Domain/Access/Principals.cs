@@ -43,30 +43,20 @@ public sealed record User(string Id, Role Role, CameraScope ViewScope, CameraSco
 }
 
 /// <summary>
-/// An API token. It acts as the user who owns it, with a role of its own and
-/// optionally a camera scope. Neither can widen anything, because both are applied on
+/// An API token. It acts for the user who owns it, with rights of its own and
+/// optionally a list of cameras. Neither can widen anything, because both are applied on
 /// top of the owner's access as it is when a decision is made.
 /// </summary>
 /// <param name="Id">The token's id.</param>
 /// <param name="OwnerId">The id of the user who owns it.</param>
-/// <param name="Role">
-/// The role the token was made with. Every token states one; there is no "same as the
-/// owner". The token acts with the lower of this role and its owner's current role, so
-/// only a token made as <see cref="Access.Role.Admin"/> can ever do what only admins may.
+/// <param name="Rights">
+/// What the token was made for. It has no role: an admin's token does no more than its
+/// rights name. A set that is not closed (<see cref="TokenRightRules.IsClosed"/>) allows nothing.
 /// </param>
 /// <param name="Scope">
-/// The cameras the token may touch, for viewing and editing alike, or null for all the
-/// owner may. It can only narrow.
+/// The cameras the token may read, or null for all the owner may. It can only narrow.
 /// </param>
-public sealed record ApiToken(string Id, string OwnerId, Role Role, CameraScope? Scope = null)
-{
-    /// <summary>
-    /// Makes a token the way the "new token" form does: viewer unless a higher role is
-    /// chosen on purpose.
-    /// </summary>
-    public static ApiToken Create(string id, string ownerId, Role role = Role.Viewer, CameraScope? scope = null) =>
-        new(id, ownerId, role, scope);
-}
+public sealed record ApiToken(string Id, string OwnerId, TokenRights Rights, CameraScope? Scope = null);
 
 /// <summary>Who is asking: a user, or a token together with the user who owns it.</summary>
 public sealed record Principal(User User, ApiToken? Token = null);

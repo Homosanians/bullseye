@@ -50,26 +50,42 @@ public class FeatureAccessTests
     }
 
     [Fact]
-    public void A_token_never_has_more_than_its_owner_and_a_lower_role_caps_it_at_that_roles_default()
+    public void A_token_looks_at_a_feature_with_the_names_right_no_further_than_its_owner_and_changes_none()
     {
+        const TokenRights Images = TokenRights.Read | TokenRights.Images;
         User manager = ViewOnly(("cases", FeatureLevel.Manage));
-        Assert.True(AccessControl.DecideFeature(new Principal(manager, ApiToken.Create("t", "vic")), FeatureRules.Cases, FeatureLevel.Manage).Allowed);
-
-        User viewer = ViewOnly(("cases", FeatureLevel.View));
-        Assert.False(AccessControl.DecideFeature(new Principal(viewer, ApiToken.Create("t", "vic", Role.Admin)), FeatureRules.Cases, FeatureLevel.Manage).Allowed);
-
-        // An admin's viewer token views cases, as a view-only user does, and changes none.
-        User admin = User.Admin("amy");
-        Assert.True(AccessControl.DecideFeature(new Principal(admin, ApiToken.Create("t", "amy")), FeatureRules.Cases, FeatureLevel.View).Allowed);
         Assert.Equal(
             new AccessDecision(false, AccessReason.TokenTooNarrow),
-            AccessControl.DecideFeature(new Principal(admin, ApiToken.Create("t", "amy")), FeatureRules.Cases, FeatureLevel.Manage));
-        Assert.True(AccessControl.DecideFeature(new Principal(admin, ApiToken.Create("t", "amy", Role.Admin)), FeatureRules.Cases, FeatureLevel.Manage).Allowed);
+            AccessControl.DecideFeature(new Principal(manager, new ApiToken("t", "vic", Images)), FeatureRules.Cases, FeatureLevel.Manage));
+
+        User viewer = ViewOnly(("cases", FeatureLevel.View));
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.FeatureLevelTooLow),
+            AccessControl.DecideFeature(new Principal(viewer, new ApiToken("t", "vic", TokenRightRules.All)), FeatureRules.Cases, FeatureLevel.Manage));
+
+        User shutOut = ViewOnly(("cases", FeatureLevel.None));
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.FeatureLevelTooLow),
+            AccessControl.DecideFeature(new Principal(shutOut, new ApiToken("t", "vic", TokenRightRules.All)), FeatureRules.Cases, FeatureLevel.View));
+
+        // An admin's token looks only with Names, and changes nothing with every right.
+        User admin = User.Admin("amy");
+        var images = new Principal(admin, new ApiToken("t", "amy", Images));
+        var everything = new Principal(admin, new ApiToken("t", "amy", TokenRightRules.All));
+        Assert.Equal(new AccessDecision(false, AccessReason.TokenRightMissing), AccessControl.DecideFeature(images, FeatureRules.Cases, FeatureLevel.View));
+        Assert.Equal(new AccessDecision(false, AccessReason.TokenTooNarrow), AccessControl.DecideFeature(images, FeatureRules.Cases, FeatureLevel.Manage));
+        Assert.True(AccessControl.DecideFeature(everything, FeatureRules.Cases, FeatureLevel.View).Allowed);
+        Assert.Equal(new AccessDecision(false, AccessReason.TokenTooNarrow), AccessControl.DecideFeature(everything, FeatureRules.Cases, FeatureLevel.Manage));
+
+        // Names without the right it needs is no set at all.
+        Assert.Equal(
+            new AccessDecision(false, AccessReason.TokenTooNarrow),
+            AccessControl.DecideFeature(new Principal(admin, new ApiToken("t", "amy", TokenRights.Names)), FeatureRules.Cases, FeatureLevel.View));
 
         // Someone else's token is refused.
         Assert.Equal(
             new AccessDecision(false, AccessReason.TokenOwnerMismatch),
-            AccessControl.DecideFeature(new Principal(manager, ApiToken.Create("t", "amy")), FeatureRules.Cases, FeatureLevel.View));
+            AccessControl.DecideFeature(new Principal(manager, new ApiToken("t", "amy", TokenRightRules.All)), FeatureRules.Cases, FeatureLevel.View));
     }
 
     [Theory]

@@ -51,6 +51,9 @@ public enum AccessAction
 
     /// <summary>Switch the mode (Home or Away) or go back to the schedule: needs the SwitchMode permission. No camera is involved.</summary>
     SwitchMode,
+
+    /// <summary>See which mode is on: every signed-in user, like <see cref="UseApp"/>. An action of its own because a token may be given it, and never the whole app.</summary>
+    SeeMode,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -74,7 +77,7 @@ public enum AccessReason
     /// <summary>Denied: only an admin may do this.</summary>
     AdminOnly,
 
-    /// <summary>Denied: the camera is outside the view scope.</summary>
+    /// <summary>Denied: the camera is outside the view scope, or outside the token's own cameras.</summary>
     OutsideViewScope,
 
     /// <summary>Denied: the camera is outside the edit scope.</summary>
@@ -86,7 +89,7 @@ public enum AccessReason
     /// <summary>Denied: the token does not belong to the user it was presented with.</summary>
     TokenOwnerMismatch,
 
-    /// <summary>Denied: the owner may do this, but the token was made narrower.</summary>
+    /// <summary>Denied: the owner may do this, but no token may, or the token's set of rights is not closed.</summary>
     TokenTooNarrow,
 
     /// <summary>Denied: the action is not one this version knows.</summary>
@@ -103,6 +106,9 @@ public enum AccessReason
 
     /// <summary>Denied: the user's level of the feature is below what the request needs (permissions layer 1).</summary>
     FeatureLevelTooLow,
+
+    /// <summary>Denied: a token may do this, but this one was not given the right.</summary>
+    TokenRightMissing,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
@@ -116,12 +122,10 @@ public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
 /// <item>Export follows viewing: whoever may watch a camera's recordings may export them.</item>
 /// <item>A camera action without a camera is denied for everyone, admins included; it
 /// is a malformed request, not a question of access.</item>
-/// <item>Every token has a role of its own and acts with the
-/// lower of that role and its owner's current role. So a camera-scoped token can manage
-/// users or change system settings only when it was made an admin token on purpose and
-/// its owner is still an admin.</item>
-/// <item>A token's scope limits viewing and editing alike. An admin's token with a
-/// scope is held to that scope on camera actions.</item>
+/// <item>A token has rights, not a role. It does what its rights name and its owner may do
+/// now, whoever the owner is: an admin's token changes no camera, user or setting.</item>
+/// <item>A token's list of cameras limits every camera action, an admin's token included.
+/// It does not touch what concerns no camera.</item>
 /// <item>Whether a token is expired or revoked is the caller's check: it needs a clock
 /// and a store, and this function has neither.</item>
 /// </list>
@@ -174,8 +178,21 @@ public static class AccessControl
             return Deny(AccessReason.NoPrincipal);
         }
 
-        AccessDecision asOwner = Evaluate(owner, owner.Role, tokenScope: null, action, cameraId);
-        if (who.Token is not ApiToken token)
+        return HoldToToken(
+            owner,
+            who.Token,
+            Evaluate(owner, action, cameraId),
+            TokenRightRules.NeededFor(action),
+            ConcernsCamera(action) ? cameraId : null);
+    }
+
+    /// <summary>
+    /// What is left of the owner's decision when a token asks. Every decision passes here, so a token is judged in one place. The
+    /// owner's own refusal comes back unchanged; <paramref name="needed"/> is None for what no token may do.
+    /// </summary>
+    private static AccessDecision HoldToToken(User owner, ApiToken? token, AccessDecision asOwner, TokenRights needed, string? cameraId)
+    {
+        if (token is null)
         {
             return asOwner;
         }
@@ -191,36 +208,36 @@ public static class AccessControl
             return asOwner;
         }
 
-        // The lower of the token's role and its owner's current role. A token role
-        // outside the enum ranks below every role and is denied everything.
-        Role role = Rank(token.Role) < Rank(owner.Role) ? token.Role : owner.Role;
-        AccessDecision asToken = Evaluate(owner, role, token.Scope, action, cameraId);
-        return asToken.Allowed ? asToken : Deny(AccessReason.TokenTooNarrow);
+        // None is asked about first: every set of flags "has" it, so the check for the right would let it through.
+        if (needed == TokenRights.None || !TokenRightRules.IsClosed(token.Rights))
+        {
+            return Deny(AccessReason.TokenTooNarrow);
+        }
+
+        if (!token.Rights.HasFlag(needed))
+        {
+            return Deny(AccessReason.TokenRightMissing);
+        }
+
+        return cameraId is null || token.Scope is null || token.Scope.Contains(cameraId)
+            ? asOwner
+            : Deny(AccessReason.OutsideViewScope);
     }
 
-    /// <summary>
-    /// The decision for the owner's scopes, acted on with <paramref name="role"/> (the
-    /// owner's own, or a token's lower one) and limited to <paramref name="tokenScope"/> when there is one.
-    /// </summary>
-    private static AccessDecision Evaluate(User owner, Role role, CameraScope? tokenScope, AccessAction action, string? cameraId)
+    /// <summary>The decision for the user themselves, by their role, permissions and scopes.</summary>
+    private static AccessDecision Evaluate(User owner, AccessAction action, string? cameraId)
     {
-        if (Rank(role) < 0)
+        Role role = owner.Role;
+        if (!Enum.IsDefined(role))
         {
             return Deny(AccessReason.RoleTooLow);
         }
 
-        // The owner's permissions come first: an admin holds them all, anyone else needs the
+        // The permissions come first: an admin holds them all, anyone else needs the
         // action's permission and its whole parent chain, so a set that is not closed never
-        // grants more than its closed part. A token acting with a lower role than its owner
-        // is held to what that role holds by default as well, so it never does what its own
-        // role alone could not (an editor token on an admin cannot delete a camera).
+        // grants more than its closed part.
         Permissions needed = Needed(action);
-        Permissions held = owner.Role == Role.Admin ? Permissions.All : owner.Permissions;
-        if (Rank(role) < Rank(owner.Role))
-        {
-            held &= PermissionRules.DefaultFor(role);
-        }
-
+        Permissions held = role == Role.Admin ? Permissions.All : owner.Permissions;
         bool permitted = needed == Permissions.None || PermissionRules.Holds(held, needed);
 
         // Every action is named in a switch below. An action nobody named is denied,
@@ -244,12 +261,12 @@ public static class AccessControl
                     };
 
                 case AccessAction.ManageCases:
-                    // Playback on at least one camera. The user's view scope (or, for an
-                    // editor, edit scope) and the token's scope must each hold a camera.
-                    bool ownerReaches = owner.Role == Role.Admin
+                    // Playback on at least one camera: the user's view scope (or, for an
+                    // editor, edit scope) must hold one.
+                    bool reaches = role == Role.Admin
                         || HasCamera(owner.ViewScope)
-                        || (role == Role.Editor && owner.Role == Role.Editor && HasCamera(owner.EditScope));
-                    if (!ownerReaches || (tokenScope is not null && !HasCamera(tokenScope)))
+                        || (role == Role.Editor && HasCamera(owner.EditScope));
+                    if (!reaches)
                     {
                         return Deny(AccessReason.OutsideViewScope);
                     }
@@ -257,6 +274,7 @@ public static class AccessControl
                     return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
 
                 case AccessAction.UseApp:
+                case AccessAction.SeeMode:
                 case AccessAction.SwitchMode:
                     return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
 
@@ -287,11 +305,9 @@ public static class AccessControl
             return Deny(AccessReason.PermissionMissing);
         }
 
-        // What the owner's own role and scopes give on this camera, cut down to the token's scope.
-        bool ownerIsAdmin = owner.Role == Role.Admin;
-        bool inToken = tokenScope is null || tokenScope.Contains(cameraId);
-        bool inView = inToken && (ownerIsAdmin || (owner.ViewScope?.Contains(cameraId) ?? false));
-        bool inEdit = inToken && (ownerIsAdmin || (owner.Role == Role.Editor && (owner.EditScope?.Contains(cameraId) ?? false)));
+        // What the role and scopes give on this camera.
+        bool inView = role == Role.Admin || (owner.ViewScope?.Contains(cameraId) ?? false);
+        bool inEdit = role == Role.Admin || (role == Role.Editor && (owner.EditScope?.Contains(cameraId) ?? false));
 
         switch (action)
         {
@@ -359,9 +375,9 @@ public static class AccessControl
 
     /// <summary>
     /// Decides whether <paramref name="who"/> may use <paramref name="feature"/> at <paramref name="needed"/> or above (permissions
-    /// layer 1). An admin manages every feature. A token acts with its owner's level, and when its role is below its owner's, no higher
-    /// than that role's default (as <see cref="Decide"/> holds its permissions to its role's), so a viewer token never changes anything
-    /// an owner's view-only preset could not. A token's camera scope does not narrow a feature: a feature is not one camera's.
+    /// layer 1). An admin manages every feature. A token looks at a feature only with <see cref="TokenRights.Names"/>, no further than
+    /// its owner may, and never changes one. A token's camera scope does not narrow a feature: a feature is not one camera's. For a
+    /// name seen on a camera ask <see cref="DecideName"/>.
     /// </summary>
     public static AccessDecision DecideFeature(Principal? who, UserFeature feature, FeatureLevel needed)
     {
@@ -371,60 +387,62 @@ public static class AccessControl
             return Deny(AccessReason.NoPrincipal);
         }
 
+        return HoldToToken(
+            owner,
+            who.Token,
+            EvaluateFeature(owner, feature, needed),
+            needed <= FeatureLevel.View ? TokenRights.Names : TokenRights.None,
+            cameraId: null);
+    }
+
+    /// <summary>
+    /// Decides whether <paramref name="who"/> may be told a name that <paramref name="feature"/> gives. It needs the recordings of the
+    /// camera the name was seen on, and the feature at View. A token needs <see cref="TokenRights.Names"/> and the camera in its list;
+    /// the recordings are asked of its owner only, so a token can be told names and be shown no picture.
+    /// </summary>
+    /// <param name="who">Who is asking.</param>
+    /// <param name="feature">The feature the name belongs to.</param>
+    /// <param name="cameraId">
+    /// The camera the name was seen on. A missing one is refused like any camera action without a camera, so a caller who has none to
+    /// give is told no name.
+    /// </param>
+    public static AccessDecision DecideName(Principal? who, UserFeature feature, string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        if (who?.User is not User owner)
+        {
+            return Deny(AccessReason.NoPrincipal);
+        }
+
+        // The camera first: a missing or malformed one is a mistake in the request, whatever the user may do.
+        AccessDecision asOwner = Evaluate(owner, AccessAction.ViewRecordings, cameraId);
+        if (asOwner.Allowed)
+        {
+            asOwner = EvaluateFeature(owner, feature, FeatureLevel.View);
+        }
+
+        return HoldToToken(owner, who.Token, asOwner, TokenRights.Names, cameraId);
+    }
+
+    /// <summary>The decision on a feature for the user themselves, by their level of it.</summary>
+    private static AccessDecision EvaluateFeature(User owner, UserFeature feature, FeatureLevel needed)
+    {
         if (!Enum.IsDefined(needed))
         {
             return Deny(AccessReason.UnknownAction);
         }
 
-        FeatureLevel level = FeatureRules.LevelOf(owner, feature);
-        Role role = owner.Role;
-        if (who.Token is ApiToken token)
-        {
-            if (token.OwnerId is null || owner.Id is null || !string.Equals(token.OwnerId, owner.Id, StringComparison.Ordinal))
-            {
-                return Deny(AccessReason.TokenOwnerMismatch);
-            }
-
-            if (Rank(token.Role) < 0)
-            {
-                return Deny(AccessReason.RoleTooLow);
-            }
-
-            if (Rank(token.Role) < Rank(owner.Role))
-            {
-                role = token.Role;
-                FeatureLevel cap = FeatureRules.DefaultFor(feature, token.Role, PermissionRules.DefaultFor(token.Role));
-                if (cap < level)
-                {
-                    if (cap < needed && level >= needed)
-                    {
-                        return Deny(AccessReason.TokenTooNarrow);
-                    }
-
-                    level = cap;
-                }
-            }
-        }
-
-        if (level < needed)
+        if (FeatureRules.LevelOf(owner, feature) < needed)
         {
             return Deny(AccessReason.FeatureLevelTooLow);
         }
 
-        return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
+        return Allow(owner.Role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
     }
 
     /// <summary>True when the scope can reach at least one camera: anything but a "none except" list with nothing in it.</summary>
     private static bool HasCamera(CameraScope? scope) =>
         scope is not null && (scope.Kind == ScopeKind.AllExcept || scope.Cameras.Count > 0);
-
-    private static int Rank(Role role) => role switch
-    {
-        Role.Viewer => 0,
-        Role.Editor => 1,
-        Role.Admin => 2,
-        _ => -1,
-    };
 
     private static AccessDecision Allow(AccessReason reason) => new(true, reason);
 
@@ -446,9 +464,6 @@ public static class ScopeRules
     /// gets it in their edit scope, and with that may view it. An admin who adds a
     /// camera changes no scope. Apply this to every user, and
     /// <see cref="CameraAdded(ApiToken, string)"/> to every token.
-    ///
-    /// Spec choice: the camera joins the editor's scope, not the scope of a token the
-    /// editor may have used to add it; a token limited to a list stays limited to it.
     /// </summary>
     /// <exception cref="ArgumentException">The id is not canonical.</exception>
     public static User CameraAdded(User user, string cameraId, string? addedByUserId)
