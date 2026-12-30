@@ -19,7 +19,7 @@ public sealed class FilterListGroups
     /// <summary>My private filters.</summary>
     public const string Mine = "mine";
 
-    /// <summary>The public filters, made by an admin (Camera alarms and the rest).</summary>
+    /// <summary>The public filters people made, and Bullseye's own that may be changed (Camera alarms and the rest).</summary>
     public const string Shared = "shared";
 
     /// <summary>Other users' private filters: listed only to an admin, read-only.</summary>
@@ -56,16 +56,22 @@ public sealed class FilterListGroups
     public IReadOnlyList<FilterListGroup> Ordered { get; }
 
     /// <summary>
-    /// The group <paramref name="filter"/> is listed under for <paramref name="viewerUserId"/>: the built-ins under System, a public filter under
-    /// Shared, the viewer's own private one under Mine and anyone else's under Other.
+    /// The group <paramref name="filter"/> is listed under for <paramref name="viewerUserId"/>: the built-ins under System, a module's filter under
+    /// its module's group (under Shared when that group is not registered: a module this build does not have, or whose manifest failed), another
+    /// public filter under Shared, the viewer's own private one under Mine and anyone else's under Other.
     /// </summary>
-    public static string GroupOf(Filter filter, string viewerUserId)
+    public string GroupOf(Filter filter, string viewerUserId)
     {
         ArgumentNullException.ThrowIfNull(filter);
         if (filter.BuiltIn is BuiltInFilters.AllEvents or BuiltInFilters.Detections
             || filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true)
         {
             return System;
+        }
+
+        if (filter.Module is { } module && Ordered.Any(group => string.Equals(group.Id, module, StringComparison.Ordinal)))
+        {
+            return module;
         }
 
         if (filter.Visibility == FilterVisibility.Public || filter.OwnerUserId is null)

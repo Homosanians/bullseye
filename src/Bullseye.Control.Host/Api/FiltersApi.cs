@@ -24,7 +24,8 @@ namespace Bullseye.Control.Host.Api;
 /// cameras the reader may not see left out of its camera conditions and counted in <paramref name="HiddenCameras"/>; null when this release cannot
 /// read it (it matches nothing). <paramref name="BuiltIn"/> is <c>all_events</c>, <c>detections</c>, <c>system:&lt;trigger&gt;</c> or null.
 /// <paramref name="Group"/> (add-only, 2026-11-08): the <see cref="FilterListGroup"/> it is listed under for the reader (<c>system</c>, <c>mine</c>,
-/// <c>shared</c>, <c>other</c>, or a group a module added).
+/// <c>shared</c>, <c>other</c>, or a group a module added). <paramref name="Module"/> (add-only): the module whose list the filter was made with,
+/// by its id; null for a person's filter and for Bullseye's own. Such a filter is renamed and deleted through its list only.
 /// </summary>
 public sealed record FilterModel(
     string Id,
@@ -39,7 +40,8 @@ public sealed record FilterModel(
     DateTimeOffset Updated,
     int HiddenCameras,
     string? Note = null,
-    string? Group = null);
+    string? Group = null,
+    string? Module = null);
 
 /// <summary>One group of the filter lists: its id, the label a drop-down shows over it, and its place.</summary>
 public sealed record FilterListGroupModel(string Id, string Label, int Order);
@@ -553,7 +555,7 @@ public static class FiltersApi
     private static IResult List(HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
-        Viewing reader = ViewingOf(viewer, cameras, zones);
+        Viewing reader = ViewingOf(viewer, cameras, zones, groups);
         Dictionary<string, int> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, place => place.Position, StringComparer.Ordinal);
         IEnumerable<Filter> usable = filters.Usable(viewer.User.Id)
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
@@ -600,15 +602,15 @@ public static class FiltersApi
         return Results.Ok(new CameraFiltersModel(camera, ids, others) { Heard = notifications.Cameras(viewer.User.Id).Contains(camera) });
     }
 
-    private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
+    private static IResult Get(string id, HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
         return filters.Find(id) is { } filter && (Usable(filter, viewer.User.Id) || viewer.User.Role == Role.Admin)
-            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones)))
+            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones, groups)))
             : Problems.Missing("The filter");
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
+    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -655,7 +657,7 @@ public static class FiltersApi
         }
 
         Audit(context, loggers, made!, "created");
-        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones)));
+        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones, groups)));
     }
 
     /// <summary>
@@ -673,8 +675,8 @@ public static class FiltersApi
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
     private static async Task<IResult> UpdateAsync(
-        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings, ILoggerFactory loggers)
+        string id, HttpContext context, FilterStore filters, FilterListGroups groups, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths,
+        CameraStore cameras, ZoneStore zones, SettingsStore settings, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -784,7 +786,7 @@ public static class FiltersApi
         }
 
         Audit(context, loggers, changed!, "changed");
-        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones)));
+        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones, groups)));
     }
 
     private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
@@ -2154,12 +2156,12 @@ public static class FiltersApi
         _ => Problems.Invalid(new FieldError(string.Empty, "The rule was not written.")),
     };
 
-    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
-    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, which camera each zone is on, and the groups filters are listed under.</summary>
+    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras, FilterListGroups Groups);
 
-    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones, FilterListGroups groups) =>
         new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
+            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal), groups);
 
     /// <summary>The condition fields that hold zone picks: a pick by id of a zone on a camera the reader may not see is left out of them.</summary>
     private static readonly string[] ZoneFields = ["include", "leaveOut", "zones"];
@@ -2262,7 +2264,8 @@ public static class FiltersApi
             filter.Updated,
             hidden.Count,
             filter.Note,
-            FilterListGroups.GroupOf(filter, viewing.UserId));
+            viewing.Groups.GroupOf(filter, viewing.UserId),
+            filter.Module);
     }
 
     private static SubscriptionModel Model(Subscription subscription, NoticeLevel urgency) => new(
