@@ -354,19 +354,19 @@ public sealed class AccessTokensTests : IDisposable
         (_, string key) = Make();
         CountStamps();
 
-        Assert.Equal(Start, _tokens.Verify(key)?.LastUsed);
+        Assert.Equal(Start, Used(key)?.LastUsed);
         _time.Advance(TimeSpan.FromSeconds(59));
-        Assert.Equal(Start, _tokens.Verify(key)?.LastUsed);
+        Assert.Equal(Start, Used(key)?.LastUsed);
         Assert.Equal("1", Stamps());
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal(Start.AddMinutes(1), _tokens.Verify(key)?.LastUsed);
+        Assert.Equal(Start.AddMinutes(1), Used(key)?.LastUsed);
         Assert.Equal(Start.AddMinutes(1), Assert.Single(_tokens.List()).LastUsed);
         Assert.Equal("2", Stamps());
 
         // A clock set back does not stop the stamps until it has caught up.
         _time.StepWallClock(TimeSpan.FromDays(-1));
-        Assert.Equal(Start.AddDays(-1).AddMinutes(1), _tokens.Verify(key)?.LastUsed);
+        Assert.Equal(Start.AddDays(-1).AddMinutes(1), Used(key)?.LastUsed);
         Assert.Equal("3", Stamps());
     }
 
@@ -381,7 +381,7 @@ public sealed class AccessTokensTests : IDisposable
             () =>
             {
                 together.SignalAndWait();
-                return _tokens.Verify(key);
+                return Used(key);
             },
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
@@ -390,6 +390,38 @@ public sealed class AccessTokensTests : IDisposable
         Assert.All(found, token => Assert.Equal(Start, token?.LastUsed));
         Assert.Equal("1", Stamps());
     }
+
+    [Fact]
+    public void Checking_a_key_is_not_a_use_of_its_token()
+    {
+        (_, string key) = Make();
+        CountStamps();
+
+        Assert.Null(_tokens.Verify(key)!.LastUsed);
+
+        Assert.Equal("0", Stamps());
+        Assert.Null(Assert.Single(_tokens.List()).LastUsed);
+    }
+
+    [Fact]
+    public void A_token_that_ended_between_its_check_and_its_use_is_refused()
+    {
+        (AccessToken made, string key) = Make();
+        (_, string expiring) = Make("Second", expires: Start.AddMinutes(1));
+        AccessToken revoked = _tokens.Verify(key)!;
+        AccessToken expired = _tokens.Verify(expiring)!;
+        CountStamps();
+
+        _tokens.Revoke(made.Id);
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Null(_tokens.Use(revoked));
+        Assert.Null(_tokens.Use(expired));
+        Assert.Equal("0", Stamps());
+    }
+
+    /// <summary>The key's token once it is let in and used; null when it is not.</summary>
+    private AccessToken? Used(string key) => _tokens.Verify(key) is { } token ? _tokens.Use(token) : null;
 
     /// <summary>Counts each write of a last use, whatever its value.</summary>
     private void CountStamps() => Run("""

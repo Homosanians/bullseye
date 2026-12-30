@@ -175,6 +175,9 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>Writes that the token was used, and answers it as it is now; null when it has ended since.</summary>
+    public AccessToken? Use(AccessToken token) => token;
+
     /// <summary>
     /// Gives a token another expiry, or none, and answers it; null when there is no such token or it was revoked. An expired one is let in
     /// again. Its rights and cameras stay as they are: wider ones need a new token.

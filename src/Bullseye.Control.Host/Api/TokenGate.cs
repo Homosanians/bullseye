@@ -45,11 +45,18 @@ public static class TokenGate
         return context.Items[RequestToken] as AccessToken;
     }
 
+    /// <summary>The creator of the request's token as they are now, with the token; null when no token was let in.</summary>
+    public static Principal? TokenPrincipal(this HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return null;
+    }
+
     /// <summary>
     /// Marks one of the three routes a mode token may call, with the right it needs there. The route still states its action with
     /// <see cref="Access.RequireAccess"/>.
     /// </summary>
-    public static RouteHandlerBuilder AcceptsToken(this RouteHandlerBuilder route, TokenRights needed) => route.WithMetadata(new AcceptsTokenMetadata(needed));
+    public static RouteHandlerBuilder AcceptsToken(this RouteHandlerBuilder route, TokenRights needed = TokenRights.None) => route.WithMetadata(new AcceptsTokenMetadata(needed));
 
     /// <summary>True when the route the request was sent to accepts a mode token.</summary>
     public static bool Accepts(HttpContext context)

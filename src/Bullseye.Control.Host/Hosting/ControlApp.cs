@@ -1443,6 +1443,7 @@ public static class ControlApp
             services.GetRequiredService<AccountStore>().TokensRevoked += tokens.RaiseEnded;
             return tokens;
         });
+        builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),

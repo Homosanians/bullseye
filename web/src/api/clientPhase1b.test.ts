@@ -84,6 +84,14 @@ const AUDIT = {
   description: 'Ann signed in.',
   count: 1,
 };
+const TOKEN_AUDIT = {
+  ...AUDIT,
+  id: 'a2',
+  actorKind: 'token',
+  actorName: 'Door keypad',
+  action: 'switched_mode',
+  description: 'Door keypad switched the mode to Away.',
+};
 const RULES = {
   rules: [
     {
@@ -310,6 +318,14 @@ const ROWS: Row[] = [
     undefined,
     { items: [AUDIT] },
     [AUDIT],
+  ],
+  [
+    'listAudit reads what an access token did beside what a user did',
+    (c) => c.listAudit({}),
+    'GET logs/audit',
+    undefined,
+    { items: [TOKEN_AUDIT, AUDIT] },
+    [TOKEN_AUDIT, AUDIT],
   ],
   [
     'listEvents with no query sends no question mark',

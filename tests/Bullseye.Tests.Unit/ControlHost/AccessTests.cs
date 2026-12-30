@@ -1,7 +1,11 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -115,6 +119,82 @@ public class AccessTests
         {
             Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(path)).StatusCode);
         }
+    }
+
+    /// <summary>Two programs with one token of the admin's, for the camera gate: the second brings an admin's session too.</summary>
+    private static async Task<HttpClient[]> ProgramsAsync(ControlHostFixture host, TokenRights rights)
+    {
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers()[0];
+        string key = host.Services.GetRequiredService<AccessTokens>().Create("Script", rights, ["gate"], null, admin.Id, admin.Name, out _)!.Value.Key;
+        HttpClient alone = host.NewBrowser(IPAddress.Parse("192.0.2.60"));
+        HttpClient both = host.NewBrowser(IPAddress.Parse("192.0.2.61"));
+        await UsersApiTests.SignInAdminAsync(host, both);
+        foreach (HttpClient client in new[] { alone, both })
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        }
+
+        return [alone, both];
+    }
+
+    [Fact]
+    public async Task A_token_passes_no_route_that_does_not_ask_the_access_decision_about_it()
+    {
+        int ran = 0;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+        {
+            RouteGroupBuilder api = app.MapApi();
+
+            // No action stated; one that no token may do; one not marked for tokens; one whose filter asks about the session alone.
+            api.MapGet("forgotten", () => ++ran).AcceptsToken();
+            api.MapGet("never", () => ++ran).AcceptsToken().RequireAccess(AccessAction.ChangeSystemSettings);
+            api.MapGet("unmarked", () => ++ran).RequireAccess(AccessAction.SeeMode);
+            api.MapGet("hides/{id}", () => ++ran).AcceptsToken().RequireCameraAccess(AccessAction.ViewEvents);
+        });
+        MediaLinkTests.AddCamera(host, "gate");
+
+        foreach (HttpClient program in await ProgramsAsync(host, TokenRightRules.All))
+        {
+            foreach (string path in new[] { "api/v1/forgotten", "api/v1/never", "api/v1/unmarked", "api/v1/hides/gate" })
+            {
+                Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await program.GetAsync(path)).StatusCode));
+            }
+        }
+
+        Assert.Equal(0, ran);
+    }
+
+    [Fact]
+    public async Task A_route_for_tokens_is_decided_for_the_tokens_maker_as_they_are_now_and_the_token()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+            app.MapApi().MapGet("tells/{id}", (HttpContext context) => Results.Ok(new
+            {
+                session = context.Principal() is not null,
+                maker = context.TokenPrincipal()?.User.Id,
+                role = context.TokenPrincipal()?.User.Role.ToString(),
+                rights = (int?)context.TokenPrincipal()?.Token?.Rights,
+            })).AcceptsToken().RequireAccess(AccessAction.ViewEvents));
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers()[0].Id;
+
+        foreach (HttpClient program in await ProgramsAsync(host, TokenRights.Read))
+        {
+            (HttpStatusCode status, JsonElement told) = await UsersApiTests.ReadAsync(await program.GetAsync("api/v1/tells/gate"));
+            Assert.Equal(HttpStatusCode.OK, status);
+
+            // The request is the token's alone, a session beside it or not.
+            Assert.False(told.GetProperty("session").GetBoolean());
+            Assert.Equal((admin, "Admin", (int)TokenRights.Read), (told.GetProperty("maker").GetString(), told.GetProperty("role").GetString(), told.GetProperty("rights").GetInt32()));
+
+            // It has the right, and the camera is not one of its own: no right is missing.
+            (status, JsonElement problem) = await UsersApiTests.ReadAsync(await program.GetAsync("api/v1/tells/yard"));
+            Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (status, problem.GetProperty("type").GetString()));
+        }
+
+        // Without a token it is a route like any other.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/tells/gate")).StatusCode);
+        await host.SignInAsync();
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("api/v1/tells/gate")).StatusCode);
     }
 
     [Fact]
