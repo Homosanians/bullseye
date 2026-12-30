@@ -38,7 +38,7 @@ test('deleting a person says what goes and what stays, and leaves no trace of th
   // Off their list: Staff had Person A alone. (Tabs, not a reload: the mock lives in the page.)
   await page.getByRole('tab', { name: 'Lists' }).click();
   await expect(page.getByRole('heading', { name: 'Staff' })).toBeVisible();
-  await expect(page.getByText('0 people')).toBeVisible();
+  await expect(page.getByText('No one on this list yet')).toBeVisible();
 
   // No sighting names or suggests them any more.
   await page.getByRole('tab', { name: 'Recent sightings' }).click();
