@@ -381,6 +381,13 @@ public sealed class MaskChangeHandler : BackgroundService
         return command.ExecuteScalar() is long first ? DateTimeOffset.FromUnixTimeMilliseconds(first) : null;
     }
 
+    internal const string DescribedSql = """
+        SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path FROM objects o INDEXED BY objects_by_camera
+        WHERE o.camera_id = $camera
+          AND (EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.module = $module)
+            OR EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = o.id AND n.module = $module));
+        """;
+
     /// <summary>
     /// The camera's objects that hold the module's rows or vectors and either touch the changed area, or lie at least
     /// <see cref="MaskCover.SkipShare"/> under the masks at the best frame. Read row by row, so a long history's box paths are never all
@@ -397,12 +404,7 @@ public sealed class MaskChangeHandler : BackgroundService
 
         using SqliteConnection connection = _logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path FROM objects o INDEXED BY objects_by_camera
-            WHERE o.camera_id = $camera
-              AND (EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.module = $module)
-                OR EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = o.id AND n.module = $module));
-            """;
+        command.CommandText = DescribedSql;
         command.Parameters.AddWithValue("$camera", cameraId);
         command.Parameters.AddWithValue("$module", _objects.ModuleId);
         using SqliteDataReader reader = command.ExecuteReader();

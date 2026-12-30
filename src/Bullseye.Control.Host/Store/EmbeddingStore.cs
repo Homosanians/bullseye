@@ -87,6 +87,11 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         command.ExecuteNonQuery();
     }
 
+    internal const string NewestModelSql = """
+        SELECT model, model_version, created_ms, id FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND kind = $kind
+        ORDER BY created_ms DESC, id DESC LIMIT 1;
+        """;
+
     /// <summary>
     /// The model and version of the newest vector of <paramref name="kind"/> (by its made time, then id) among the owners'; null when
     /// none has one. Reads no vector.
@@ -98,10 +103,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(kind);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT model, model_version, created_ms, id FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND kind = $kind
-            ORDER BY created_ms DESC, id DESC LIMIT 1;
-            """;
+        command.CommandText = NewestModelSql;
         command.Parameters.AddWithValue("$ownerKind", ownerKind);
         command.Parameters.AddWithValue("$kind", kind);
         SqliteParameter owner = command.Parameters.Add("$owner", SqliteType.Text);

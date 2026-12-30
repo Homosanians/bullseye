@@ -185,13 +185,19 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         });
     }
 
+    internal const string VectorCountSql =
+        "SELECT COUNT(*) FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module;";
+
+    internal const string DeleteVectorsSql =
+        "DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module";
+
     /// <summary>How many vectors of this module and kind the object has (those <see cref="WriteAnswer"/> keeps beside its rows).</summary>
     public int VectorCount(string objectId, string module, string vectorKind)
     {
         ArgumentNullException.ThrowIfNull(objectId);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module;";
+        command.CommandText = VectorCountSql;
         command.Parameters.AddWithValue("$object", objectId);
         command.Parameters.AddWithValue("$kind", vectorKind);
         command.Parameters.AddWithValue("$module", module);
@@ -289,10 +295,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
             {
                 using SqliteCommand delete = connection.CreateCommand();
                 delete.Transaction = transaction;
-                delete.CommandText = """
-                    DELETE FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind;
-                    DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module;
-                    """;
+                delete.CommandText = "DELETE FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind; " + DeleteVectorsSql + ";";
                 delete.Parameters.AddWithValue("$object", objectId);
                 delete.Parameters.AddWithValue("$module", module);
                 delete.Parameters.AddWithValue("$kind", kind);
@@ -304,7 +307,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
             {
                 using SqliteCommand delete = connection.CreateCommand();
                 delete.Transaction = transaction;
-                delete.CommandText = "DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module AND stream = 'sub';";
+                delete.CommandText = DeleteVectorsSql + " AND stream = 'sub';";
                 delete.Parameters.AddWithValue("$object", objectId);
                 delete.Parameters.AddWithValue("$module", module);
                 delete.Parameters.AddWithValue("$vectorKind", vectorKind);

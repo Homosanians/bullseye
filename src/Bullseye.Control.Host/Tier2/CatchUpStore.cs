@@ -53,6 +53,31 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
             AND o.label IN (SELECT value FROM json_each($labels))
         """;
 
+    internal const string TrackHoursSql = $"""
+        SELECT o.start_ms / 3600000, count(*), sum(NOT {HasVector} AND NOT {GivenUp})
+        {Tracks}
+        GROUP BY o.start_ms / 3600000;
+        """;
+
+    internal const string MissingObjectsSql = $"""
+        SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path {Tracks}
+            AND NOT {HasVector} AND NOT {GivenUp}
+            AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = o.id AND j.module = $module)
+        ORDER BY o.id DESC LIMIT $limit;
+        """;
+
+    internal const string SubReadObjectsSql = $"""
+        SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path FROM objects o
+        WHERE o.id IN (SELECT owner_id FROM embeddings INDEXED BY embeddings_from_sub
+                WHERE module = $module AND stream = 'sub' AND owner_kind = 'object' AND kind = $kind AND model = $model AND model_version = $version)
+            AND o.camera_id = $camera
+            AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind AND e.module = $module
+                AND e.model = $model AND e.model_version = $version AND coalesce(e.stream, 'main') <> 'sub')
+            AND NOT {GivenUp}
+            AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = o.id AND j.module = $module)
+        ORDER BY o.id DESC LIMIT $limit;
+        """;
+
     /// <summary>
     /// Per hour of the range, a camera's tracks of the labels that ended before <paramref name="endedBefore"/>, and how many of them have no
     /// vector of the model and are not given up on.
@@ -62,11 +87,7 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT o.start_ms / 3600000, count(*), sum(NOT {HasVector} AND NOT {GivenUp})
-            {Tracks}
-            GROUP BY o.start_ms / 3600000;
-            """;
+        command.CommandText = TrackHoursSql;
         Bind(command, module, labels, vectorKind, model, version, camera, from, to, endedBefore);
         using SqliteDataReader reader = command.ExecuteReader();
         var hours = new Dictionary<long, (int, int)>();
@@ -84,12 +105,7 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path {Tracks}
-                AND NOT {HasVector} AND NOT {GivenUp}
-                AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = o.id AND j.module = $module)
-            ORDER BY o.id DESC LIMIT $limit;
-            """;
+        command.CommandText = MissingObjectsSql;
         Bind(command, module, labels, vectorKind, model, version, camera, from, to, endedBefore);
         command.Parameters.AddWithValue("$limit", limit);
         return ReadObjects(command, camera);
@@ -103,17 +119,7 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path FROM objects o
-            WHERE o.id IN (SELECT owner_id FROM embeddings INDEXED BY embeddings_from_sub
-                    WHERE module = $module AND stream = 'sub' AND owner_kind = 'object' AND kind = $kind AND model = $model AND model_version = $version)
-                AND o.camera_id = $camera
-                AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind AND e.module = $module
-                    AND e.model = $model AND e.model_version = $version AND coalesce(e.stream, 'main') <> 'sub')
-                AND NOT {GivenUp}
-                AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = o.id AND j.module = $module)
-            ORDER BY o.id DESC LIMIT $limit;
-            """;
+        command.CommandText = SubReadObjectsSql;
         command.Parameters.AddWithValue("$module", module);
         command.Parameters.AddWithValue("$kind", vectorKind);
         command.Parameters.AddWithValue("$model", model);
