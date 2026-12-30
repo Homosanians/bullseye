@@ -63,7 +63,7 @@ public sealed record SuggestedSetupModel(IReadOnlyList<string> FilterIds, bool A
 /// <summary>
 /// Home and Away (2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
 /// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. Those three also take a Home
-/// Assistant mode token (<see cref="ModeTokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only the answer
+/// Assistant mode token (<see cref="TokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only the answer
 /// that makes one holds its secret.
 /// </summary>
 public static class ModesApi
@@ -81,13 +81,13 @@ public static class ModesApi
 
         modes.MapGet(string.Empty, (ModeClock clock) => Results.Ok(Model(clock)))
             .WithName("GetModes")
-            .AcceptsModeToken(TokenRights.SeeMode)
+            .AcceptsToken(TokenRights.SeeMode)
             .RequireAccess(AccessAction.UseApp)
             .Produces<ModesModel>();
 
         modes.MapPut("active", SwitchAsync)
             .WithName("SwitchMode")
-            .AcceptsModeToken(TokenRights.SwitchMode)
+            .AcceptsToken(TokenRights.SwitchMode)
             .RequireAccess(AccessAction.SwitchMode)
             .TakesJson<SwitchModeRequest>()
             .Produces<ModesModel>()
@@ -102,7 +102,7 @@ public static class ModesApi
                 return Results.Ok(Model(clock));
             })
             .WithName("BackToModeSchedule")
-            .AcceptsModeToken(TokenRights.SwitchMode)
+            .AcceptsToken(TokenRights.SwitchMode)
             .RequireAccess(AccessAction.SwitchMode)
             .Produces<ModesModel>();
 
@@ -377,7 +377,7 @@ public static class ModesApi
 
     private static ModeActor ActorOf(HttpContext context)
     {
-        if (context.ModeToken() is { } token)
+        if (context.Token() is { } token)
         {
             return new ModeActor(ModeActor.Token, token.Id, token.Name, ClientAddress.Of(context)?.ToString());
         }

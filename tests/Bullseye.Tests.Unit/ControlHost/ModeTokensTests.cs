@@ -90,7 +90,7 @@ public sealed class ModeTokensTests
         string[] marked =
         [
             .. host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-                .Where(endpoint => endpoint.Metadata.GetMetadata<ModeTokenGate.AcceptsModeTokenMetadata>() is not null)
+                .Where(endpoint => endpoint.Metadata.GetMetadata<TokenGate.AcceptsTokenMetadata>() is not null)
                 .Select(endpoint => RouteRequests.KeyOf(endpoint).TrimEnd('/'))
                 .Order(StringComparer.Ordinal),
         ];
@@ -144,7 +144,7 @@ public sealed class ModeTokensTests
                 {
                     Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{key} -> {(int)response.StatusCode}, but a token may not call it");
                     (_, JsonElement problem) = await UsersApiTests.ReadAsync(response);
-                    Assert.Equal(Problems.ModeTokenRefused, problem.GetProperty("type").GetString());
+                    Assert.Equal(Problems.TokenRefused, problem.GetProperty("type").GetString());
                 }
             }
 

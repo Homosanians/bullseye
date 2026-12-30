@@ -1443,7 +1443,7 @@ public static class ControlApp
             services.GetRequiredService<AccountStore>().TokensRevoked += tokens.RaiseEnded;
             return tokens;
         });
-        builder.Services.AddSingleton(services => new Api.ModeTokenGuard(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1863,7 +1863,7 @@ public static class ControlApp
         }
 
         app.UseRouting();
-        app.UseModeTokens();
+        app.UseTokens();
         app.UseSessionGate();
         app.UseModuleGate();
         if (options.ExposeOpenApi)

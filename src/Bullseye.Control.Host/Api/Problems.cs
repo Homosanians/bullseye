@@ -20,7 +20,7 @@ public static class Problems
     public const string TooManyAttempts = "urn:bullseye:problem:too-many-attempts";
 
     /// <summary>A request carried <c>Authorization: Bearer</c>: a mode token not valid (or revoked), or one sent to a route it may not call (401).</summary>
-    public const string ModeTokenRefused = "urn:bullseye:problem:mode-token-refused";
+    public const string TokenRefused = "urn:bullseye:problem:mode-token-refused";
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>
