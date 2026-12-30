@@ -618,7 +618,7 @@ public sealed partial class CameraAlarmsMigration(
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND built_in IS NULL AND id <> $self AND lower(name) = lower($name);";
+        command.CommandText = "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND built_in IS NULL AND module IS NULL AND id <> $self AND lower(name) = lower($name);";
         command.Parameters.AddWithValue("$self", selfId);
         SqliteParameter asked = command.Parameters.Add("$name", SqliteType.Text);
         for (int n = 1; ; n++)

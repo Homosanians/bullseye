@@ -365,7 +365,7 @@ public static class ModuleListsApi
         // Its filter's name follows it while it still bears the old one, in the same transaction.
         DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         if (!lists.Update(id, name, list.Cooldown, list.RuleId, (connection, transaction, before) =>
-                ListFilters.Rename(connection, transaction, before.RuleId, before.Name, name, now)))
+                ListFilters.Rename(connection, transaction, before.RuleId, name, now)))
         {
             return lists.Get(id) is null ? Problems.Missing("The list") : Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }

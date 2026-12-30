@@ -888,6 +888,7 @@ export function createMockControlPlane(
   const filters = createMockFilters({
     now,
     userId: () => phase1b.userId(),
+    moduleGroups: () => phase1f.filterGroups(),
     isAdmin: () => phase1b.me().isAdmin,
     maySeeCamera: (cameraId) =>
       phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
@@ -1496,29 +1497,21 @@ export function createMockControlPlane(
     // A list is born with its filter: public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
     listFilter: {
-      make: (name, kind) => {
-        const query = new URLSearchParams();
-        const made = filters.handlers['POST filters'](
-          {
-            name,
-            visibility: 'public',
-            conditions: {
-              version: 1,
-              all: [{ kind: 'kind', include: [kind], leaveOut: [] }],
-            },
-          },
-          '',
-          query,
-        );
-        if (made.kind !== 'ok') return null;
+      make: (module, name, kind) => {
+        const id = filters.ofModule.make(module, name, {
+          version: 1,
+          all: [{ kind: 'kind', include: [kind], leaveOut: [] }],
+        });
         // Whoever makes a list follows it, as on the server.
-        const id = made.body.id;
-        filters.handlers['PUT filters/{id}/subscription']({ channels: null, nudge: 0 }, id, query);
+        filters.handlers['PUT filters/{id}/subscription'](
+          { channels: null, nudge: 0 },
+          id,
+          new URLSearchParams(),
+        );
         return id;
       },
-      drop: (filterId) => {
-        filters.handlers['DELETE filters/{id}'](undefined, filterId, new URLSearchParams());
-      },
+      rename: filters.ofModule.rename,
+      drop: filters.ofModule.drop,
     },
   });
   unavailableSwitch = (path, value) => phase1f.unavailableSwitch(path, value);

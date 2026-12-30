@@ -10,6 +10,7 @@ using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
@@ -408,6 +409,27 @@ public sealed class FaceListNoticeTests
         Assert.StartsWith("Door, ", push.Body, StringComparison.Ordinal);
         // The best crop is an address the device fetches with the user's session, never the picture in the payload.
         Assert.Equal($"api/v1/faces/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
+    }
+
+    [Fact]
+    public async Task A_modules_own_filter_tells_no_one_while_the_module_is_off()
+    {
+        // The filter as the module makes it with a list, since opened up to every face: with the module off it is in no list, so
+        // a notice of it could not be traced or stopped.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        IdentityList list = services.GetRequiredService<ListStore>().Create("faces", "Guests",
+            born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, null, []))!;
+        services.GetRequiredService<FilterStore>().Change(list.RuleId!, "Guests", new FilterConditions([new UnknownFaceCondition()]), FilterVisibility.Public);
+        Subscribe(services, box.Usera, list.RuleId!, box.Walk.Host.Time.GetUtcNow());
+
+        await NamedTrackAsync(box, "door", named: false);
+        Assert.Empty(Pushes(box));
+
+        services.GetRequiredService<SettingsStore>().SaveCamera("door", new SettingsLayer { FaceRecognition = true });
+        box.Walk.Host.Time.Advance(TimeSpan.FromHours(1));
+        await NamedTrackAsync(box, "door", named: false);
+        Assert.Single(Pushes(box));
     }
 
     [Fact]

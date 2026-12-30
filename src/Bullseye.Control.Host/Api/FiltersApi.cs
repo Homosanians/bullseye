@@ -13,6 +13,7 @@ using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Autotrack;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -24,7 +25,8 @@ namespace Bullseye.Control.Host.Api;
 /// cameras the reader may not see left out of its camera conditions and counted in <paramref name="HiddenCameras"/>; null when this release cannot
 /// read it (it matches nothing). <paramref name="BuiltIn"/> is <c>all_events</c>, <c>detections</c>, <c>system:&lt;trigger&gt;</c> or null.
 /// <paramref name="Group"/> (add-only, 2026-11-08): the <see cref="FilterListGroup"/> it is listed under for the reader (<c>system</c>, <c>mine</c>,
-/// <c>shared</c>, <c>other</c>, or a group a module added).
+/// <c>shared</c>, <c>other</c>, or a group a module added). <paramref name="Module"/> (add-only): the module whose list the filter was made with,
+/// by its id; null for a person's filter and for Bullseye's own. Such a filter is renamed and deleted through its list only.
 /// </summary>
 public sealed record FilterModel(
     string Id,
@@ -39,10 +41,14 @@ public sealed record FilterModel(
     DateTimeOffset Updated,
     int HiddenCameras,
     string? Note = null,
-    string? Group = null);
+    string? Group = null,
+    string? Module = null);
 
-/// <summary>One group of the filter lists: its id, the label a drop-down shows over it, and its place.</summary>
-public sealed record FilterListGroupModel(string Id, string Label, int Order);
+/// <summary>
+/// One group of the filter lists: its id, the label a drop-down shows over it, its place and, for a module's group, the page its lists are on
+/// (<paramref name="Route"/>): a filter of the group is renamed and deleted there.
+/// </summary>
+public sealed record FilterListGroupModel(string Id, string Label, int Order, string? Route = null);
 
 /// <summary>
 /// The filters the user may use, placed ones first in their order, then the rest (system filters last). <paramref name="Others"/>: for an admin,
@@ -553,16 +559,16 @@ public static class FiltersApi
     private static IResult List(HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
-        Viewing reader = ViewingOf(viewer, cameras, zones);
+        Viewing reader = ViewingOf(viewer, cameras, zones, groups);
         Dictionary<string, int> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, place => place.Position, StringComparer.Ordinal);
-        IEnumerable<Filter> usable = filters.Usable(viewer.User.Id)
+        IEnumerable<Filter> usable = filters.Usable(viewer.User.Id).Shown(context.RequestServices)
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
             .ThenBy(filter => placed.TryGetValue(filter.Id, out int position) ? position : 0);
         IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(filter => Model(filter, reader))] : null;
         return Results.Ok(new FilterListModel(
             [.. usable.Select(filter => Model(filter, reader))],
             others,
-            [.. groups.Ordered.Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order))]));
+            [.. groups.Shown(context.RequestServices).Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order, group.Route))]));
     }
 
     /// <summary>
@@ -584,12 +590,12 @@ public static class FiltersApi
         HashSet<string> silent = alertRules.List().Where(rule => rule.Builtin is null && !rule.Push).Select(rule => rule.Id).ToHashSet(StringComparer.Ordinal);
         bool Reaches(Filter filter) => CameraNoticeReach.MayNotifyAbout(filter, camera, cameraZones, silent.Contains(filter.Id));
 
-        string[] ids = [.. filters.Usable(viewer.User.Id).Where(Reaches).Select(filter => filter.Id)];
+        string[] ids = [.. filters.Usable(viewer.User.Id).Shown(context.RequestServices).Where(Reaches).Select(filter => filter.Id)];
         Dictionary<string, int>? others = null;
         if (viewer.User.Role == Role.Admin)
         {
             // Over every filter that reaches the camera, whether or not I hear about it myself.
-            HashSet<string> reaching = [.. filters.All().Where(Reaches).Select(filter => filter.Id)];
+            HashSet<string> reaching = [.. filters.All().Shown(context.RequestServices).Where(Reaches).Select(filter => filter.Id)];
             others = subscriptions.List(null, null)
                 .Where(one => one.UserId != viewer.User.Id && reaching.Contains(one.FilterId))
                 .GroupBy(one => one.FilterId, StringComparer.Ordinal)
@@ -600,15 +606,15 @@ public static class FiltersApi
         return Results.Ok(new CameraFiltersModel(camera, ids, others) { Heard = notifications.Cameras(viewer.User.Id).Contains(camera) });
     }
 
-    private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
+    private static IResult Get(string id, HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
         return filters.Find(id) is { } filter && (Usable(filter, viewer.User.Id) || viewer.User.Role == Role.Admin)
-            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones)))
+            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones, groups)))
             : Problems.Missing("The filter");
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
+    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -655,7 +661,7 @@ public static class FiltersApi
         }
 
         Audit(context, loggers, made!, "created");
-        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones)));
+        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones, groups)));
     }
 
     /// <summary>
@@ -673,8 +679,8 @@ public static class FiltersApi
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
     private static async Task<IResult> UpdateAsync(
-        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings, ILoggerFactory loggers)
+        string id, HttpContext context, FilterStore filters, FilterListGroups groups, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths,
+        CameraStore cameras, ZoneStore zones, SettingsStore settings, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -784,7 +790,7 @@ public static class FiltersApi
         }
 
         Audit(context, loggers, changed!, "changed");
-        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones)));
+        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones, groups)));
     }
 
     private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
@@ -1025,7 +1031,7 @@ public static class FiltersApi
     private static IResult MySubscriptions(HttpContext context, SubscriptionStore subscriptions, FilterStore filters)
     {
         string userId = context.Principal()!.User.Id;
-        HashSet<string> usable = [.. filters.Usable(userId).Select(filter => filter.Id)];
+        HashSet<string> usable = [.. filters.Usable(userId).Shown(context.RequestServices).Select(filter => filter.Id)];
         return Results.Ok(subscriptions.List(userId, null).Where(one => usable.Contains(one.FilterId)).Select(Models(context)).ToList());
     }
 
@@ -1039,7 +1045,7 @@ public static class FiltersApi
     {
         Principal viewer = context.Principal()!;
         Dictionary<string, FilterPlace> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, StringComparer.Ordinal);
-        List<Filter> listed = [.. filters.Usable(viewer.User.Id)
+        List<Filter> listed = [.. filters.Usable(viewer.User.Id).Shown(context.RequestServices)
             .Where(filter => !IsSystem(filter) && !(placed.TryGetValue(filter.Id, out FilterPlace? place) && place.Hidden))
             .OrderBy(filter => placed.TryGetValue(filter.Id, out FilterPlace? place) ? place.Position : int.MaxValue)
             .Take(SummaryMaxFilters)];
@@ -2139,6 +2145,8 @@ public static class FiltersApi
             $"You have {count.ToString(CultureInfo.InvariantCulture)} private filters; at most {FilterLimits.MaxPrivatePerUser.ToString(CultureInfo.InvariantCulture)}.")),
         FilterRefusal.NotFound => Problems.Missing("The filter"),
         FilterRefusal.BuiltIn => BuiltIn(),
+        FilterRefusal.OfModule => Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleFilter, "This filter belongs to a module's list",
+            "Rename or delete the list instead, on the module's own screen; its filter goes along. What the filter matches and who it tells can be changed here."),
         FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
         _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
     };
@@ -2154,12 +2162,12 @@ public static class FiltersApi
         _ => Problems.Invalid(new FieldError(string.Empty, "The rule was not written.")),
     };
 
-    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
-    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, which camera each zone is on, and the groups filters are listed under.</summary>
+    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras, FilterListGroups Groups);
 
-    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones, FilterListGroups groups) =>
         new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
+            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal), groups);
 
     /// <summary>The condition fields that hold zone picks: a pick by id of a zone on a camera the reader may not see is left out of them.</summary>
     private static readonly string[] ZoneFields = ["include", "leaveOut", "zones"];
@@ -2262,7 +2270,8 @@ public static class FiltersApi
             filter.Updated,
             hidden.Count,
             filter.Note,
-            FilterListGroups.GroupOf(filter, viewing.UserId));
+            viewing.Groups.GroupOf(filter, viewing.UserId),
+            filter.Module);
     }
 
     private static SubscriptionModel Model(Subscription subscription, NoticeLevel urgency) => new(

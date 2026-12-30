@@ -11,9 +11,9 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// The filter born with a module's list: a public filter whose one condition is <c>list_match</c> on the
-/// list, named after it, at the filter's own urgency, kept as the list's <c>rule_id</c>. Every step runs inside the list's own transaction:
-/// made with the list, renamed with it while it still bears the list's old name, deleted with it.
+/// The filter born with a module's list: a public filter of that module (<see cref="Filter.Module"/>) whose one condition is
+/// <c>list_match</c> on the list, named after it, at the filter's own urgency, kept as the list's <c>rule_id</c>. Every step runs inside the
+/// list's own transaction: made with the list, renamed with it, deleted with it.
 /// </summary>
 public static class ListFilters
 {
@@ -29,8 +29,9 @@ public static class ListFilters
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(subscribers);
         DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(list.Created.ToUnixTimeMilliseconds());
-        var filter = new Filter(GlobalIds.New(now, Random), FreeName(connection, transaction, list.Name, null), null, FilterVisibility.Public, null,
-            new FilterConditions([new ListMatchCondition([list.Id])]), 1, createdBy, now, now);
+        var filter = new Filter(GlobalIds.New(now, Random), FreeName(connection, transaction, list.Module, list.Name, null), null, FilterVisibility.Public, null,
+            new FilterConditions([new ListMatchCondition([list.Id])]), 1, createdBy, now, now)
+        { Module = list.Module };
         FilterStore.Insert(connection, transaction, filter);
         FilterStore.PlaceForEveryone(connection, transaction, filter.Id);
         foreach (string user in subscribers.Distinct(StringComparer.Ordinal))
@@ -46,17 +47,20 @@ public static class ListFilters
         return filter.Id;
     }
 
-    /// <summary>Renames the list's filter to <paramref name="newName"/> while it still bears <paramref name="oldName"/> and no other public filter has the new one.</summary>
-    public static void Rename(SqliteConnection connection, SqliteTransaction transaction, string? filterId, string oldName, string newName, DateTimeOffset now)
+    /// <summary>
+    /// Gives the list's filter the list's name, whatever it bears: the list is the only place that names it, so a name a person gave it
+    /// when that was allowed would otherwise stay for good.
+    /// </summary>
+    public static void Rename(SqliteConnection connection, SqliteTransaction transaction, string? filterId, string listName, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (filterId is null || FilterStore.Find(connection, transaction, filterId) is not { BuiltIn: null } filter || filter.Name != Cut(oldName))
+        if (filterId is null || FilterStore.Find(connection, transaction, filterId) is not { BuiltIn: null } filter)
         {
             return;
         }
 
-        string name = Cut(newName);
-        if (name == filter.Name || Taken(connection, transaction, filterId).Contains(Key(name)))
+        string name = FreeName(connection, transaction, filter.Module, listName, filterId);
+        if (name == filter.Name)
         {
             return;
         }
@@ -130,22 +134,31 @@ public static class ListFilters
         return lists.Count;
     }
 
-    /// <summary>The list's name as a public filter's, cut to a filter name's length; with a number when a public filter has it already.</summary>
-    private static string FreeName(SqliteConnection connection, SqliteTransaction transaction, string name, string? exceptId)
+    /// <summary>The list's name as its filter's, with a number when another filter of the module has it already (list names tell case apart, filter names do not).</summary>
+    private static string FreeName(SqliteConnection connection, SqliteTransaction transaction, string? module, string name, string? exceptId)
     {
-        HashSet<string> taken = Taken(connection, transaction, exceptId);
-        string candidate = Cut(name);
-        for (int n = 2; taken.Contains(Key(candidate)); n++)
+        HashSet<string> taken = Taken(connection, transaction, module, exceptId);
+        int n = 1;
+        while (taken.Contains(Key(Numbered(name, n))))
         {
-            string suffix = string.Create(CultureInfo.InvariantCulture, $" {n}");
-            candidate = Cut(name)[..Math.Min(Cut(name).Length, FilterLimits.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
+            n++;
         }
 
-        return candidate;
+        return Numbered(name, n);
     }
 
-    private static HashSet<string> Taken(SqliteConnection connection, SqliteTransaction transaction, string? exceptId) => new(
-        FilterStore.All(connection, transaction).Where(filter => filter.OwnerUserId is null && filter.BuiltIn is null && filter.Id != exceptId).Select(filter => Key(filter.Name)),
+    /// <summary>The list's name cut to a filter name's length; from 2 up with the number after it.</summary>
+    private static string Numbered(string name, int n)
+    {
+        string suffix = n == 1 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" {n}");
+        string cut = Cut(name);
+        return suffix.Length == 0 ? cut : cut[..Math.Min(cut.Length, FilterLimits.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
+    }
+
+    /// <summary>The names the module's own filters have: people's filters and other modules' never stand in its way.</summary>
+    private static HashSet<string> Taken(SqliteConnection connection, SqliteTransaction transaction, string? module, string? exceptId) => new(
+        FilterStore.All(connection, transaction).Where(filter => filter.OwnerUserId is null && filter.BuiltIn is null && filter.Module == module && filter.Id != exceptId)
+            .Select(filter => Key(filter.Name)),
         StringComparer.Ordinal);
 
     // The filters' unique index folds ASCII letters only, as SQLite's lower() does.

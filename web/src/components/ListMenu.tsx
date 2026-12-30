@@ -13,6 +13,8 @@ export interface ListMenuOption {
   disabled?: boolean;
   /** A hairline above the option: a new group starts (the one grouping of filters, 2026-11-08). */
   divider?: boolean;
+  /** With `divider`: the new group's name, small and muted under the hairline; a name, never a row to pick. */
+  groupLabel?: string | null;
   /** A command among values (a menu of values' last row, "Edit conditions"): a plain item, never checked. */
   command?: boolean;
 }
@@ -162,7 +164,17 @@ export function ListMenu({
     >
       {options.map((option, index) => [
         option.divider === true && index > 0 && (
-          <li key={`${option.value}-divider`} role="separator" className={styles.divider} />
+          <li
+            key={`${option.value}-divider`}
+            role="separator"
+            aria-label={option.groupLabel ?? undefined}
+            className={styles.divider}
+          />
+        ),
+        option.divider === true && option.groupLabel != null && (
+          <li key={`${option.value}-group`} aria-hidden="true" className={styles.groupLabel}>
+            {option.groupLabel}
+          </li>
         ),
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the menu's keys pick
         <li

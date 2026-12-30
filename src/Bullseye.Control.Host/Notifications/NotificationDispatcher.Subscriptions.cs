@@ -101,6 +101,9 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     private readonly Dictionary<(string Event, string List), (ListCooldownDecision Decision, DateTimeOffset At)> _listDecided = [];
 
+    /// <summary>Whether the module of that id is on now: a filter of a module that is off tells no one.</summary>
+    private readonly Func<string, bool> _moduleOn;
+
     /// <summary>Every channel the box sends by, in the grid's order: what the pipeline chooses among.</summary>
     private IReadOnlyList<string> ChannelNames => Api.DeliveryApi.ChannelsOf(_channels.Values);
 
@@ -230,7 +233,9 @@ public sealed partial class NotificationDispatcher
         var noticing = new Dictionary<string, Noticing>(StringComparer.Ordinal);
         foreach (string filterId in subscriptions.Select(subscription => subscription.FilterId).Distinct(StringComparer.Ordinal))
         {
-            if (filters.TryGetValue(filterId, out Filter? filter) && NoticingOf(filter, change, changeTrigger, read, verdict) is { } found)
+            // The module is asked last: only of a filter of its own that the change passed.
+            if (filters.TryGetValue(filterId, out Filter? filter) && NoticingOf(filter, change, changeTrigger, read, verdict) is { } found
+                && (filter.Module is not { } module || _moduleOn(module)))
             {
                 noticing[filterId] = found;
             }

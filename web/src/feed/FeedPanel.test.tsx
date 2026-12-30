@@ -161,12 +161,12 @@ test('the picker draws the groups: the segments, then Mine and Shared apart in t
   await screen.findByRole('list', { name: 'Detections' });
   await userEvent.click(savedButton());
   const menu = await screen.findByRole('menu', { name: 'Saved filters' });
-  // None, a hairline, My cars (Mine), a hairline, Front door people (Shared).
+  // None, then each group under a hairline and its name.
   expect(
     Array.from(menu.children).map((row) =>
       row.getAttribute('role') === 'separator' ? '|' : row.textContent,
     ),
-  ).toEqual(['None', '|', 'My cars', '|', 'Front door people']);
+  ).toEqual(['None', '|', 'Mine', 'My cars', '|', 'Shared', 'Front door people']);
 });
 
 test('an empty list names the filter and offers all events', async () => {

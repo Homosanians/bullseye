@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { ApiContext } from '../api/context';
 import { FAKE_FILTERS, fakeFeedBox } from '../feed/feedFakeBox';
 import type { SavedFilter } from '../api/types';
+import { MODULES_CHANGED } from '../modules/useModules';
 import { filterLists, placesWith, useFilters } from './useFilters';
 
 const SYSTEM: SavedFilter = {
@@ -132,4 +133,25 @@ test('place writes go one at a time and in order, and a reading in flight never 
       (one.body as { places: { hidden: boolean }[] }).places.some((place) => place.hidden),
     ),
   ).toEqual([false, true]);
+});
+
+test('a module switched on or off reads the list again: its filters come and go with it', async () => {
+  const box = fakeFeedBox();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={box.api}>{children}</ApiContext>
+  );
+  const { result, unmount } = renderHook(() => useFilters(), { wrapper });
+  await waitFor(() => {
+    expect(result.current.loaded).toBe(true);
+  });
+  const readings = () => box.asked.filter((one) => one.path === 'filters').length;
+  act(() => {
+    window.dispatchEvent(new Event(MODULES_CHANGED));
+  });
+  await waitFor(() => {
+    expect(readings()).toBe(2);
+  });
+  unmount();
+  window.dispatchEvent(new Event(MODULES_CHANGED));
+  expect(readings()).toBe(2);
 });

@@ -90,7 +90,11 @@ export interface FacesMockEnv {
   /** `faces.min_size` of a camera: a sample needs at least this and 80 px. Absent: 80. */
   minSize?: (cameraId: string) => number;
   /** The filter a new list is born with, as the plate lists'. Absent: a list has none. */
-  listFilter?: { make(name: string): string | null; drop(filterId: string): void };
+  listFilter?: {
+    make(name: string): string | null;
+    rename(filterId: string, name: string): void;
+    drop(filterId: string): void;
+  };
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -799,6 +803,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const errors = nameErrors(request.name);
       if (errors.length > 0) return invalid(errors);
       list.name = request.name.trim();
+      if (list.ruleId) env.listFilter?.rename(list.ruleId, list.name);
       return ok(200, asList(list));
     },
 

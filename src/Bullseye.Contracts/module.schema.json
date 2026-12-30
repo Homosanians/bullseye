@@ -290,6 +290,17 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+        },
+        "filterGroup": {
+          "description": "The group the filters made for the module's lists sit in, wherever filters are listed. Its id is the module's own id, so a module can name no other. A module that adds list_match must declare one. Groups are drawn by order, then module id; the range is the room between Shared (200) and Other people's (300).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "order", "route"],
+          "properties": {
+            "label": { "description": "The heading over the group.", "type": "string", "minLength": 1, "maxLength": 64 },
+            "order": { "type": "integer", "minimum": 201, "maximum": 299 },
+            "route": { "description": "The page the module's lists are on: a filter of the group leads there to be renamed or deleted.", "type": "string", "pattern": "^/[a-z0-9_/-]+$", "maxLength": 64 }
+          }
         }
       }
     }

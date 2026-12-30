@@ -109,11 +109,13 @@ public sealed partial class NotificationDispatcher : BackgroundService
         FilterCache? cache = null,
         Alerts.EventRules? eventRules = null,
         DeliverySettingsStore? delivery = null,
-        DeliveryPipeline? pipeline = null)
+        DeliveryPipeline? pipeline = null,
+        Func<string, bool>? moduleOn = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
         _path = path;
         _delivery = delivery;
+        _moduleOn = moduleOn ?? (_ => true);
         _pipeline = pipeline ?? DeliveryPipeline.BuiltInOnly(loggers.CreateLogger(ControlLog.HostCategory));
         _paths = paths;
         _cache = cache;

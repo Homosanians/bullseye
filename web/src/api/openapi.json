@@ -32862,6 +32862,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "route": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -32982,6 +32988,12 @@
             ]
           },
           "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "module": {
             "type": [
               "null",
               "string"

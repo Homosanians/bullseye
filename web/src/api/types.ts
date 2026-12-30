@@ -291,6 +291,8 @@ export const PROBLEM_CROSS_ORIGIN = 'urn:bullseye:problem:cross-origin';
 export const PROBLEM_LAST_ADMIN = 'urn:bullseye:problem:last-admin';
 /** 409: a built-in alert rule cannot be deleted; it can be switched off. */
 export const PROBLEM_BUILTIN_RULE = 'urn:bullseye:problem:builtin-rule';
+/** 409: the filter is a module's (it comes with a list): renamed and deleted with the list, never on its own. */
+export const PROBLEM_MODULE_FILTER = 'urn:bullseye:problem:module-filter';
 /** 409: a user cannot delete their own account. */
 export const PROBLEM_CANNOT_DELETE_YOURSELF = 'urn:bullseye:problem:cannot-delete-yourself';
 /** 409: System, Health was asked to dismiss an error; only a warning can be dismissed. */
@@ -4794,12 +4796,19 @@ export interface SavedFilter {
    * `shared` (public), `other` (others' private, an admin's), or a group a module added. Absent from an older box.
    */
   group?: string;
+  /**
+   * Add-only: the module that made it (the id, `faces`), null for a person's or Bullseye's own. Its name and its end are
+   * the module's, with the list it came with; what it lets through and whom it tells are set as on any filter.
+   */
+  module?: string | null;
 }
 /** One group of the filter lists: drawn in `order`, then by `id`. */
 export interface FilterListGroup {
   id: string;
   label: string;
   order: number;
+  /** A module's group: the page its lists are on, where a filter of the group is renamed or deleted. */
+  route?: string | null;
 }
 /** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. `groups` (add-only): every group, in order. */
 export interface SavedFilterList {

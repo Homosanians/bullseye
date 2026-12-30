@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import type { SavedFilter } from '../api/types';
+import { CORE_GROUPS } from '../filters/filterGroups';
 import { filterLists } from '../filters/useFilters';
 import type { FeedChoice } from './feedChoice';
 import { FeedPicker } from './FeedPicker';
@@ -171,6 +172,47 @@ test('the groups keep their hairline in the menu', async () => {
   const menu = screen.getByRole('menu', { name: 'Saved filters' });
   // None, then Mine, then Shared: a hairline before each group.
   expect(within(menu).getAllByRole('separator')).toHaveLength(2);
+});
+
+test("each group stands under its own name, so a module's filters are not taken for shared ones", async () => {
+  const lists = filterLists({
+    loaded: true,
+    failed: false,
+    filters: [
+      ...SYSTEM,
+      ...SAVED,
+      filter('staff', {
+        name: 'Staff',
+        visibility: 'public',
+        ownerUserId: null,
+        group: 'faces',
+        module: 'faces',
+      }),
+    ],
+    others: [],
+    places: [],
+    groups: [...CORE_GROUPS, { id: 'faces', label: 'Face lists', order: 210 }],
+  });
+  const user = userEvent.setup();
+  render(<FeedPicker choice="all" onChoose={vi.fn()} lists={lists} />);
+  await user.click(filtersButton());
+  const menu = screen.getByRole('menu', { name: 'Saved filters' });
+  expect(Array.from(menu.children, (row) => row.textContent)).toEqual([
+    'None',
+    '',
+    'Mine',
+    'Dune',
+    LONG,
+    '',
+    'Shared',
+    'Loitering',
+    '',
+    'Face lists',
+    'Staff',
+  ]);
+  // The names are no rows to pick, and the separator over a group says its name to a screen reader.
+  expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(5);
+  expect(within(menu).getByRole('separator', { name: 'Face lists' })).toBeInTheDocument();
 });
 
 test('with no saved filters the menu says so and offers nothing to pick', async () => {

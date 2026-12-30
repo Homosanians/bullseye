@@ -96,6 +96,14 @@
   outline-offset: -2px;
 }
 
+/* The name of the group under its hairline, as a grouped `Select` draws it. */
+.groupLabel {
+  padding: var(--space-1) calc(var(--space-2) - var(--border-width)) 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-helper);
+  line-height: var(--line-height-sm);
+}
+
 /* A hairline between two groups of options (`divider`), as a picker's between filter groups. */
 .divider {
   height: var(--border-width);

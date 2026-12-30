@@ -173,6 +173,10 @@ export const english = {
         'Too many attempts. Try again in about {minutes, plural, one {# minute} other {# minutes}}.',
     },
     filters: {
+      ofModule: {
+        note: 'Made by {module} for its list. Rename or delete it there.',
+        open: 'Open {module}',
+      },
       fields: {
         only: 'Only',
         allExcept: 'All except',

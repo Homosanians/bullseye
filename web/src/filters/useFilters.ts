@@ -9,6 +9,7 @@ import {
   type FilterPlace,
   type SavedFilter,
 } from '../api/types';
+import { MODULES_CHANGED } from '../modules/useModules';
 import { CORE_GROUPS } from './filterGroups';
 
 /*
@@ -50,6 +51,8 @@ interface Store {
   ticket: number;
   /** The places write in flight: the next waits for it. */
   writing: Promise<void>;
+  /** Reads the list again when a module was switched: listened for while anyone shows the list. */
+  reread: () => void;
 }
 
 const stores = new WeakMap<ApiClient, Store>();
@@ -60,22 +63,37 @@ const NO_CLIENT: Store = {
   reading: null,
   ticket: 0,
   writing: Promise.resolve(),
+  reread: () => undefined,
 };
 
 function storeOf(api: ApiClient | null): Store {
   if (api === null) return NO_CLIENT;
   let store = stores.get(api);
   if (!store) {
-    store = {
+    const created: Store = {
       snapshot: EMPTY,
       listeners: new Set(),
       reading: null,
       ticket: 0,
       writing: Promise.resolve(),
+      // A module's filters are listed only while the module is on.
+      reread: () => {
+        if (created.snapshot.loaded) void readFilters(api);
+      },
     };
+    store = created;
     stores.set(api, store);
   }
   return store;
+}
+
+function listen(store: Store, listener: () => void) {
+  store.listeners.add(listener);
+  if (store.listeners.size === 1) window.addEventListener(MODULES_CHANGED, store.reread);
+  return () => {
+    store.listeners.delete(listener);
+    if (store.listeners.size === 0) window.removeEventListener(MODULES_CHANGED, store.reread);
+  };
 }
 
 function publish(store: Store, snapshot: FiltersSnapshot) {
@@ -232,15 +250,7 @@ export interface Filters extends FiltersSnapshot {
 export function useFilters(enabled = true): Filters {
   const api = useContext(ApiContext);
   const store = storeOf(api);
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      store.listeners.add(listener);
-      return () => {
-        store.listeners.delete(listener);
-      };
-    },
-    [store],
-  );
+  const subscribe = useCallback((listener: () => void) => listen(store, listener), [store]);
   const snapshot = useSyncExternalStore(subscribe, () => store.snapshot);
   useEffect(() => {
     if (!enabled || api === null) return;

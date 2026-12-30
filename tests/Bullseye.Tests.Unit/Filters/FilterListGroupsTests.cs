@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -8,7 +10,7 @@ namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
 /// One grouping for every filter list: the list route gives each filter its group and the ordered groups; the core's
-/// four; a group registered beside them (as a module's will be) takes its place by order, then id.
+/// four; a group registered beside them (as a module's is, from its manifest) takes its place by order, then id.
 /// </summary>
 public sealed class FilterListGroupsTests
 {
@@ -17,6 +19,10 @@ public sealed class FilterListGroupsTests
     private static Dictionary<string, string> GroupsByName(JsonElement list, string property) =>
         list.GetProperty(property).EnumerateArray()
             .ToDictionary(filter => filter.GetProperty("name").GetString()!, filter => filter.GetProperty("group").GetString()!, StringComparer.Ordinal);
+
+    /// <summary>A module's group is there while the module is on.</summary>
+    private static void SwitchTheListModulesOn(ControlHostFixture host) =>
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
 
     private static string[] GroupIds(JsonElement list) =>
         [.. list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("id").GetString()!)];
@@ -57,12 +63,14 @@ public sealed class FilterListGroupsTests
     public async Task The_list_gives_the_groups_in_their_order_with_their_labels()
     {
         await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        SwitchTheListModulesOn(host);
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));
 
-        Assert.Equal(CoreIds, GroupIds(list));
+        // The modules' groups come from their manifests, between Shared and Other people's.
+        Assert.Equal(["system", "mine", "shared", "faces", "plates", "other"], GroupIds(list));
         Assert.Equal(
-            ["System", "Mine", "Shared", "Other people's"],
+            ["System", "Mine", "Shared", "Face lists", "Plate lists", "Other people's"],
             list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("label").GetString()!));
         int[] orders = [.. list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("order").GetInt32())];
         Assert.Equal(orders.Order(), orders);
@@ -71,17 +79,19 @@ public sealed class FilterListGroupsTests
     [Fact]
     public async Task A_group_registered_beside_the_cores_takes_its_place_by_order_then_id()
     {
-        // Test-only registrations, as a module's manifest will add one: two at the same order, between Mine and Shared.
+        // Test-only registrations beside the modules' own: two at the same order, between Mine and Shared.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.AddSingleton(new FilterListGroup("assigned", "Assigned to me", 150));
             services.AddSingleton(new FilterListGroup("archive", "Archive", 150));
         });
+        MediaLinkTests.AddCamera(host, "gate");
+        SwitchTheListModulesOn(host);
         await host.SignInAsync();
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));
 
-        Assert.Equal(["system", "mine", "archive", "assigned", "shared", "other"], GroupIds(list));
+        Assert.Equal(["system", "mine", "archive", "assigned", "shared", "faces", "plates", "other"], GroupIds(list));
     }
 
     [Fact]

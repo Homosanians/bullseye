@@ -559,7 +559,7 @@ public sealed class ModuleListsApiTests
         await using ControlHostFixture host = await StartAsync();
         UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
         FilterStore filters = host.Services.GetRequiredService<FilterStore>();
-        // A public filter of the list's name is there already: the list's own takes a number.
+        // A person's public filter of the list's name is there already: the list's own is the module's, so it keeps the name.
         Assert.NotNull(filters.AddPublic(admin.Id, "Banned", FilterConditions.Everything).Filter);
 
         JsonElement made = await Json(await host.Client.PostAsJsonAsync(Lists, new { name = "Banned" }), HttpStatusCode.Created);
@@ -567,7 +567,7 @@ public sealed class ModuleListsApiTests
         string list = made.GetProperty("id").GetString()!;
         string rule = made.GetProperty("ruleId").GetString()!;
         Filter filter = filters.Find(rule)!;
-        Assert.Equal("Banned 2", filter.Name);
+        Assert.Equal("Banned", filter.Name);
         Assert.Equal(FilterVisibility.Public, filter.Visibility);
         Assert.Equal([list], Assert.IsType<ListMatchCondition>(Assert.Single(filter.Conditions!.All)).Lists);
         Subscription mine = host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule)!;
@@ -612,11 +612,17 @@ public sealed class ModuleListsApiTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Blacklist" })).StatusCode);
         Assert.Equal("Blacklist", filters.Find(rule)!.Name);
 
-        // An admin named the filter themselves: a rename of the list leaves it.
-        Filter named = filters.Find(rule)!;
-        Assert.NotNull(filters.Change(rule, "Cars to stop", null, named.Visibility).Filter);
+        // An admin named the filter themselves while that was allowed: the list's next name is the filter's too, as nothing else can rename it.
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE filters SET name = 'Cars to stop' WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", rule);
+            return command.ExecuteNonQuery();
+        });
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Stop list" })).StatusCode);
-        Assert.Equal("Cars to stop", filters.Find(rule)!.Name);
+        Assert.Equal("Stop list", filters.Find(rule)!.Name);
     }
 
     [Fact]

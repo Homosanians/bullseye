@@ -709,6 +709,76 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_database_of_version_39_gives_each_lists_filter_its_module_and_keeps_everything_else()
+    {
+        const string AllOfFilters = """
+            SELECT group_concat(id || '|' || name || '|' || IFNULL(owner_user_id, '') || '|' || visibility || '|' || IFNULL(built_in, '') || '|' || conditions || '|' || revision
+                || '|' || IFNULL(created_by, '') || '|' || created_ms || '|' || updated_ms || '|' || IFNULL(note, ''), char(10)) FROM (SELECT * FROM filters ORDER BY id);
+            """;
+        const string AllOfPlaces = "SELECT group_concat(user_id || '|' || filter_id || '|' || position, char(10)) FROM (SELECT * FROM filter_places ORDER BY filter_id);";
+        const string AllOfLists = "SELECT group_concat(id || '|' || module || '|' || name || '|' || IFNULL(rule_id, ''), char(10)) FROM (SELECT * FROM lists ORDER BY id);";
+        const string Hanging = """
+            SELECT (SELECT group_concat(id || '|' || filter_id || '|' || channels || '|' || updated_ms) FROM subscriptions) || char(10)
+                || (SELECT group_concat(id || '|' || filter_id || '|' || params) FROM filter_rules) || char(10) || (SELECT group_concat(filter_id) FROM filter_audiences);
+            """;
+        string filters, places, lists, hanging;
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(39)]))
+        {
+            Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 7);");
+            Run(old, """
+                INSERT INTO filters (id, name, owner_user_id, visibility, conditions, revision, created_by, created_ms, updated_ms, note) VALUES
+                ('f-door', 'Family', NULL, 'public', '{"version":1,"all":[]}', 1, 'u1', 1, 1, NULL),
+                ('f-face', 'Family 2', NULL, 'public', '{"version":1,"all":[{"kind":"list_match","lists":["l-face"]}]}', 3, 'u1', 2, 5, 'Kept'),
+                ('f-own', 'My own', 'u1', 'private', '{"version":1,"all":[]}', 1, 'u1', 4, 4, NULL),
+                ('f-plate', 'Banned', NULL, 'public', '{"version":1,"all":[{"kind":"list_match","lists":["l-plate"]}]}', 1, NULL, 3, 3, NULL);
+                """);
+            Run(old, """
+                INSERT INTO lists (id, module, name, rule_id, created_ms) VALUES
+                ('l-built', 'faces', 'Built', '00000000000000000000000000000001', 1), ('l-face', 'faces', 'Family', 'f-face', 1), ('l-gone', 'faces', 'Gone', 'f-gone', 1),
+                ('l-none', 'faces', 'None', NULL, 1), ('l-own', 'faces', 'Own', 'f-own', 1), ('l-plate', 'plates', 'Banned', 'f-plate', 1);
+                """);
+            Run(old, "INSERT INTO filter_places (user_id, filter_id, position) VALUES ('u1', 'f-face', 7), ('u1', 'f-plate', 8);");
+            Run(old, """
+                INSERT INTO subscriptions (id, user_id, filter_id, channels, set_by, created_ms, updated_ms) VALUES ('s1', 'u1', 'f-face', '["push"]', 'self', 1, 1), ('s2', 'u1', 'f-door', '[]', 'self', 1, 1);
+                """);
+            Run(old, "INSERT INTO filter_rules (id, filter_id, kind, params, created_ms, updated_ms) VALUES ('r1', 'f-plate', 'urgency', '{}', 1, 1);");
+            Run(old, "INSERT INTO filter_audiences (filter_id, audience, channels, updated_ms) VALUES ('f-plate', 'everyone', '[\"push\"]', 1);");
+            filters = Scalar(old, AllOfFilters)!;
+            places = Scalar(old, AllOfPlaces)!;
+            lists = Scalar(old, AllOfLists)!;
+            hanging = Scalar(old, Hanging)!;
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        // A list whose filter is gone, or that names a private or a built-in one, makes nothing a module's.
+        Assert.Equal("f-face|faces,f-plate|plates", Scalar(database, "SELECT group_concat(id || '|' || module) FROM (SELECT * FROM filters WHERE module IS NOT NULL ORDER BY id);"));
+        Assert.Equal(filters, Scalar(database, AllOfFilters));
+        Assert.Equal(places, Scalar(database, AllOfPlaces));
+        Assert.Equal(lists, Scalar(database, AllOfLists));
+        Assert.Equal(hanging, Scalar(database, Hanging));
+    }
+
+    [Fact]
+    public void A_public_filters_name_is_unique_among_peoples_filters_and_within_each_module()
+    {
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+        static string Insert(string id, string name, string module, string visibility = "'public'", string owner = "NULL", string builtIn = "NULL") =>
+            $"INSERT INTO filters (id, name, owner_user_id, visibility, built_in, module, conditions, created_ms, updated_ms) VALUES ('{id}', '{name}', {owner}, {visibility}, {builtIn}, {module}, '{{}}', 1, 1);";
+        Run(database, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 7);");
+
+        Run(database, Insert("a", "Family", "NULL"));
+        Run(database, Insert("b", "Family", "'faces'"));
+        Run(database, Insert("c", "Family", "'plates'"));
+
+        Assert.Throws<SqliteException>(() => Run(database, Insert("d", "family", "NULL")));
+        Assert.Throws<SqliteException>(() => Run(database, Insert("e", "FAMILY", "'faces'")));
+        // A module's filter is everyone's and no built-in.
+        Assert.Throws<SqliteException>(() => Run(database, Insert("f", "Own", "'faces'", "'private'", "'u1'")));
+        Assert.Throws<SqliteException>(() => Run(database, Insert("g", "Built", "'faces'", builtIn: "'system:x'")));
+    }
+
+    [Fact]
     public void A_database_of_version_27_names_its_rules_urgency_keeps_every_value_and_every_mute()
     {
         // Priority becomes urgency, urgent becomes critical. Not a rebuild of alert_rules: a dropped table would take its mutes.
