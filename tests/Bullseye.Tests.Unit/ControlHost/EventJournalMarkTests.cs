@@ -22,7 +22,9 @@ public sealed class EventJournalMarkTests : IDisposable
     private const long Ahead = EventJournalMark.Ahead;
 
     private readonly TempDirectory _directory = new();
-    private readonly ManualTimeProvider _time = new(LogsHarness.Start);
+
+    /// <summary>Before 1970 until a test sets it (<see cref="SetClock"/>), so that a start goes ahead from the last number alone.</summary>
+    private readonly ManualTimeProvider _time = new(DateTimeOffset.UnixEpoch.AddDays(-1));
     private int _next;
 
     public void Dispose() => _directory.Dispose();
@@ -59,6 +61,8 @@ public sealed class EventJournalMarkTests : IDisposable
     }
 
     private static (string Journal, long Last) Start(Box box) => box.Events.Changes();
+
+    private void SetClock(DateTimeOffset now) => _time.StepWallClock(now - _time.GetUtcNow());
 
     private void PutBackTheCopy() => PutBack(Copy, Logs);
 
@@ -137,6 +141,70 @@ public sealed class EventJournalMarkTests : IDisposable
         PutBack(ControlCopy, Control);
 
         AllAfterTheRestartIsTold(name, told);
+    }
+
+    [Fact]
+    public void Numbers_given_after_a_copy_older_than_the_last_start_are_not_given_again_once_it_is_put_back()
+    {
+        SetClock(LogsHarness.Start);
+        Run(box =>
+        {
+            Write(box, 2);
+            CopyTo(Copy, box.Logs.Connect());
+            CopyTo(ControlCopy, box.Control.Connect());
+            return 0;
+        });
+        _time.Advance(TimeSpan.FromHours(1));
+        (string name, long told) = Run(box =>
+        {
+            Write(box, 5);
+            return box.Events.Changes();
+        });
+        PutBackTheCopy();
+        PutBack(ControlCopy, Control);
+        _time.Advance(TimeSpan.FromHours(1));
+
+        Run(box =>
+        {
+            Assert.Equal((name, _time.GetUtcNow().ToUnixTimeMilliseconds()), box.Events.Changes());
+            Write(box, 7);
+            Assert.Equal(7, box.Events.ChangedAfter(told, 100, live: true).Items.Count);
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData(-3650)]
+    [InlineData(null)]
+    public void A_clock_that_stands_before_the_numbers_does_not_take_them_back(int? daysFromTheLastStart)
+    {
+        SetClock(LogsHarness.Start);
+        (string name, long last) = Run(box =>
+        {
+            Write(box, 2);
+            return box.Events.Changes();
+        });
+        Assert.Equal(LogsHarness.Start.ToUnixTimeMilliseconds() + 2, last);
+
+        SetClock(daysFromTheLastStart is { } days ? LogsHarness.Start.AddDays(days) : DateTimeOffset.UnixEpoch);
+
+        Assert.Equal((name, last + Ahead), Run(Start));
+        Assert.Equal((name, last + (2 * Ahead)), Run(Start));
+    }
+
+    [Fact]
+    public void A_clock_far_ahead_leaves_numbers_that_every_reader_holds_exactly_and_later_starts_go_on_from_them()
+    {
+        var far = new DateTimeOffset(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        SetClock(far);
+        (string name, long last) = Run(Start);
+        Assert.Equal(far.ToUnixTimeMilliseconds(), last);
+
+        SetClock(LogsHarness.Start);
+
+        Assert.Equal((name, last + Ahead), Run(Start));
+        Assert.Equal((name, last + (2 * Ahead)), Run(Start));
+        Assert.True(last + (1_000_000 * Ahead) < 1L << 53, "A million more starts must still leave whole numbers a JSON reader holds exactly.");
     }
 
     /// <summary>A program that has the lost number <paramref name="told"/> gets every write of the next run, in the journal it knows.</summary>
@@ -365,11 +433,19 @@ public sealed class EventJournalMarkTests : IDisposable
 
         // Built and not started: nothing of it runs yet, and the journal has its other name already.
         ControlOptions options = ControlHostFixture.OptionsFor(_directory.Path, withAdmin: true);
-        await using WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
+        SetClock(LogsHarness.Start);
+        await using WebApplication app = ControlApp.Build(
+            options,
+            builder =>
+            {
+                ControlHostFixture.UseTestServerWithoutNetwork(builder);
+                builder.Services.AddSingleton<TimeProvider>(_time);
+            },
+            TextWriter.Null);
 
         (string other, long last) = app.Services.GetRequiredService<EventStore>().Changes();
         Assert.NotEqual(name, other);
-        Assert.Equal(Ahead + 10, last);
+        Assert.Equal(LogsHarness.Start.ToUnixTimeMilliseconds(), last);
     }
 
     private sealed class Box : IDisposable
