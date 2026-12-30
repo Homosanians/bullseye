@@ -553,6 +553,19 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return (rows, full);
     }
 
+    internal static string FacesOfSql => $"""
+        SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
+            (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
+             AND {Clear("k")} ORDER BY k.id LIMIT 1),
+            n.at_ms
+        FROM embeddings v INDEXED BY embeddings_by_owner
+        JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
+        JOIN objects o ON o.id = v.owner_id
+        WHERE v.owner_kind = 'object' AND v.owner_id IN (SELECT value FROM json_each($objects)) AND v.kind = 'face' AND v.module = $module
+        AND n.crop_ref IS NOT NULL
+        ORDER BY v.created_ms DESC, v.id;
+        """;
+
     /// <summary>
     /// The faces of the tracks <paramref name="objectIds"/> as <see cref="Unknown"/> reads them, whatever their age (PR 548: the sides
     /// of a split past the newest faces grouped still hold it), by <c>embeddings_by_owner</c>.
@@ -568,18 +581,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
-                (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
-                 AND {Clear("k")} ORDER BY k.id LIMIT 1),
-                n.at_ms
-            FROM embeddings v
-            JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
-            JOIN objects o ON o.id = v.owner_id
-            WHERE v.owner_kind = 'object' AND v.owner_id IN (SELECT value FROM json_each($objects)) AND v.kind = 'face' AND v.module = $module
-            AND n.crop_ref IS NOT NULL
-            ORDER BY v.created_ms DESC, v.id;
-            """;
+        command.CommandText = FacesOfSql;
         command.Parameters.AddWithValue("$module", module);
         command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
         var rows = new List<UnknownFaceRow>();
