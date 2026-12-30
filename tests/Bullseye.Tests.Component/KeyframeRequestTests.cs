@@ -1,5 +1,4 @@
 using Bullseye.Control.Onvif;
-using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,14 +16,22 @@ public sealed class KeyframeRequestTests : IDisposable
     private const int Gop15 = 8;
     private const int Deaf15 = 9;
 
-    /// <summary>The simulator sends a keyframe within 0.6 s of the request; this is that and the way through ffmpeg and the RTSP server.</summary>
-    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(1.5);
+    /// <summary>
+    /// The simulator sends a keyframe within 0.6 s of the request; this is that and the way through ffmpeg and the RTSP
+    /// server. Counted in the stream's own frames, like every distance here: a busy machine delivers a second of video
+    /// late, but it is still 25 frames.
+    /// </summary>
+    private static readonly int Soon = Frames(1.5);
 
-    private static readonly TimeSpan Gop = TimeSpan.FromSeconds(15);
+    /// <summary>From one keyframe of the camera's own to the next.</summary>
+    private static readonly int Gop = Frames(15);
 
     private readonly HttpClient _http = new() { Timeout = StreamRun.Patient };
 
     public void Dispose() => _http.Dispose();
+
+    /// <summary>How many frames of these cameras, 25 a second, are that long.</summary>
+    private static int Frames(double seconds) => (int)(seconds * 25);
 
     private async Task<(OnvifClient Client, Uri Media)> LoggedInAsync(int camera, CancellationToken cancellation)
     {
@@ -34,8 +41,12 @@ public sealed class KeyframeRequestTests : IDisposable
         return (client, await client.GetMediaServiceAsync(cancellation));
     }
 
-    /// <summary>A stream of the camera, read until its first keyframe; then a request, and when the keyframes after it came.</summary>
-    private async Task<(IReadOnlyList<MediaTime> Before, MediaTime Asked, IReadOnlyList<MediaTime> After)> AskAsync(int camera, string token, string path, TimeSpan watch)
+    /// <summary>
+    /// A stream of the camera, read until its first keyframe; then a request, and the stream again for
+    /// <paramref name="watch"/> frames. Everything it returns is a place in the stream, in frames from its start: the
+    /// last keyframe before the request, the request, and the keyframes after it.
+    /// </summary>
+    private async Task<(int Before, int Asked, IReadOnlyList<int> After)> AskAsync(int camera, string token, string path, int watch)
     {
         // The default, as a real camera like this one gets: longer than the group, so the session lives to its first keyframe.
         await using StreamRun run = StreamRun.Start(CameraSim.Address(path), silenceTimeout: RtspStreamOptions.DefaultSilenceTimeout);
@@ -47,15 +58,15 @@ public sealed class KeyframeRequestTests : IDisposable
         // Not right after a keyframe of its own, so that one of its own is not taken for the answer.
         await Task.Delay(TimeSpan.FromSeconds(1), patience.Token);
         (OnvifClient client, Uri media) = await LoggedInAsync(camera, patience.Token);
-        MediaTime asked = run.Clock.Now;
+        int asked = run.VideoCount;
         Assert.True(await client.RequestKeyframeAsync(media, token, patience.Token));
-        await Task.Delay(watch, patience.Token);
+        await run.UntilFramesAsync(asked + watch, $"{watch} of {path} after the request");
 
         // A keyframe sent while the receiver was between two sessions would be missing here, and nobody would know.
         Assert.True(run.EndCount == 0, $"{run.EndCount} session(s) of {path} ended while it was watched.\n{run.Log}");
 
-        MediaTime[] keyframes = [.. run.Video.Where(frame => frame.Item.IsKeyframe).Select(frame => frame.At)];
-        return ([.. keyframes.Where(at => at < asked)], asked, [.. keyframes.Where(at => at >= asked)]);
+        int[] keyframes = [.. run.Video.Take(asked + watch).Index().Where(frame => frame.Item.Item.IsKeyframe).Select(frame => frame.Index)];
+        return (keyframes.Last(at => at < asked), asked, [.. keyframes.Where(at => at >= asked)]);
     }
 
     [OnvifSimulatorTheory]
@@ -63,23 +74,22 @@ public sealed class KeyframeRequestTests : IDisposable
     [InlineData("sub", "gop15/sub")]
     public async Task The_camera_that_honours_the_request_sends_a_keyframe_soon_after_it(string token, string path)
     {
-        (IReadOnlyList<MediaTime> before, MediaTime asked, IReadOnlyList<MediaTime> after) = await AskAsync(Gop15, token, path, Soon + TimeSpan.FromSeconds(0.5));
+        (int before, int asked, IReadOnlyList<int> after) = await AskAsync(Gop15, token, path, Soon + Frames(0.5));
 
-        Assert.NotEmpty(before);
-        MediaTime answer = Assert.Single(after);
-        Assert.InRange(answer.Since(asked), TimeSpan.Zero, Soon);
+        int answer = Assert.Single(after);
+        Assert.InRange(answer - asked, 0, Soon);
 
         // And not one of its own: those are 15 s apart.
-        Assert.True(answer.Since(before[^1]) < Gop - TimeSpan.FromSeconds(1), $"The keyframe {answer.Since(before[^1]).TotalSeconds:F2} s after the last one is its own.");
+        Assert.True(answer - before < Gop - Frames(1), $"The keyframe {answer - before} frames after the last one is its own.");
     }
 
     [OnvifSimulatorFact]
     public async Task The_camera_that_ignores_the_request_on_main_sends_no_keyframe_before_its_own_next_one()
     {
-        (IReadOnlyList<MediaTime> before, _, IReadOnlyList<MediaTime> after) = await AskAsync(Deaf15, "main", "deaf15/main", TimeSpan.FromSeconds(2.5));
+        (int before, _, IReadOnlyList<int> after) = await AskAsync(Deaf15, "main", "deaf15/main", Frames(2.5));
 
         // One of its own may fall in the watch: it is a whole group after the one before.
-        Assert.All(after, at => Assert.InRange(at.Since(before[^1]), Gop - TimeSpan.FromSeconds(0.5), Gop + TimeSpan.FromSeconds(0.5)));
+        Assert.All(after, at => Assert.InRange(at - before, Gop - Frames(0.5), Gop + Frames(0.5)));
     }
 
     [OnvifSimulatorFact]
