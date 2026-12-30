@@ -62,10 +62,18 @@ function renderCard(api: ApiClient, filterId: string | null, props: Partial<List
 
 const notify = () => screen.findByRole('switch', { name: 'Notify me' });
 
+/** The switch once my subscription is read: until then it stands there off and disabled. */
+async function notifyRead() {
+  await waitFor(async () => {
+    expect(await notify()).toBeEnabled();
+  });
+  return notify();
+}
+
 test('the switch follows the list and leaves it, at once and for me', async () => {
   const { api, id } = await box();
   const user = renderCard(api, id);
-  expect(await notify()).not.toBeChecked();
+  expect(await notifyRead()).not.toBeChecked();
 
   await user.click(await notify());
   await waitFor(async () => {
@@ -85,7 +93,7 @@ test('switched off and on again, my own channels and break are as they were', as
   await api.putMyFilterSubscription(id, { channels: ['email'], nudge: 1, breakSeconds: 600 });
   const user = renderCard(api, id);
 
-  await user.click(await notify());
+  await user.click(await notifyRead());
   await waitFor(async () => {
     expect(await api.getMyFilterSubscription(id)).toBeNull();
   });
@@ -112,7 +120,7 @@ test('a refused change puts the switch back and says why on it', async () => {
   };
   const user = renderCard(refusing, id);
 
-  await user.click(await notify());
+  await user.click(await notifyRead());
 
   await waitFor(async () => {
     expect(await notify()).toHaveAttribute('title', expect.stringContaining('The server is busy.'));
@@ -137,7 +145,9 @@ test('a subscription an administrator set that may not be left is on, off limits
     id,
   );
 
-  expect(await notify()).toBeChecked();
+  await waitFor(async () => {
+    expect(await notify()).toBeChecked();
+  });
   expect(await notify()).toBeDisabled();
   expect(
     screen.getByText('An administrator set this subscription and it may not be left.'),
@@ -152,7 +162,7 @@ test('a paused subscription says until when, so the switch never promises a noti
   });
   renderCard(api, id);
 
-  expect(await notify()).toBeChecked();
+  expect(await notifyRead()).toBeChecked();
   expect(screen.getByText(/^Paused until /)).toBeInTheDocument();
 });
 
@@ -237,7 +247,7 @@ test('an empty list says so once, with the one way to begin', async () => {
 test('a reader takes no one off, adds no one and deletes nothing, but may follow the list', async () => {
   const { api, id } = await box();
   const user = renderCard(api, id);
-  expect(await notify()).toBeEnabled();
+  expect(await notifyRead()).toBeEnabled();
   expect(screen.queryByRole('button', { name: /Remove|Add/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'More for Staff' }));
   expect(
@@ -302,7 +312,7 @@ test('left on another device already, switching off here is not an error', async
   const { api, id } = await box();
   await api.putMyFilterSubscription(id, { channels: null });
   const user = renderCard(api, id);
-  expect(await notify()).toBeChecked();
+  expect(await notifyRead()).toBeChecked();
   await api.leaveMyFilterSubscription(id);
 
   await user.click(await notify());
@@ -322,7 +332,7 @@ test('a pause that ended while it was off does not come back with it', async () 
   });
   const sent = vi.fn(api.putMyFilterSubscription.bind(api));
   const user = renderCard({ ...api, putMyFilterSubscription: sent }, id);
-  await user.click(await notify());
+  await user.click(await notifyRead());
   await waitFor(async () => {
     expect(await api.getMyFilterSubscription(id)).toBeNull();
   });
