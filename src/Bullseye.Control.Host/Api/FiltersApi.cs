@@ -2141,6 +2141,8 @@ public static class FiltersApi
             $"You have {count.ToString(CultureInfo.InvariantCulture)} private filters; at most {FilterLimits.MaxPrivatePerUser.ToString(CultureInfo.InvariantCulture)}.")),
         FilterRefusal.NotFound => Problems.Missing("The filter"),
         FilterRefusal.BuiltIn => BuiltIn(),
+        FilterRefusal.OfModule => Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleFilter, "This filter belongs to a module's list",
+            "Rename or delete the list instead, on the module's own screen; its filter goes along. What the filter matches and who it tells can be changed here."),
         FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
         _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
     };

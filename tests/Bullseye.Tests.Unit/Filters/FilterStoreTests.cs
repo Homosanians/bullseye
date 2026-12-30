@@ -35,6 +35,23 @@ public sealed class FilterStoreTests : IDisposable
     private static FilterConditions People => new([new LabelCondition(Pick.Only("person"), null)]);
 
     [Fact]
+    public void A_modules_filter_is_never_private_nor_a_built_in()
+    {
+        void Insert(Filter filter) => _database.Write((connection, transaction) =>
+        {
+            FilterStore.Insert(connection, transaction, filter);
+            return 0;
+        });
+        var made = new Filter("f-list", "Staff", null, FilterVisibility.Public, null, People, 1, null, Now, Now) { Module = "demo" };
+
+        Assert.Throws<ArgumentException>(() => Insert(made with { OwnerUserId = "usera", Visibility = FilterVisibility.Private }));
+        Assert.Throws<ArgumentException>(() => Insert(made with { BuiltIn = "system:demo" }));
+        Insert(made);
+
+        Assert.Equal("demo", _filters.Find("f-list")!.Module);
+    }
+
+    [Fact]
     public void The_101st_private_filter_is_refused_with_the_count()
     {
         for (int n = 0; n < FilterLimits.MaxPrivatePerUser; n++)

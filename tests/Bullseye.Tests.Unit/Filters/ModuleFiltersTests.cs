@@ -131,6 +131,20 @@ public sealed class ModuleFiltersTests
     }
 
     [Fact]
+    public async Task A_name_that_gave_way_to_a_persons_filter_before_stays_until_the_list_is_renamed()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Family");
+        Run(host, $"UPDATE filters SET name = 'Family 2' WHERE id = '{filter}';");
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Family" })).StatusCode);
+        Assert.Equal("Family 2", Text(await FilterAsync(host, filter), "name"));
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Visitors" })).StatusCode);
+        Assert.Equal("Visitors", Text(await FilterAsync(host, filter), "name"));
+    }
+
+    [Fact]
     public async Task Renaming_a_modules_filter_is_refused_and_changing_its_conditions_is_not()
     {
         await using ControlHostFixture host = await HostAsync();

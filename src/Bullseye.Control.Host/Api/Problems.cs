@@ -124,6 +124,9 @@ public static class Problems
     /// <summary>409: a built-in alert rule cannot be deleted; it can be switched off.</summary>
     public const string BuiltinRule = "urn:bullseye:problem:builtin-rule";
 
+    /// <summary>409: the filter was made with a module's list, so it is renamed and deleted through that list; the rest of it is changed as any filter's is.</summary>
+    public const string ModuleFilter = "urn:bullseye:problem:module_filter";
+
     /// <summary>409: a filter has a rule of this kind already; one per filter and kind.</summary>
     public const string RuleExists = "urn:bullseye:problem:rule-exists";
 
