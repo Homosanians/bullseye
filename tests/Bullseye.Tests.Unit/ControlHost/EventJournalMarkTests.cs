@@ -409,6 +409,116 @@ public sealed class EventJournalMarkTests : IDisposable
         Assert.Equal((2 * Ahead) + 3, box.Control.EventJournalMark());
     }
 
+    /// <summary>
+    /// The run that could not rename it writes past the mark: whether it then ends without a word, after an hour or cleanly, the next start
+    /// must still find the journal older.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task An_older_journal_that_cannot_be_renamed_does_not_stop_the_start_and_the_next_start_renames_it(bool anHour, bool stopCleanly)
+    {
+        string name = Run(box =>
+        {
+            Write(box, 3);
+            CopyTo(Copy, box.Logs.Connect());
+            Write(box, 4);
+            return box.Events.Changes().Journal;
+        });
+        PutBackTheCopy();
+        using (var box = new Box(_directory.Path, _time))
+        {
+            RefuseANewName(box);
+
+            box.Mark.Settle();
+
+            Assert.Equal((name, Ahead + 3), box.Events.Changes());
+            Assert.Contains("could not be given another name", box.Log.Text, StringComparison.Ordinal);
+            await box.Mark.StartAsync(CancellationToken.None);
+            Write(box, 10);
+            if (anHour)
+            {
+                _time.Advance(EventJournalMark.Every);
+                Write(box, 10);
+            }
+
+            if (stopCleanly)
+            {
+                await box.Mark.StopAsync(CancellationToken.None);
+            }
+
+            AllowANewName(box);
+        }
+
+        string other = Run(Start).Journal;
+
+        Assert.NotEqual(name, other);
+        Assert.Equal(other, Run(Start).Journal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("many")]
+    [InlineData("-4")]
+    [InlineData("9223372036854775808")]
+    public void A_mark_that_is_no_number_makes_another_journal_and_a_fresh_mark(string broken)
+    {
+        string name = Run(box =>
+        {
+            Write(box, 3);
+            return box.Events.Changes().Journal;
+        });
+        BreakTheMark(broken);
+
+        string other = Run(box =>
+        {
+            (string journal, long last) = box.Events.Changes();
+            Assert.Equal((2 * Ahead) + 3, last);
+            Assert.Equal(last, box.Control.EventJournalMark());
+            Assert.Contains("is not a number", box.Log.Text, StringComparison.Ordinal);
+            return journal;
+        });
+
+        Assert.NotEqual(name, other);
+        Assert.Equal((other, (3 * Ahead) + 3), Run(Start));
+    }
+
+    [Fact]
+    public async Task With_a_mark_that_is_no_number_and_a_name_that_cannot_be_written_the_next_start_renames_the_journal()
+    {
+        string name = Run(Start).Journal;
+        BreakTheMark("many");
+        using (var box = new Box(_directory.Path, _time))
+        {
+            RefuseANewName(box);
+
+            box.Mark.Settle();
+            await box.Mark.StopAsync(CancellationToken.None);
+
+            Assert.Equal((name, Ahead), box.Events.Changes());
+            AllowANewName(box);
+        }
+
+        string other = Run(Start).Journal;
+
+        Assert.NotEqual(name, other);
+        Assert.Equal(other, Run(Start).Journal);
+    }
+
+    private static void RefuseANewName(Box box) => box.Logs.Write((connection, transaction) =>
+        Do(connection, transaction, "CREATE TRIGGER no_name BEFORE UPDATE OF journal ON event_changes BEGIN SELECT RAISE(ABORT, 'no'); END;"));
+
+    private static void AllowANewName(Box box) => box.Logs.Write((connection, transaction) => Do(connection, transaction, "DROP TRIGGER no_name;"));
+
+    private void BreakTheMark(string value)
+    {
+        using ControlDatabase control = ControlDatabase.Open(Control);
+        Assert.Equal(1, control.Write((connection, transaction) =>
+            Do(connection, transaction, $"UPDATE meta SET value = '{value}' WHERE key = 'event_journal_mark';")));
+    }
+
     [Fact]
     public void The_mark_never_falls()
     {

@@ -211,6 +211,37 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_live_answer_that_comes_while_a_mask_drawn_later_clears_the_object_still_tells()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+        Tier2QueuedJob live = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Detection, B, B.AddSeconds(5)).Id)!;
+        bool clearing = false;
+
+        // The index is told between the rows' deletion and the event's change: the answer is stored just there.
+        var index = new VectorSearch(_harness.Database, Module, () =>
+        {
+            if (clearing)
+            {
+                clearing = false;
+                _appearance.Accept(live, Reply(live, Crop(2, Unit(3), Top("green", 0.7))));
+            }
+
+            return true;
+        });
+        Assert.Single(index.Query(Ask(0)));
+        using AppearanceIngest appearance = WithIndex(index);
+        clearing = true;
+
+        Assert.True(appearance.Clear(job.ObjectId!));
+
+        Assert.False(clearing);
+        BoxEvent e = Assert.Single(AppearanceEvents());
+        Assert.Equal("green", Attributes(e)["upper_color"]);
+        Assert.False(EventEnrichment.IsQuiet(e.Data));
+    }
+
+    [Fact]
     public void The_detectors_later_changes_keep_what_the_module_added()
     {
         Tier2QueuedJob job = ConfirmedPerson();
