@@ -322,7 +322,7 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// The name, or the first of "name (2)", "name (3)" … that no other filter of the same kind has (public filters among themselves, a user's
+    /// The name, or the first of "name (2)", "name (3)" … that no other filter of the same kind has (people's public filters among themselves, a user's
     /// private ones among theirs), cut to fit 60 characters.
     /// </summary>
     private static string FreeName(SqliteConnection connection, SqliteTransaction transaction, string name, string selfId, string? ownerId)
@@ -330,7 +330,7 @@ public static class FilterSync
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = ownerId is null
-            ? "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND built_in IS NULL AND id <> $self AND lower(name) = lower($name);"
+            ? "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND built_in IS NULL AND module IS NULL AND id <> $self AND lower(name) = lower($name);"
             : "SELECT 1 FROM filters WHERE owner_user_id = $owner AND id <> $self AND lower(name) = lower($name);";
         command.Parameters.AddWithValue("$self", selfId);
         command.Parameters.AddWithValue("$owner", (object?)ownerId ?? DBNull.Value);

@@ -41,7 +41,7 @@ public sealed record FilterPlace(string FilterId, int Position, bool Pinned, boo
 /// </summary>
 public sealed class FilterStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms, note";
+    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms, note, module";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -151,11 +151,16 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(filter);
+        if (filter.Module is not null && (filter.Visibility != FilterVisibility.Public || filter.BuiltIn is not null))
+        {
+            throw new ArgumentException("A module's filter is public and no built-in.", nameof(filter));
+        }
+
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO filters ({Columns})
-            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated, $note);
+            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated, $note, $module);
             """;
         command.Parameters.AddWithValue("$id", filter.Id);
         command.Parameters.AddWithValue("$name", filter.Name);
@@ -168,6 +173,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$created", filter.Created.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$updated", filter.Updated.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$note", (object?)filter.Note ?? DBNull.Value);
+        command.Parameters.AddWithValue("$module", (object?)filter.Module ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -513,6 +519,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
             {
                 Note = reader.IsDBNull(10) ? null : reader.GetString(10),
+                Module = reader.IsDBNull(11) ? null : reader.GetString(11),
             });
         }
 

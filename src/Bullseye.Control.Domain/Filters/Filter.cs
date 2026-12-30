@@ -38,6 +38,12 @@ public sealed record Filter(
     /// </summary>
     public string? Note { get; init; }
 
+    /// <summary>
+    /// The module whose list the filter was made with, by its id; null for a person's filter and for Bullseye's own. A module's filter is
+    /// public and no built-in, is listed in the module's own group, and is renamed and deleted through its list alone.
+    /// </summary>
+    public string? Module { get; init; }
+
     /// <summary>The in-memory form: whether the event passes, read through <paramref name="reader"/>'s scope.</summary>
     public bool Passes(FilterEvent e, FilterReader reader, FilterContext context)
     {

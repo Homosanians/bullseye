@@ -166,12 +166,12 @@ public static class SuggestedSetup
         return filter;
     }
 
-    /// <summary>The name, or with the first number after it no public filter has ("Any person (2)").</summary>
+    /// <summary>The name, or with the first number after it no public filter but a module's has ("Any person (2)").</summary>
     private static string FreeName(SqliteConnection connection, SqliteTransaction transaction, string name)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND lower(name) = lower($name);";
+        command.CommandText = "SELECT 1 FROM filters WHERE owner_user_id IS NULL AND module IS NULL AND lower(name) = lower($name);";
         SqliteParameter asked = command.Parameters.Add("$name", SqliteType.Text);
         for (int n = 1; ; n++)
         {

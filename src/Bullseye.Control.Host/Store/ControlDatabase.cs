@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 39;
+    public const int SchemaVersion = 40;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1036,6 +1036,20 @@ public sealed class ControlDatabase : IDisposable
         """
         ALTER TABLE cameras ADD COLUMN main_video_by_hand TEXT;
         ALTER TABLE cameras ADD COLUMN sub_video_by_hand TEXT;
+        """,
+
+        // 40: The module a filter is of: the filter made with a module's list. Null for a person's filter and for Bullseye's own. A list
+        // names its filter, so the ones there already are told from the lists; one that names a filter that is gone, a private one or a
+        // built-in one says nothing. Names are unique among people's public filters and within each module, so a list never has to give
+        // way to a person's filter of the same name; a name that gave way before stays as it is. Columns are added, never a rebuild: a
+        // dropped table would take the places, the subscriptions and the rules with it.
+        """
+        ALTER TABLE filters ADD COLUMN module TEXT CHECK (module IS NULL OR (visibility = 'public' AND built_in IS NULL));
+        UPDATE filters SET module = (SELECT lists.module FROM lists WHERE lists.rule_id = filters.id ORDER BY lists.id LIMIT 1)
+            WHERE visibility = 'public' AND built_in IS NULL AND id IN (SELECT rule_id FROM lists WHERE rule_id IS NOT NULL);
+        DROP INDEX filters_public_by_name;
+        CREATE UNIQUE INDEX filters_public_by_name ON filters (lower(name)) WHERE owner_user_id IS NULL AND built_in IS NULL AND module IS NULL;
+        CREATE UNIQUE INDEX filters_module_by_name ON filters (module, lower(name)) WHERE module IS NOT NULL;
         """,
     ];
 
