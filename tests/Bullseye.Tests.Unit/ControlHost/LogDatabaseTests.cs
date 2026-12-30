@@ -471,11 +471,11 @@ public sealed class LogDatabaseTests
                 "seen_kinds",
                 "skipped_spans", "skipped_spans_by_camera", "skipped_spans_by_job",
                 "smart_search_scenes", "smart_search_scenes_by_camera", "smart_search_scenes_by_end", "smart_search_text_vectors", "smart_search_text_vectors_by_use",
-                "tier2_catchup", "tier2_catchup_by_hour", "tier2_catchup_by_owner", "tier2_jobs", "tier2_jobs_by_module", "tier2_jobs_by_object", "tier2_jobs_by_reindex", "tier2_jobs_next", "tier2_usage", "tier2_usage_by_module",
+                "tier2_catchup", "tier2_catchup_by_hour", "tier2_catchup_by_owner", "tier2_jobs", "tier2_jobs_by_object", "tier2_jobs_by_reindex", "tier2_jobs_turn", "tier2_usage", "tier2_usage_by_module",
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(31, LogDatabase.SchemaVersion);
+        Assert.Equal(32, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -603,7 +603,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(31, LogDatabase.SchemaVersion);
+        Assert.Equal(32, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

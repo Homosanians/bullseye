@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
@@ -12,7 +13,9 @@ using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using SQLitePCL;
 using MediaWire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -21,6 +24,9 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class Tier2QueueTests : IDisposable
 {
     private static readonly DateTimeOffset Start = LogsHarness.Start; // 08:00 UTC
+
+    private static readonly string[] SomeModules = ["core", "faces", "plates", "smart_search"];
+    private static readonly string[] SomeStates = ["queued", "queued", "held", "running"];
 
     private readonly LogsHarness _logs = new();
     private readonly TempDirectory _directory = new();
@@ -52,6 +58,116 @@ public sealed class Tier2QueueTests : IDisposable
         _control.Dispose();
         _directory.Dispose();
         _logs.Dispose();
+    }
+
+    [Fact]
+    public void Choosing_the_next_job_and_finding_the_latest_live_moment_cost_the_same_however_long_the_queue()
+    {
+        // A re-index of weeks queues more than a hundred thousand jobs, and both are asked again and again while it runs. The cost is
+        // counted in the database's own steps, so it is the same on every machine.
+        DateTimeOffset from = _logs.Time.GetUtcNow().AddDays(-1);
+        void Queue(int jobs) => _jobs.EnqueueAll([.. Enumerable.Range(0, jobs).Select(i =>
+            new Tier2NewJob(null, "cam-" + (i % 3), "smart_search", Tier2Classes.Reindex, from.AddSeconds(i), from.AddSeconds(i + 1), []))]);
+
+        Queue(30);
+        int ready = StepsOf(Tier2JobStore.ReadyQuery);
+        int latest = StepsOf(Tier2JobStore.LatestLiveSceneQuery);
+        Queue(3000);
+
+        Assert.InRange(StepsOf(Tier2JobStore.ReadyQuery), 1, ready * 2);
+        Assert.InRange(StepsOf(Tier2JobStore.LatestLiveSceneQuery), 1, latest * 2);
+    }
+
+    [Fact]
+    public void The_ready_jobs_are_the_first_of_each_camera_module_and_class_that_may_start()
+    {
+        // Checked against the rule written out plainly, on a queue with every mix: ties, jobs that wait for their window, running and held ones.
+        var random = new Random(20261230);
+        long now = _logs.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var all = new List<(string Id, string Camera, string Module, string Klass, long From, string State, long NotBefore, long Enqueued)>();
+        for (int i = 0; i < 1500; i++)
+        {
+            all.Add((
+                random.NextInt64().ToString("x16", CultureInfo.InvariantCulture) + i.ToString("x4", CultureInfo.InvariantCulture),
+                "cam-" + random.Next(6),
+                SomeModules[random.Next(SomeModules.Length)],
+                Tier2Classes.InOrder[random.Next(Tier2Classes.InOrder.Count)],
+                random.Next(5),
+                SomeStates[random.Next(SomeStates.Length)],
+                random.Next(3) == 0 ? now + 1 + random.Next(1000) : now - random.Next(2),
+                now - random.Next(4)));
+        }
+
+        _logs.Database.Write((connection, transaction) =>
+        {
+            foreach (var job in all)
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO tier2_jobs (id, camera_id, module, klass, from_ms, to_ms, state, not_before_ms, enqueued_ms)
+                    VALUES ($id, $camera, $module, $klass, $from, $from + 1, $state, $notBefore, $enqueued);
+                    """;
+                command.Parameters.AddWithValue("$id", job.Id);
+                command.Parameters.AddWithValue("$camera", job.Camera);
+                command.Parameters.AddWithValue("$module", job.Module);
+                command.Parameters.AddWithValue("$klass", job.Klass);
+                command.Parameters.AddWithValue("$from", job.From);
+                command.Parameters.AddWithValue("$state", job.State);
+                command.Parameters.AddWithValue("$notBefore", job.NotBefore);
+                command.Parameters.AddWithValue("$enqueued", job.Enqueued);
+                command.ExecuteNonQuery();
+            }
+
+            return 0;
+        });
+
+        string[] expected =
+        [
+            .. all.Where(job => job.State != "running" && job.NotBefore <= now)
+                .GroupBy(job => (job.Camera, job.Module, job.Klass))
+                .Select(group => group.OrderBy(job => job.Enqueued).ThenBy(job => job.From).ThenBy(job => job.Id, StringComparer.Ordinal).First().Id)
+                .Order(StringComparer.Ordinal),
+        ];
+
+        Assert.Equal(expected, _jobs.Ready().Select(job => job.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void An_empty_queue_has_no_ready_job() => Assert.Empty(_jobs.Ready());
+
+    /// <summary>How many steps the database takes to answer the query, for the camera cam-1 and the module smart_search.</summary>
+    private int StepsOf(string query)
+    {
+        using SqliteConnection connection = _logs.Database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = query;
+        foreach ((string name, object value) in new (string, object)[]
+        {
+            ("$now", _logs.Time.GetUtcNow().ToUnixTimeMilliseconds()), ("$camera", "cam-1"), ("$module", "smart_search"),
+        })
+        {
+            if (query.Contains(name, StringComparison.Ordinal))
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+        }
+
+        int steps = 0;
+        raw.sqlite3_progress_handler(connection.Handle, 1, _ => { steps++; return 0; }, null);
+        try
+        {
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+            }
+        }
+        finally
+        {
+            raw.sqlite3_progress_handler(connection.Handle, 0, null, null);
+        }
+
+        return steps;
     }
 
     [Fact]
