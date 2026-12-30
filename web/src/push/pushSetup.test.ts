@@ -90,13 +90,6 @@ test('the push state is insecure when service worker registration is refused for
   expect(await pushState()).toBe('insecure');
 });
 
-test('the push state is insecure when the page is not a secure context', async () => {
-  pushBrowser();
-  stub(window, 'isSecureContext', false);
-
-  expect(await pushState()).toBe('insecure');
-});
-
 test('an iPhone outside the home screen is told to add Bullseye there', async () => {
   stub(window, 'isSecureContext', true);
   stub(navigator, 'userAgent', SAFARI_IPHONE);
@@ -254,4 +247,14 @@ test('any other failure to remove a device is still told', async () => {
   const api = { removePushDevice: () => Promise.reject(refused) } as unknown as ApiClient;
 
   await expect(removeDevice(api, 'push-1')).rejects.toBe(refused);
+});
+
+test('a page opened over plain HTTP says so, and does not blame the certificate', async () => {
+  pushBrowser();
+  stub(window, 'isSecureContext', false);
+  stub(document, 'baseURI', 'http://nvr.example/');
+  expect(await pushState()).toBe('plainHttp');
+
+  stub(document, 'baseURI', 'https://nvr.example/');
+  expect(await pushState()).toBe('insecure');
 });

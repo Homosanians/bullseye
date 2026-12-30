@@ -6,11 +6,12 @@ import { formatClock, formatDateWords } from '../../time/boxTime';
  * Where the docs explain push. The docs site's address is the one `docs/astro.config.mjs`
  * builds for; its Push notifications section.
  */
-export const PUSH_DOCS_URL = 'https://bullseye.invalid/notifications#push-notifications';
+export const PUSH_DOCS_URL =
+  'https://homosanians.github.io/bullseye/notifications/#push-notifications';
 
 /**
  * The docs link to show, or null while the configured address is the placeholder (a `.invalid`
- * host: the docs are not hosted yet), so nobody follows a dead link.
+ * host), so nobody follows a dead link.
  */
 export function docsLink(url: string = PUSH_DOCS_URL): string | null {
   try {
@@ -33,6 +34,14 @@ export interface PushReason {
  * same shape. `failed` may pass: it has a Try again.
  */
 export const PUSH_REASONS: Readonly<Partial<Record<PushState, PushReason>>> = {
+  plainHttp: {
+    line: 'Push needs the secure address',
+    details: [
+      'You opened Bullseye over plain HTTP, and browsers allow push only over HTTPS.',
+      "Open its https:// address, which may have another port. This device has to trust the server's certificate first.",
+    ],
+    docs: true,
+  },
   insecure: {
     line: "Push isn't available in this browser",
     details: [

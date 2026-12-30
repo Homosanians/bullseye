@@ -3,12 +3,20 @@ import type { PushDevice } from '../api/types';
 
 /**
  * Whether this browser can get push from the box, in the words the Notifications page explains:
- * `insecure` (the page or its certificate is not trusted, so no service worker), `iosNeedsInstall`
+ * `plainHttp` (the page was opened over plain HTTP, where a browser gives no service worker),
+ * `insecure` (its certificate is not trusted, so no service worker), `iosNeedsInstall`
  * (iPhone and iPad give push to a Home Screen app only), `blocked` (the person refused it in the
  * browser), `failed` (the worker could not be set up just now: worth trying again), `unsupported`, and `off` or `on` for a browser that can.
  */
 export type PushState =
-  'unsupported' | 'insecure' | 'iosNeedsInstall' | 'blocked' | 'failed' | 'off' | 'on';
+  | 'unsupported'
+  | 'plainHttp'
+  | 'insecure'
+  | 'iosNeedsInstall'
+  | 'blocked'
+  | 'failed'
+  | 'off'
+  | 'on';
 
 /** The worker is beside the page, so it works under any base path a reverse proxy gives the box. */
 const workerUrl = () => new URL('sw.js', document.baseURI).href;
@@ -49,7 +57,9 @@ function canPush(): boolean {
 }
 
 export async function pushState(): Promise<PushState> {
-  if (!window.isSecureContext) return 'insecure';
+  if (!window.isSecureContext) {
+    return new URL(document.baseURI).protocol === 'http:' ? 'plainHttp' : 'insecure';
+  }
   if (!canPush()) {
     const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
     return isApple() && !standalone ? 'iosNeedsInstall' : 'unsupported';
