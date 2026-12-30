@@ -6,6 +6,7 @@ import {
   Film,
   HardDrive,
   House,
+  KeyRound,
   Network,
   PowerOff,
   RefreshCw,
@@ -61,6 +62,7 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
   cameras_down_together_ended: { icon: Network, tone: 'neutral' },
   mode_changed: { icon: House, tone: 'neutral' },
   update_ended: { icon: RefreshCw, tone: 'neutral' },
+  access_token_expiring: { icon: KeyRound, tone: 'neutral' },
 };
 
 /**

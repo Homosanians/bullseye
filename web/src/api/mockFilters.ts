@@ -402,6 +402,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ['cameras_down_together_ended', 'Cameras back together'],
         ['mode_changed', 'Mode changed'],
         ['update_ended', 'Automatic update ended'],
+        ['access_token_expiring', 'Access token expiring'],
       ] as const
     ).map(([trigger, name], at) =>
       builtIn(

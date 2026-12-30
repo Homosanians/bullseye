@@ -1,4 +1,5 @@
 import type { EventClass, EventKind } from '../api/types';
+import { english } from '../i18n/generated/english';
 
 /*
  * The one place where events are put into words: the groups a kind is shown under, the kinds
@@ -195,6 +196,16 @@ export function cameraPartDrawn(source: string): string {
 
 // ---------- Kinds ----------
 
+type TokenNoticeKey = keyof typeof english.core.accessTokens;
+
+/**
+ * An access token's notice, kept in the catalog (`core:accessTokens.*`). Read outside React, so it
+ * takes the English message; the key is written whole so the catalog's checks see it used.
+ */
+function tokenNotice(key: `accessTokens.${TokenNoticeKey}`): string {
+  return english.core.accessTokens[key.slice('accessTokens.'.length) as TokenNoticeKey];
+}
+
 const KIND_LABEL: Readonly<Record<string, string>> = {
   camera_offline: 'Camera offline',
   recorder_unreachable: 'Recorder not answering',
@@ -206,6 +217,7 @@ const KIND_LABEL: Readonly<Record<string, string>> = {
   recording_gaps: 'Recording gaps',
   cameras_down_together: 'Cameras down together',
   update_ended: 'Automatic update',
+  access_token_expiring: tokenNotice('accessTokens.expiring'),
   motion: 'Motion',
   tamper: 'Tamper',
   audio_alarm: 'Audio alarm',

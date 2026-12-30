@@ -1858,6 +1858,7 @@ export const SYSTEM_EVENT_KINDS = [
   'recording_gaps',
   'cameras_down_together',
   'update_ended',
+  'access_token_expiring',
 ] as const;
 /** Kinds with a matrix row; other kinds are free strings, `vendor.<topic>` included. */
 export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;
@@ -1890,6 +1891,8 @@ export const SYSTEM_TRIGGERS = [
   'mode_changed',
   // An update automatic updates asked for ended (installed, rolled back, failed). Admins only.
   'update_ended',
+  // An access token stops working within 14 days. Admins only.
+  'access_token_expiring',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a

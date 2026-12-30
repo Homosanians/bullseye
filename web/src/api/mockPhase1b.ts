@@ -300,6 +300,7 @@ const ADMIN_ONLY_TRIGGERS: readonly NotificationTrigger[] = [
   'storage_problem',
   'cameras_down_together',
   'cameras_down_together_ended',
+  'access_token_expiring',
 ];
 
 const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = {
@@ -319,6 +320,7 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   recording_gaps_ended: { push: true, email: false },
   cameras_down_together: { push: true, email: true },
   cameras_down_together_ended: { push: true, email: false },
+  access_token_expiring: { push: true, email: false },
   'onvif_profile_t.tamper': { push: true, email: false },
   'onvif_profile_m.person': { push: true, email: false },
   'onvif_profile_m.vehicle': { push: true, email: false },
