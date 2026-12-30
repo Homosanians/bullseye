@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 40;
+    public const int SchemaVersion = 41;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1050,6 +1050,33 @@ public sealed class ControlDatabase : IDisposable
         DROP INDEX filters_public_by_name;
         CREATE UNIQUE INDEX filters_public_by_name ON filters (lower(name)) WHERE owner_user_id IS NULL AND built_in IS NULL AND module IS NULL;
         CREATE UNIQUE INDEX filters_module_by_name ON filters (module, lower(name)) WHERE module IS NOT NULL;
+        """,
+
+        // 41: Access tokens take the place of mode tokens: what a token may do (rights, the bits of TokenRights), on which cameras (a JSON
+        // array of ids; null is all cameras, later ones too; an empty array is none) and until when (null: until revoked). The hash is what
+        // it was, lower-case hex of SHA-256 over the whole key, so each mode token goes on working with the secret it has, with the two
+        // rights it had: 24 is see the mode and switch it. The rows are counted before the old table goes: automations hang on them, and a
+        // move that lost one is undone whole.
+        """
+        CREATE TABLE access_tokens (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            hash TEXT NOT NULL UNIQUE,
+            rights INTEGER NOT NULL,
+            cameras TEXT,
+            created_by TEXT NOT NULL,
+            created_by_name TEXT NOT NULL,
+            created TEXT NOT NULL,
+            expires TEXT,
+            last_used TEXT,
+            revoked TEXT
+        );
+        INSERT INTO access_tokens (id, name, hash, rights, cameras, created_by, created_by_name, created, expires, last_used, revoked)
+            SELECT id, name, hash, 24, NULL, created_by, created_by_name, created, NULL, last_used, revoked FROM mode_tokens;
+        CREATE TEMP TABLE moved (same INTEGER CHECK (same = 1));
+        INSERT INTO moved SELECT (SELECT COUNT(*) FROM mode_tokens) = (SELECT COUNT(*) FROM access_tokens);
+        DROP TABLE moved;
+        DROP TABLE mode_tokens;
         """,
     ];
 

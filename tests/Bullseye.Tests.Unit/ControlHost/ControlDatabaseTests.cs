@@ -834,6 +834,29 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_move_that_leaves_a_row_behind_is_counted_and_undone()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]))
+        {
+            Run(old, $"""
+                INSERT INTO mode_tokens (id, name, hash, created_by, created_by_name, created) VALUES
+                ('t-one', 'Door keypad', '{HashOf("one")}', 'u1', 'Ann', '2026-11-24T08:00:00.0000000+00:00'),
+                ('t-two', 'Hall panel', '{HashOf("two")}', 'u1', 'Ann', '2026-11-26T08:00:00.0000000+00:00');
+                """);
+        }
+
+        // The same move, made to miss a row and say nothing of it: only the count can tell.
+        string move = ControlDatabase.Migrations[40];
+        string losing = move.Replace("FROM mode_tokens;", "FROM mode_tokens LIMIT 1;", StringComparison.Ordinal);
+        Assert.NotEqual(move, losing);
+        SqliteException refused = Assert.Throws<SqliteException>(() => ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40), losing]));
+
+        Assert.Contains("CHECK", refused.Message, StringComparison.Ordinal);
+        using ControlDatabase asItWas = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]);
+        Assert.Equal("2", Scalar(asItWas, "SELECT COUNT(*) FROM mode_tokens;"));
+    }
+
+    [Fact]
     public void A_public_filters_name_is_unique_among_peoples_filters_and_within_each_module()
     {
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
