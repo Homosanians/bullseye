@@ -4,8 +4,8 @@ import { expectNoSidewaysScroll } from './layout';
 
 /*
  * One grouping for every filter list: Live's Feed picker and the Events
- * page's left column draw System, Mine and Shared, a hairline between groups (and a small label in
- * a drop-down); the feed has no filter sheet of its own; an empty feed names its filter and offers
+ * page's left column draw System, Mine and Shared, a hairline between groups and each but System
+ * under its name; the feed has no filter sheet of its own; an empty feed names its filter and offers
  * all events. SHOTS_DIR (a local run's choice) keeps dark pictures for a review.
  */
 
@@ -50,14 +50,15 @@ test.describe('at 1280 px', () => {
     const nav = page.getByRole('navigation', { name: 'Filters' });
     // System, Mine, Shared: two hairlines, no stray one.
     await expect(nav.getByRole('separator')).toHaveCount(2);
-    const groupNames = (at: number) =>
+    await expect(nav.getByRole('heading', { level: 3 })).toHaveText(['Mine', 'Shared']);
+    const rowsOf = (at: number) =>
       nav
         .getByRole('list')
         .nth(at)
         .getByRole('listitem')
         .evaluateAll((items) => items.map((item) => item.querySelector('button')?.title));
-    expect(await groupNames(0)).toEqual(['All events', 'Detections']);
-    expect(await groupNames(1)).toEqual(['Dune']);
+    expect(await rowsOf(0)).toEqual(['All events', 'Detections']);
+    expect(await rowsOf(1)).toEqual(['Dune']);
     await expectNoSidewaysScroll(page, '#/events');
     await shoot(page, 'events-column-1280-dark');
 
@@ -74,7 +75,7 @@ test.describe('at 1280 px', () => {
     const menu = page.getByRole('menu', { name: 'Saved filters' });
     await expect(menu.getByRole('menuitemradio').nth(1)).toHaveText('Dune');
     // None, then Mine (Dune), then Shared: a hairline before each group.
-    expect(await groupHairlines(page)).toBe(2);
+    expect(await groupNames(page)).toEqual(['Mine', 'Shared']);
     await shoot(page, 'live-feed-picker-1280-dark');
 
     // "Gate" keeps to the gate camera: it is not offered on another one.
@@ -96,17 +97,13 @@ test.describe('at 1280 px', () => {
   });
 });
 
-/** Hairlines between the saved filters' groups: each one followed by a filter, not by a command. */
-const groupHairlines = (page: Page) =>
+/** The names of the saved filters' groups, each on the hairline over it; a command's hairline has none. */
+const groupNames = (page: Page) =>
   page
     .getByRole('menu', { name: 'Saved filters' })
-    .evaluate(
-      (menu) =>
-        Array.from(menu.children).filter(
-          (row) =>
-            row.getAttribute('role') === 'separator' &&
-            row.nextElementSibling?.getAttribute('role') === 'menuitemradio',
-        ).length,
+    .getByRole('separator')
+    .evaluateAll((lines) =>
+      lines.map((line) => line.getAttribute('aria-label')).filter((name) => name !== null),
     );
 
 test.describe('a phone 375 px wide', () => {
@@ -120,7 +117,7 @@ test.describe('a phone 375 px wide', () => {
     await page.getByRole('button', { name: /^Saved filter/ }).click();
     const menu = page.getByRole('menu', { name: 'Saved filters' });
     await expect(menu).toBeVisible();
-    expect(await groupHairlines(page)).toBe(1);
+    expect(await groupNames(page)).toEqual(['Shared']);
     // The Events page's conditions are the menu's last row, apart: one filter control.
     await expect(menu.getByRole('menuitem').last()).toHaveText(/^Edit conditions/);
     await expectNoSidewaysScroll(page, '#/events');
@@ -131,7 +128,7 @@ test.describe('a phone 375 px wide', () => {
     await expect(page.getByRole('radiogroup', { name: 'Show' })).toBeVisible();
     await page.getByRole('button', { name: /^Saved filter/ }).click();
     await expect(page.getByRole('menu', { name: 'Saved filters' })).toBeVisible();
-    expect(await groupHairlines(page)).toBe(1);
+    expect(await groupNames(page)).toEqual(['Shared']);
     await shoot(page, 'live-feed-picker-375-dark');
     await page.getByRole('menuitemradio', { name: 'Gate', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Saved filter/ })).toHaveText('Gate');

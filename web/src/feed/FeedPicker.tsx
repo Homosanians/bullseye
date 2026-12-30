@@ -79,8 +79,8 @@ const NONE = 'none';
  * segment tapped replaces the filter, and None goes back to Detections from a filter (picked again
  * over All or Detections, it changes nothing). A remembered filter this feed does not list (a
  * one-camera feed it leaves out) shows Detections, as the feed does. The menu keeps the one
- * grouping (`filterSections`), a hairline before each group; the Events page's conditions are its
- * last row, apart.
+ * grouping (`filterSections`), a hairline and the group's name before each group; the Events page's
+ * conditions are its last row, apart.
  */
 export function FeedPicker({
   choice,
@@ -105,6 +105,7 @@ export function FeedPicker({
             value: option.value,
             label: option.label,
             divider: at === 0 || saved[at - 1]?.group !== option.group,
+            groupLabel: option.groupLabel ?? null,
           })),
         ];
   const items: ListMenuOption[] =
