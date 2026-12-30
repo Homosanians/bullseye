@@ -105,6 +105,21 @@ function breakOptions(t: TFunction, current: number | null) {
   ];
 }
 
+/** "Paused until 7 Nov 2026, 18:00"; null while it is not paused at `now`. */
+export function pausedUntilWords(
+  t: TFunction,
+  pausedUntil: string | null,
+  now: number,
+): string | null {
+  if (pausedUntil === null || Date.parse(pausedUntil) <= now) return null;
+  return t('filters.notify.pausedUntil', {
+    until: new Date(pausedUntil).toLocaleString('en-GB', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }),
+  });
+}
+
 /** "For 8 hours", "For 7 days". */
 function pauseWords(t: TFunction, hours: number): string {
   return hours % 24 === 0 && hours > 24
@@ -145,7 +160,6 @@ export function SubscriptionFields({
   const levelChannels = delivery?.channels[level] ?? null;
   // The moment the fields were opened: the pause's words do not flicker as time passes.
   const [openedAt] = useState(() => Date.now());
-  const pausedNow = pausedUntil !== null && Date.parse(pausedUntil) > openedAt;
   const asInSettings =
     levelChannels === null
       ? t('filters.notify.asInSettings')
@@ -154,14 +168,8 @@ export function SubscriptionFields({
         : t('filters.notify.asInSettingsNamed', {
             channels: levelChannels.map((one) => channelName(t, one)).join(', '),
           });
-  const pausedWords = pausedNow
-    ? t('filters.notify.pausedUntil', {
-        until: new Date(pausedUntil).toLocaleString('en-GB', {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }),
-      })
-    : t('filters.notify.notPaused');
+  const pausedNow = pausedUntilWords(t, pausedUntil, openedAt);
+  const pausedWords = pausedNow ?? t('filters.notify.notPaused');
   const put = (next: Partial<NotifyDraft>) => {
     onChange({ ...draft, ...next });
   };

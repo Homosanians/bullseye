@@ -89,6 +89,8 @@ export interface FacesMockEnv {
   setThreshold?: (value: number) => void;
   /** `faces.min_size` of a camera: a sample needs at least this and 80 px. Absent: 80. */
   minSize?: (cameraId: string) => number;
+  /** The filter a new list is born with, as the plate lists'. Absent: a list has none. */
+  listFilter?: { make(name: string): string | null; drop(filterId: string): void };
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -212,6 +214,7 @@ interface StoredList {
   name: string;
   members: string[];
   cooldownSeconds: number | null;
+  ruleId?: string | null;
 }
 
 export function createFacesMock(env: FacesMockEnv): FacesMock {
@@ -590,7 +593,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     id: list.id,
     name: list.name,
     memberCount: list.members.length,
-    ruleId: null,
+    ruleId: list.ruleId ?? null,
     cooldownSeconds: list.cooldownSeconds,
   });
   const asGroup = (group: StoredGroup): UnknownFaceGroup => {
@@ -782,6 +785,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         name: request.name.trim(),
         members: [],
         cooldownSeconds: null,
+        ruleId: env.listFilter?.make(request.name.trim()) ?? null,
       };
       lists.set(list.id, list);
       return ok(201, asList(list));
@@ -819,7 +823,11 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'DELETE faces/lists/{id}': (_request, id) => {
       const refused = refuseWrite();
       if (refused) return refused;
-      return lists.delete(id) ? noContent : notFound('The list was not found');
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      lists.delete(id);
+      if (list.ruleId) env.listFilter?.drop(list.ruleId);
+      return noContent;
     },
 
     'GET faces/lists/{id}/members': (_request, id) => {

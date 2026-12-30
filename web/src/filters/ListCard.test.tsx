@@ -105,7 +105,10 @@ test('a refused change puts the switch back and says why on it', async () => {
   const { api, id } = await box();
   const refusing: ApiClient = {
     ...api,
-    putMyFilterSubscription: () => Promise.reject(new ApiError(503, 'The server is busy.')),
+    putMyFilterSubscription: () =>
+      Promise.reject(
+        new ApiError({ type: 'about:blank', title: 'The server is busy.', status: 503 }),
+      ),
   };
   const user = renderCard(refusing, id);
 
@@ -197,7 +200,10 @@ test('a refused delete keeps the question open, the reason on its button', async
     remove: {
       title: 'Delete Staff',
       body: 'Its people stay enrolled.',
-      onConfirm: () => Promise.reject(new ApiError(503, 'The server is busy.')),
+      onConfirm: () =>
+        Promise.reject(
+          new ApiError({ type: 'about:blank', title: 'The server is busy.', status: 503 }),
+        ),
     },
   });
   await user.click(screen.getByRole('button', { name: 'More for Staff' }));

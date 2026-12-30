@@ -1,5 +1,8 @@
 import { Info } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -11,6 +14,8 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { TextInput } from '../../components/TextInput';
 import { DoDont } from '../../designSystem/DoDont';
+import { KIND_ICONS } from '../../events/EventGlyph';
+import { ListCard, ListCards } from '../../filters/ListCard';
 import { CountBars } from '../../components/CountBars';
 import { MenuButton } from '../../components/MenuButton';
 import { SearchField } from '../../components/SearchField';
@@ -345,8 +350,95 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+const nothing = () => undefined;
+
+/** A list with people and an empty one, against the mock: the switch follows a filter made here. */
+function ListCardSpecimen() {
+  const api = useMemo(() => {
+    const mock = createMockControlPlane();
+    return createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  }, []);
+  const [filterId, setFilterId] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .createFilter({ name: 'Staff', visibility: 'public', conditions: { version: 1, all: [] } })
+      .then(
+        ({ id }) => {
+          if (live) setFilterId(id);
+        },
+        () => undefined,
+      );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const shared = {
+    filterId,
+    empty: 'No one on this list yet',
+    emptyIcon: KIND_ICONS.face,
+    add: { label: 'Add a person', onClick: nothing },
+    onTakeOff: () => Promise.resolve(),
+    commands: [
+      { value: 'break', label: 'Change break', onChoose: nothing },
+      { value: 'rename', label: 'Rename', onChoose: nothing },
+    ],
+    remove: {
+      title: 'Delete Staff',
+      body: 'Its filter goes with it. Its people stay enrolled.',
+      onConfirm: () => Promise.resolve(),
+    },
+  };
+  return (
+    <ApiContext value={api}>
+      <ListCards>
+        <ListCard
+          {...shared}
+          name="Staff"
+          size="2 people"
+          note="Break between pushes: 5 min"
+          membersLabel="On Staff"
+          members={[
+            { id: 'a', name: 'Person A', picture: <FaceSquare size={40} /> },
+            { id: 'b', name: 'Person B', picture: <FaceSquare size={40} /> },
+          ]}
+        />
+        <ListCard {...shared} name="VIP" size="0 people" membersLabel="On VIP" members={[]} />
+      </ListCards>
+    </ApiContext>
+  );
+}
+
+/** The card before: every command a link of its own, a default said as a fact, and a hole below. */
+function LooseListCard() {
+  const row = { display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', margin: 0 } as const;
+  return (
+    <Card
+      title="Staff"
+      action={
+        <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}>
+          <Button variant="link">Rename</Button>
+          <Button variant="linkDanger">Delete</Button>
+        </span>
+      }
+    >
+      <div style={{ minHeight: '280px' }}>
+        <p style={row}>
+          <span>0 people</span>
+          <Button variant="link">Open its filter</Button>
+        </p>
+        <p style={row}>
+          <span>{"Break between pushes: Bullseye's setting"}</span>
+          <Button variant="link">Change break</Button>
+        </p>
+        <Button>Add a person</Button>
+      </div>
+    </Card>
+  );
+}
+
 /**
- * A face list's break between pushes: the list's card says it in words, and Change
+ * A face list's break between pushes: the list's card says it in words when it is its own, and Change
  * break opens a short dialog with a DurationField whose empty value follows Bullseye's setting.
  */
 function BreakSpecimen({ broken }: { broken: boolean }) {
@@ -355,7 +447,7 @@ function BreakSpecimen({ broken }: { broken: boolean }) {
   const [text, setText] = useState('300');
   const said =
     saved === null
-      ? "Break between pushes: Bullseye's setting"
+      ? null
       : saved === 0
         ? 'Break between pushes: none'
         : `Break between pushes: ${formatDuration(saved)}`;
@@ -370,8 +462,7 @@ function BreakSpecimen({ broken }: { broken: boolean }) {
           margin: 0,
         }}
       >
-        <span>{said}</span>
-        <Button variant="link">Change break</Button>
+        {said !== null && <span>{said}</span>}
       </p>
       <div style={{ marginTop: 'var(--space-3)' }}>
         {broken ? (
@@ -1167,14 +1258,31 @@ export const SPECIMENS: readonly Specimen[] = [
     ),
   },
   {
+    id: 'list-card',
+    title: "A list's card",
+    rule: "A list that notifies through its own filter (a face list, a plate list) is one ListCard: its name, how many are on it, Notify me as a switch that saves at once, who is on it, and the one way to add. Everything else waits behind the \u22ef (Open its filter first, the list's own commands, then Delete after a hairline, which asks). A value that follows Bullseye's setting is not said, only the list's own. Empty, an EmptyState says so with the add button, and the count goes. A card is as high as what it holds.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <ListCardSpecimen />,
+          why: 'who is on the list, whether it tells me, and one thing to do; the rare commands wait behind one button.',
+        }}
+        bad={{
+          example: <LooseListCard />,
+          why: 'four links and a red Delete compete with Add a person, a default is said as if it were news, whether the list tells me is on another screen, and the card is stretched to its neighbour.',
+        }}
+      />
+    ),
+  },
+  {
     id: 'face-list-break',
     title: "Face recognition: a list's break between pushes",
-    rule: "A face list's card says its break between pushes about one person on one camera in words (Bullseye's setting, none, or its own such as 5 min) beside a Change break link. The link opens a short Modal with a DurationField (a number and its unit, the empty field's placeholder \"Bullseye's setting\"), Cancel and Save. Save is busy on itself, closes the dialog on success and marks a refusal on itself; nothing is written under the card. Empty follows faces.list_cooldown; 0 is no break; a day at most.",
+    rule: "A face list's card says its break between pushes about one person on one camera in words when the list has its own (5 min, or none), and nothing while it follows Bullseye's setting. Change break, in the card's menu, opens a short Modal with a DurationField (a number and its unit, the empty field's placeholder \"Bullseye's setting\"), Cancel and Save. Save is busy on itself, closes the dialog on success and marks a refusal on itself; nothing is written under the card. Empty follows faces.list_cooldown; 0 is no break; a day at most.",
     draw: () => (
       <DoDont
         good={{
           example: <BreakSpecimen broken={false} />,
-          why: 'a DurationField whose empty value says what it follows, and the card says the break in words.',
+          why: 'a DurationField whose empty value says what it follows, and the card says the break in words once the list has its own.',
         }}
         bad={{
           example: <BreakSpecimen broken />,

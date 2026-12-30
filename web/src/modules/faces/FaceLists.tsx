@@ -4,8 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { FaceIdentitySummary, FaceList, FaceListMember } from '../../api/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
-import { ConfirmAction } from '../../components/ConfirmDialog';
 import { DurationField, formatDuration } from '../../components/DurationField';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
@@ -14,7 +12,7 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
-import { filterHref } from '../../screens/events/eventsAddress';
+import { ListCard, ListCards } from '../../filters/ListCard';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useFacesAccess } from './access';
 import { FacePicture, NameDialog, fieldRefusal, reasonOf } from './parts';
@@ -204,8 +202,8 @@ function BreakDialog({
   );
 }
 
-/** One list: its people, its filter, its break between pushes, and a faces manager's changes. */
-function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }) {
+/** One list: its people, whether it notifies me, its break between pushes, and a faces manager's changes. */
+function FaceListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const { canManage } = useFacesAccess();
@@ -213,9 +211,7 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [breaking, setBreaking] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState(0);
-  const failures = useSaveFailures();
 
   useEffect(() => {
     let alive = true;
@@ -232,122 +228,75 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
     };
   }, [api, list.id, list.memberCount, round]);
 
-  async function remove(member: FaceListMember) {
-    setRemoving(member.identityId);
-    failures.succeed(member.identityId);
-    try {
-      await api.removeFaceListMember(list.id, member.identityId);
-      setRound((was) => was + 1);
-      onChanged();
-    } catch (refused) {
-      failures.fail(member.identityId, t('faces.takeOff'), reasonOf(refused));
-    } finally {
-      setRemoving(null);
-    }
-  }
-
+  const own = list.cooldownSeconds;
   return (
-    <Card
-      title={list.name}
-      action={
-        canManage && (
-          <span className={pageStyles.actions}>
-            <Button
-              variant="link"
-              onClick={() => {
-                setRenaming(true);
-              }}
-            >
-              {t('faces.rename')}
-            </Button>
-            <ConfirmAction
-              label={t('faces.delete')}
-              title={t('faces.deleteNamed', { name: list.name })}
-              confirmLabel={t('faces.delete')}
-              destructive
-              saveFailure={failures.of('delete')}
-              onConfirm={async () => {
-                failures.succeed('delete');
-                try {
-                  await api.deleteFaceList(list.id);
-                  onChanged();
-                } catch (refused) {
-                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
-                }
-              }}
-            >
-              {t('faces.deleteList')}
-            </ConfirmAction>
-          </span>
-        )
+    <ListCard
+      name={list.name}
+      filterId={list.ruleId}
+      size={t('faces.people', { count: list.memberCount })}
+      // Following Bullseye's setting is the usual case and says nothing about this list.
+      note={
+        own === null
+          ? null
+          : own === 0
+            ? t('faces.breakNone')
+            : t('faces.breakOwn', { duration: formatDuration(own) })
       }
-    >
-      <p className={pageStyles.facts}>
-        <span>{t('faces.people', { count: list.memberCount })}</span>
-        {list.ruleId !== null && <a href={filterHref(list.ruleId)}>{t('faces.openFilter')}</a>}
-      </p>
-      <p className={pageStyles.facts}>
-        <span>
-          {list.cooldownSeconds === null
-            ? t('faces.breakFollows')
-            : list.cooldownSeconds === 0
-              ? t('faces.breakNone')
-              : t('faces.breakOwn', { duration: formatDuration(list.cooldownSeconds) })}
-        </span>
-        {canManage && (
-          <Button
-            variant="link"
-            onClick={() => {
-              setBreaking(true);
-            }}
-          >
-            {t('faces.changeBreak')}
-          </Button>
-        )}
-      </p>
-      {members === null ? (
-        <SkeletonGroup label={list.name}>
-          <Skeleton width="60%" />
-        </SkeletonGroup>
-      ) : (
-        members.length > 0 && (
-          <ul className={pageStyles.members} aria-label={t('faces.onList', { list: list.name })}>
-            {members.map((member) => (
-              <li key={member.identityId} className={pageStyles.member}>
-                <FacePicture
-                  className={pageStyles.memberFace}
-                  url={member.cropUrl}
-                  who={t('faces.sampleOf', { name: member.name })}
-                  when=""
-                />
-                <span className={pageStyles.memberName}>{member.name}</span>
-                {canManage && (
-                  <Button
-                    variant="link"
-                    busy={removing === member.identityId}
-                    saveFailure={failures.of(member.identityId)}
-                    aria-label={t('faces.takeOffNamed', { name: member.name })}
-                    onClick={() => void remove(member)}
-                  >
-                    {t('faces.takeOff')}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )
-      )}
-      {canManage && (
-        <Button
-          className={styles.cardAction}
-          onClick={() => {
+      members={
+        members?.map((member) => ({
+          id: member.identityId,
+          name: member.name,
+          picture: (
+            <FacePicture
+              className={pageStyles.memberFace}
+              url={member.cropUrl}
+              who={t('faces.sampleOf', { name: member.name })}
+              when=""
+            />
+          ),
+        })) ?? null
+      }
+      membersLabel={t('faces.onList', { list: list.name })}
+      empty={t('faces.emptyList')}
+      emptyIcon={KIND_ICONS.face}
+      {...(canManage && {
+        add: {
+          label: t('faces.addPerson'),
+          onClick: () => {
             setAdding(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('faces.addPerson')}
-        </Button>
-      )}
-      {failures.announcer}
+          },
+        },
+        onTakeOff: async (member) => {
+          await api.removeFaceListMember(list.id, member.id);
+          setRound((was) => was + 1);
+          onChanged();
+        },
+        commands: [
+          {
+            value: 'break',
+            label: t('faces.changeBreak'),
+            onChoose: () => {
+              setBreaking(true);
+            },
+          },
+          {
+            value: 'rename',
+            label: t('faces.rename'),
+            onChoose: () => {
+              setRenaming(true);
+            },
+          },
+        ],
+        remove: {
+          title: t('faces.deleteNamed', { name: list.name }),
+          body: t('faces.deleteList'),
+          onConfirm: async () => {
+            await api.deleteFaceList(list.id);
+            onChanged();
+          },
+        },
+      })}
+    >
       {renaming && (
         <NameDialog
           title={t('faces.renameNamed', { name: list.name })}
@@ -388,7 +337,7 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
           }}
         />
       )}
-    </Card>
+    </ListCard>
   );
 }
 
@@ -452,11 +401,11 @@ export function FaceLists() {
         (lists.length === 0 ? (
           <EmptyState icon={KIND_ICONS.face}>{t('faces.noLists')}</EmptyState>
         ) : (
-          <div className={pageStyles.cards}>
+          <ListCards>
             {lists.map((list) => (
-              <ListCard key={list.id} list={list} onChanged={changed} />
+              <FaceListCard key={list.id} list={list} onChanged={changed} />
             ))}
-          </div>
+          </ListCards>
         ))}
       {making && (
         <NameDialog

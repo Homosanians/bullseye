@@ -1496,20 +1496,25 @@ export function createMockControlPlane(
     // A list is born with its filter: public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
     listFilter: {
-      make: (name) => {
+      make: (name, kind) => {
+        const query = new URLSearchParams();
         const made = filters.handlers['POST filters'](
           {
             name,
             visibility: 'public',
             conditions: {
               version: 1,
-              all: [{ kind: 'kind', include: ['plate'], leaveOut: [] }],
+              all: [{ kind: 'kind', include: [kind], leaveOut: [] }],
             },
           },
           '',
-          new URLSearchParams(),
+          query,
         );
-        return made.kind === 'ok' ? made.body.id : null;
+        if (made.kind !== 'ok') return null;
+        // Whoever makes a list follows it, as on the server.
+        const id = made.body.id;
+        filters.handlers['PUT filters/{id}/subscription']({ channels: null, nudge: 0 }, id, query);
+        return id;
       },
       drop: (filterId) => {
         filters.handlers['DELETE filters/{id}'](undefined, filterId, new URLSearchParams());

@@ -344,10 +344,14 @@ and takes one off (**Remove**). Each of these is written to the audit log.
 - **A face is on a list only through the person it names.** A suggestion never puts anyone on a
   list, and a person on no list is still named wherever faces show.
 - **Every list has a filter,** made with it and named after it, whose one condition is **On a
-  list**, that list. **Open its filter** leads to it, and whoever made the list follows it. Renaming
+  list**, that list. **Open its filter**, in the menu (**⋯**) of the list's card, leads to it. Renaming
   the list renames its filter too, as long as the filter still has the list's old name. Deleting the
   list deletes its filter, with who followed it; its people stay enrolled.
-- **A list's break between pushes** is on its card, with **Change break**: see
+- **Notify me** on a list's card is your own subscription to that filter: on, you are told when
+  someone on the list is seen; off, you are not, and everyone else still is. It saves at once.
+  Whoever made the list starts with it on. How often you are told, by which channels, and a pause
+  are in the filter.
+- **A list's break between pushes** is under **Change break** in the card's menu: see
   [When a face list notifies](#when-a-face-list-notifies).
 - **Lists are not ranked.** A person on two lists is matched on both, and each list's filter
   notifies on its own.
@@ -704,8 +708,8 @@ its matches, and anyone may follow its filter.
   names anyone, so it never notifies; nor does a middle-tier suggestion, a link made by the body
   check alone, or a face that named nobody. Those are kept and shown, never pushed.
 - **One notice per person, list and camera within the list's break.** A list's card on the Faces
-  screen says its break and has **Change break**: a duration of the list's own (0 is no break, a
-  day at most), or empty to follow **Break between pushes about one person** above. What comes in
+  screen has **Change break** in its menu (**⋯**): a duration of the list's own, which the card then
+  shows (0 is no break, a day at most), or empty to follow **Break between pushes about one person** above. What comes in
   between is held back, and the next notice says how many it stands for. The camera's own break
   between notices (`notifications.break_time`) never holds back a face list's notice, so a person
   alert a moment before cannot hide it. Changing a list's break is written to the audit log with

@@ -79,7 +79,7 @@ test('a list takes a person and lets them go, and the person stays enrolled', as
   const user = renderFaces(api, 'lists');
   const card = await cardOf('Staff');
 
-  await user.click(within(card).getByRole('button', { name: 'Add a person' }));
+  await user.click(await within(card).findByRole('button', { name: 'Add a person' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add a person to Staff' });
   // Only the people not on it are offered.
   expect(within(dialog).getByRole('combobox', { name: 'Person' })).toHaveTextContent('Person B');
@@ -357,13 +357,15 @@ test('faces at view shows the lists without a change', async () => {
     features: { faces: 'view' },
   } as const;
   // The People tab at view: people.test.tsx.
+  await api.createFaceList({ name: 'Family' });
   renderFaces(api, 'lists', viewer);
   const list = await cardOf('Staff');
   expect(within(list).queryByRole('button', { name: /Add a person/ })).toBeNull();
   expect(within(list).queryByRole('button', { name: /^Remove/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /New list/ })).toBeNull();
   // Following the list is mine, not a change to it.
-  expect(await within(list).findByRole('switch', { name: 'Notify me' })).toBeEnabled();
+  const family = await cardOf('Family');
+  expect(await within(family).findByRole('switch', { name: 'Notify me' })).toBeEnabled();
   cleanup();
 
   // Unknown faces are shown, but only a manager names one.
