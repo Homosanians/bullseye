@@ -125,23 +125,22 @@ public sealed class ModuleFiltersTests
 
         Assert.Equal(("Family", "family 2"), (Text(await FilterAsync(host, first), "name"), Text(await FilterAsync(host, second), "name")));
 
-        // The number was Bullseye's, not a person's: a rename of the list still renames the filter.
+        // A rename of the list renames the filter, number and all.
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Visitors" })).StatusCode);
         Assert.Equal("Visitors", Text(await FilterAsync(host, second), "name"));
     }
 
     [Fact]
-    public async Task A_name_that_gave_way_to_a_persons_filter_before_stays_until_the_list_is_renamed()
+    public async Task A_name_that_gave_way_to_a_persons_filter_before_stays_until_the_list_is_saved()
     {
         await using ControlHostFixture host = await HostAsync();
         (string list, string filter) = await PlateListAsync(host, "Family");
         Run(host, $"UPDATE filters SET name = 'Family 2' WHERE id = '{filter}';");
 
-        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Family" })).StatusCode);
         Assert.Equal("Family 2", Text(await FilterAsync(host, filter), "name"));
 
-        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Visitors" })).StatusCode);
-        Assert.Equal("Visitors", Text(await FilterAsync(host, filter), "name"));
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{PlateLists}/{list}", new { name = "Family" })).StatusCode);
+        Assert.Equal("Family", Text(await FilterAsync(host, filter), "name"));
     }
 
     [Fact]
@@ -156,7 +155,7 @@ public sealed class ModuleFiltersTests
 
         Assert.Equal(HttpStatusCode.Conflict, renamed.StatusCode);
         JsonElement problem = await FiltersApiTests.JsonOf(renamed);
-        Assert.Equal("urn:bullseye:problem:module_filter", Text(problem, "type"));
+        Assert.Equal("urn:bullseye:problem:module-filter", Text(problem, "type"));
         Assert.Contains("list", Text(problem, "detail"), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         JsonElement after = await FiltersApiTests.JsonOf(changed);
@@ -191,7 +190,7 @@ public sealed class ModuleFiltersTests
         using HttpResponseMessage refused = await host.Client.DeleteAsync($"{Filters}/{filter}");
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("urn:bullseye:problem:module_filter", Text(await FiltersApiTests.JsonOf(refused), "type"));
+        Assert.Equal("urn:bullseye:problem:module-filter", Text(await FiltersApiTests.JsonOf(refused), "type"));
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{Filters}/{filter}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{PlateLists}/{list}")).StatusCode);

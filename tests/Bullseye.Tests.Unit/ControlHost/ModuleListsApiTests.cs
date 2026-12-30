@@ -612,7 +612,7 @@ public sealed class ModuleListsApiTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Blacklist" })).StatusCode);
         Assert.Equal("Blacklist", filters.Find(rule)!.Name);
 
-        // An admin named the filter themselves while that was allowed: a rename of the list leaves it.
+        // An admin named the filter themselves while that was allowed: the list's next name is the filter's too, as nothing else can rename it.
         host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -622,7 +622,7 @@ public sealed class ModuleListsApiTests
             return command.ExecuteNonQuery();
         });
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Stop list" })).StatusCode);
-        Assert.Equal("Cars to stop", filters.Find(rule)!.Name);
+        Assert.Equal("Stop list", filters.Find(rule)!.Name);
     }
 
     [Fact]
