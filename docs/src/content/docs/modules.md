@@ -156,3 +156,31 @@ such as after a model update. It is on the **Background analysis** tab of **Sett
 The same is available to administrators through the API, under `/api/v1/reindex`: its list comes
 a page at a time, with `limit` (50 unless asked, at most 200 finished runs) and the `next` of a page
 passed as `before` for the one after it.
+
+## For developers: a module's filter group
+
+What a module makes is listed as the module's, never among the things people made. A module whose
+lists make filters says in its manifest (`src/Bullseye.Control.Host/Modules/manifests/`) which group
+they are listed under:
+
+```json
+"contributes": {
+  "settings": [],
+  "filterConditions": ["list_match"],
+  "filterGroup": { "label": "Plate lists", "order": 220 }
+}
+```
+
+- **`label`** is the heading over the group, 1 to 64 characters.
+- **`order`** is its place, 201 to 299: after **Shared** (200) and before **Other people's** (300).
+  Two modules with the same order are sorted by their ids.
+- **The group's id is the module's own id,** so a module cannot name another module's group. An id
+  that is one of Bullseye's own groups (`system`, `mine`, `shared`, `other`) is refused.
+- **A module that adds `list_match` must have a `filterGroup`.** Without one its manifest does not
+  pass, and the module is off.
+- **`filterGroup` needs manifest schema 2.** The schema is `src/Bullseye.Contracts/module.schema.json`.
+
+The API gives each filter its `module` and its `group`. A module's filter cannot be renamed or
+deleted through the filters API (409, `module_filter`): that is done through its list. Its name has
+to be unique only within its module. A filter whose module is not in this build is listed under
+**Shared**.
