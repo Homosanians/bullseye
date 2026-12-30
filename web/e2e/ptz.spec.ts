@@ -180,6 +180,14 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   await expect
     .poll(async () => (await sent(page)).filter((line) => line === 'POST home/go').length)
     .toBe(1);
+  // While a go home waits for its answer another one is ignored: the camera is on its way there already. The answer has
+  // been handled once the page, in the same step, reads the capabilities again.
+  await expect
+    .poll(async () => {
+      const lines = await sent(page);
+      return lines.slice(lines.lastIndexOf('POST home/go')).includes('GET capabilities');
+    })
+    .toBe(true);
   await page.getByRole('application', { name: 'PTZ pad' }).focus();
   await page.keyboard.press('h');
   await expect
