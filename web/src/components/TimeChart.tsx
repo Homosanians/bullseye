@@ -197,7 +197,13 @@ function geometry(
         return `${smoothPath(upper)} ${smoothPath(lower).replace(/^M/, 'L')} Z`;
       })
       .join(' ');
-    const points = top.map((v, i) => [x(i), v === null ? null : yLeft(v)] as const);
+    // Where a stacked area is zero it has no height: a line there would run along the top of the
+    // one below and read as its own value. It starts at the moment it rises from and ends where it falls to.
+    const flat = (i: number) => (floor(series.values[i]) ?? 0) === 0;
+    const points = top.map((v, i) => {
+      const hidden = under !== null && flat(i - 1) && flat(i) && flat(i + 1);
+      return [x(i), v === null || hidden ? null : yLeft(v)] as const;
+    });
     return {
       series,
       fill,
@@ -215,6 +221,27 @@ function geometry(
       ? { path: smoothPathWithGaps(linePoints), dots: dots(runsBetweenGaps(linePoints)) }
       : null,
   };
+}
+
+/**
+ * The areas in the order the tooltip lists them at one moment: as they are drawn there, highest first. A stack keeps its
+ * own order from the top down, overlapping areas go by their value. An area written as zero has no height, so it comes
+ * after the ones that do, and one not measured after those.
+ */
+function listedAt(
+  areas: readonly ChartSeries[],
+  stacked: boolean,
+  index: number,
+  format: (v: number) => string,
+): ChartSeries[] {
+  const heightOf = (series: ChartSeries) => {
+    const value = floor(series.values[index]);
+    if (value === null) return -1;
+    return format(value) === format(0) ? 0 : value;
+  };
+  // Every stacked area with a height ranks alike, so the sort, which is stable, keeps the stack's order.
+  const rank = (series: ChartSeries) => (stacked ? Math.sign(heightOf(series)) : heightOf(series));
+  return (stacked ? [...areas].reverse() : [...areas]).sort((a, b) => rank(b) - rank(a));
 }
 
 interface Crosshair {
@@ -329,14 +356,14 @@ export function TimeChart({
     const v = series.values[i] ?? null;
     return v === null ? 'Not measured yet' : withUnit(format(v), unit);
   };
-  // A stack is read from its top down, as it is drawn; overlapping areas keep the given order.
+  // The legend keeps one order, so it never jumps: a stack from its top down, overlapping areas as given.
   // The drawing order stays `areas`: the first area is the bottom of the stack.
-  const listed = stacked ? [...areas].reverse() : areas;
+  const legend = stacked ? [...areas].reverse() : areas;
   const tipRows =
     shown === null
       ? []
       : [
-          ...listed.map((series) => ({
+          ...listedAt(areas, stacked, shown, format).map((series) => ({
             series,
             dashed: false,
             text: value(series, leftUnit, shown),
@@ -482,7 +509,7 @@ export function TimeChart({
           : ''}
       </div>
       <ul className={styles.legend}>
-        {listed.map((series) => (
+        {legend.map((series) => (
           <li key={series.key} className={styles.legendItem}>
             <span className={cx(styles.dot, styles[`s${series.color}`])} />
             {series.label}

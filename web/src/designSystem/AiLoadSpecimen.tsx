@@ -34,6 +34,16 @@ const ACCELERATOR = part(0.6);
 const OLD_FOOTAGE = DAY.map((value, i) =>
   value === null ? null : i > 80 && i < 110 ? value * 0.7 : 0,
 );
+/** Two devices: the accelerator works only for a while, the CPU all day. */
+const DEVICES = [
+  { key: 'cpu', label: 'CPU', color: 1 as const, values: CPU },
+  {
+    key: 'accelerator',
+    label: 'Accelerator',
+    color: 2 as const,
+    values: ACCELERATOR.map((value, i) => (value === null ? null : i > 40 && i < 70 ? value : 0)),
+  },
+];
 const START = LOAD.sources[0]?.sparkStartUnixMs ?? NOW;
 const STEP = LOAD.sources[0]?.sparkStepMs ?? 600_000;
 
@@ -86,6 +96,34 @@ export function AiLoadSpecimen() {
             <Table label="Chart in a row" columns={bad} rows={ROWS} rowKey={(row) => row.id} />
           ),
           why: 'a TimeChart squeezed into a cell: its scales and legend do not fit, and the figure is gone.',
+        }}
+      />
+      <DoDont
+        stacked
+        good={{
+          example: (
+            <TimeChart
+              label="CPU and accelerator, each from zero"
+              startMs={START}
+              stepMs={STEP}
+              areas={DEVICES}
+              leftUnit="s/min"
+            />
+          ),
+          why: 'two devices, each read from zero: while the accelerator does nothing it lies on the floor, and the tooltip lists it under CPU.',
+        }}
+        bad={{
+          example: (
+            <TimeChart
+              label="CPU and accelerator, stacked"
+              startMs={START}
+              stepMs={STEP}
+              stacked
+              areas={DEVICES}
+              leftUnit="s/min"
+            />
+          ),
+          why: "stacked, though they are not parts of one total: the accelerator's own height cannot be read, as it stands on CPU's.",
         }}
       />
       <DoDont
