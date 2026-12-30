@@ -55,14 +55,14 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// </summary>
     public Func<string?>? ActiveMode { get; set; }
 
-    public void Insert(BoxEvent e)
+    public void Insert(BoxEvent e, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(e);
-        database.Write((connection, transaction) => InsertIn(connection, transaction, e));
+        database.Write((connection, transaction) => InsertIn(connection, transaction, e, past));
     }
 
     /// <summary><see cref="Insert"/> inside a transaction the caller holds.</summary>
-    internal int InsertIn(SqliteConnection connection, SqliteTransaction transaction, BoxEvent e)
+    internal int InsertIn(SqliteConnection connection, SqliteTransaction transaction, BoxEvent e, bool past = false)
     {
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -97,7 +97,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>Changes an event's severity, end, message and data. An id that is not there changes nothing.</summary>
-    public void Update(BoxEvent e)
+    public void Update(BoxEvent e, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(e);
         database.Write((connection, transaction) =>
@@ -115,6 +115,14 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             return command.ExecuteNonQuery();
         });
     }
+
+    public EventPage ChangedAfter(long after, int limit, bool live) => new([], after, false);
+
+    internal static string ChangedAfterQuery(bool live) => $"SELECT {Columns}, {(live ? "live_change" : "change")} FROM events;";
+
+    public (string Journal, long Last) Changes() => (string.Empty, 0);
+
+    internal bool BecomeAnotherJournal(long mark) => database.Problem is not null && mark < 0;
 
     /// <summary>One event by id, or null when there is none (or it was purged).</summary>
     public BoxEvent? Find(string id)
@@ -917,6 +925,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 /// given, only those that started before it.
 /// </summary>
 public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);
+
+/// <summary>One page of the changes of events (<see cref="EventStore.ChangedAfter"/>).</summary>
+public sealed record EventPage(IReadOnlyList<(BoxEvent Event, long Change)> Items, long Scanned, bool More);
 
 /// <summary>Rows of a module that hang from one source's objects: <paramref name="Count"/> rows of <paramref name="Table"/>.</summary>
 public sealed record SourceDependent(string Module, string Table, int Count);

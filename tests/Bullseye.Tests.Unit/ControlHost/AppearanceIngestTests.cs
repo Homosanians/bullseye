@@ -188,6 +188,28 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.True(EventEnrichment.IsQuiet(Assert.Single(AppearanceEvents()).Data));
     }
 
+    [Theory]
+    [InlineData(Tier2Classes.Reindex)]
+    [InlineData(Tier2Classes.Catchup)]
+    public void What_old_footage_adds_to_an_event_is_no_live_change_of_the_journal(string klass)
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+        string id = Assert.Single(AppearanceEvents()).Id;
+        long live = Assert.Single(_harness.Events.ChangedAfter(0, 100, live: true).Items, item => item.Event.Id == id).Change;
+        Assert.Equal(live, _harness.Events.Changes().Last);
+
+        Tier2QueuedJob again = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, klass, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(again, Reply(again, Crop(2, Unit(3), Top("green", 0.7), version: "2")));
+        Assert.Empty(_harness.Events.ChangedAfter(live, 100, live: true).Items);
+        long revised = Assert.Single(_harness.Events.ChangedAfter(live, 100, live: false).Items).Change;
+
+        // Nor is what a mask drawn later takes away.
+        Assert.True(_appearance.Clear(job.ObjectId!));
+        Assert.Empty(_harness.Events.ChangedAfter(live, 100, live: true).Items);
+        Assert.Equal(id, Assert.Single(_harness.Events.ChangedAfter(revised, 100, live: false).Items).Event.Id);
+    }
+
     [Fact]
     public void The_detectors_later_changes_keep_what_the_module_added()
     {

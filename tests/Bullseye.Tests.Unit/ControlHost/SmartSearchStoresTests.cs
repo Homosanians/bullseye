@@ -359,8 +359,13 @@ public sealed class SmartSearchStoresTests : IDisposable
             INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('r1', 'gate', 'smart_search', 1, 2, '1', 'done', 'admin', 1);
             """);
 
+        long changes = _logs.Events.Changes().Last;
+
         ModuleDataDeletion deletion = new ModuleData(_control, _logs.Database).Delete(manifest);
 
+        // One statement over the whole log: no event of it is a change with a number.
+        Assert.Equal(changes, _logs.Events.Changes().Last);
+        Assert.Empty(_logs.Events.ChangedAfter(0, 100, live: false).Items);
         Assert.Null(deletion.FailedDatabase);
         foreach (ModuleTable table in manifest.Tables)
         {

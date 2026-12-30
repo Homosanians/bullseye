@@ -1329,6 +1329,12 @@ public sealed class ControlDatabase : IDisposable
         return command.ExecuteNonQuery() > 0;
     });
 
+    public long EventJournalMark() => 0;
+
+    public void RaiseEventJournalMark(long seen)
+    {
+    }
+
     /// <summary>
     /// Closes this database's idle connections and lets go of its lock. Other databases in the
     /// process are not touched. A connection still out is closed when its holder disposes it.

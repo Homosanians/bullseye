@@ -493,6 +493,28 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal("true", plate.Data[ListMatchCondition.QuietKey]);
     }
 
+    [Theory]
+    [InlineData(Tier2Classes.Reindex)]
+    [InlineData(Tier2Classes.Catchup)]
+    public void A_read_of_old_footage_is_no_live_change_of_the_journal(string klass)
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        long before = _harness.Events.Changes().Last;
+
+        // It makes the event, then rewrites it: a program that follows live hears of neither.
+        _plates.Accept(job with { Klass = klass }, Reply(job, (Plate, 0.55)));
+        string id = Assert.Single(PlateEvents()).Id;
+        Assert.Empty(_harness.Events.ChangedAfter(before, 100, live: true).Items);
+        Assert.Equal(id, Assert.Single(_harness.Events.ChangedAfter(before, 100, live: false).Items).Event.Id);
+        _plates.Accept(job with { Klass = klass }, Reply(job, (Plate, 0.95)));
+        Assert.Empty(_harness.Events.ChangedAfter(before, 100, live: true).Items);
+        Assert.True(Assert.Single(_harness.Events.ChangedAfter(before, 100, live: false).Items).Change > before + 1);
+
+        // A read of now is one.
+        _plates.Accept(job, Reply(job, (Plate, 0.99)));
+        Assert.Equal(id, Assert.Single(_harness.Events.ChangedAfter(before, 100, live: true).Items).Event.Id);
+    }
+
     [Fact]
     public void A_read_below_min_confidence_is_kept_but_marked_low()
     {

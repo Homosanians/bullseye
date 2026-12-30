@@ -242,7 +242,7 @@ public sealed class OpenEvents
     /// as open. An event of the same id already in the log is kept as it is and published to no one, so a fact reported twice is one event.
     /// </summary>
     /// <returns>The event as the log holds it.</returns>
-    public BoxEvent Record(BoxEvent finished)
+    public BoxEvent Record(BoxEvent finished, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(finished);
         lock (_gate)
@@ -264,7 +264,7 @@ public sealed class OpenEvents
     /// </summary>
     /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it.</param>
     /// <returns>The event as it is now.</returns>
-    public BoxEvent Revise(BoxEvent before, BoxEvent revised, bool quiet = false)
+    public BoxEvent Revise(BoxEvent before, BoxEvent revised, bool quiet = false, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(revised);
@@ -291,7 +291,7 @@ public sealed class OpenEvents
     /// detector writes later keeps it. Nothing is written or published when the part is already so.
     /// </summary>
     /// <returns>The event as it is now; null when the log holds no such event.</returns>
-    public BoxEvent? Enrich(string eventId, string key, string? value)
+    public BoxEvent? Enrich(string eventId, string key, string? value, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(eventId);
         ArgumentNullException.ThrowIfNull(key);

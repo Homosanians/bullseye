@@ -910,6 +910,10 @@ public sealed class RecheckTests : IDisposable
         Assert.NotNull(row.ReviewItemId);
         BoxEvent e = _logs.Events.Find(row.EventId!)!;
         Assert.True(FoundLater.Of(e.Data));
+
+        // It was never live: a program that reads every change finds it, one that follows live does not.
+        Assert.DoesNotContain(_logs.Events.ChangedAfter(0, 1000, live: true).Items, item => item.Event.Id == e.Id);
+        Assert.Contains(_logs.Events.ChangedAfter(0, 1000, live: false).Items, item => item.Event.Id == e.Id);
         Assert.Equal((AnalysisSources.ServerAnalytics, "person", T0.AddSeconds(10), T0.AddSeconds(14)), (e.Source, e.Kind, e.StartUtc, e.EndUtc!.Value));
         RecheckStatus status = _store.Status();
         Assert.Equal((0, 1, 1), (status.Waiting, status.Looked, status.Found));
