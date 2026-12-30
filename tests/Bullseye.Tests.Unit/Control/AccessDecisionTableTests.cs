@@ -190,25 +190,33 @@ public class AccessDecisionTableTests
         Assert.Equal(
             new AccessDecision(true, AccessReason.RoleAllows),
             AccessControl.Decide(new Principal(UserFor(AccessLevel.ViewOnly, viewSet)), AccessAction.ManageCases));
-
-        // No token opens cases, one whose scope holds no camera included.
-        User viewer = UserFor(AccessLevel.ViewOnly, viewSet);
-        var emptyToken = new ApiToken("t", viewer.Id, TokenRights.Read | TokenRights.Images, CameraScope.None);
-        Assert.False(AccessControl.Decide(new Principal(viewer, emptyToken), AccessAction.ManageCases).Allowed);
     }
 
     [Fact]
-    public void A_token_that_reads_does_not_borrow_its_editor_owners_edit_scope_to_open_cases()
+    public void No_token_opens_cases_whatever_its_rights_scope_and_owner()
     {
-        User owner = new("u", Role.Editor, CameraScope.NoneExcept(), CameraScope.NoneExcept(Gate)) { Permissions = Live | Playback | Permissions.EditDeviceSettings };
-        var token = new ApiToken("t", owner.Id, TokenRights.Read | TokenRights.Images);
+        // The last one reaches a camera through the edit scope alone.
+        (User Owner, AccessReason Reason)[] owners =
+        [
+            (User.Admin("u"), AccessReason.Admin),
+            (UserFor(AccessLevel.ViewOnly, PermissionRules.Preset(AccessLevel.ViewOnly)), AccessReason.RoleAllows),
+            (UserFor(AccessLevel.Custom, Live | Playback | Permissions.EditDeviceSettings, emptyViewScope: true), AccessReason.RoleAllows),
+        ];
+        CameraScope?[] scopes = [null, CameraScope.All, CameraScope.NoneExcept(Gate), CameraScope.None];
 
-        Assert.Equal(
-            new AccessDecision(false, AccessReason.TokenTooNarrow),
-            AccessControl.Decide(new Principal(owner, token), AccessAction.ManageCases));
-        Assert.Equal(
-            new AccessDecision(true, AccessReason.RoleAllows),
-            AccessControl.Decide(new Principal(owner), AccessAction.ManageCases));
+        foreach ((User owner, AccessReason reason) in owners)
+        {
+            Assert.Equal(new AccessDecision(true, reason), AccessControl.Decide(new Principal(owner), AccessAction.ManageCases));
+            for (TokenRights rights = TokenRights.None; rights <= TokenRightRules.All; rights++)
+            {
+                foreach (CameraScope? scope in scopes)
+                {
+                    Assert.Equal(
+                        new AccessDecision(false, AccessReason.TokenTooNarrow),
+                        AccessControl.Decide(new Principal(owner, new ApiToken("t", owner.Id, rights, scope)), AccessAction.ManageCases));
+                }
+            }
+        }
     }
 
     [Fact]

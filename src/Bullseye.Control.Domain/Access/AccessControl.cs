@@ -396,17 +396,17 @@ public static class AccessControl
     }
 
     /// <summary>
-    /// Decides whether <paramref name="who"/> may be told a name that <paramref name="feature"/> gives. It needs the feature at View
-    /// and, for a name seen on a camera, that camera's recordings. A token needs <see cref="TokenRights.Names"/> and the camera in its
-    /// list; the recordings are asked of its owner only, so a token can be told names and be shown no picture.
+    /// Decides whether <paramref name="who"/> may be told a name that <paramref name="feature"/> gives. It needs the recordings of the
+    /// camera the name was seen on, and the feature at View. A token needs <see cref="TokenRights.Names"/> and the camera in its list;
+    /// the recordings are asked of its owner only, so a token can be told names and be shown no picture.
     /// </summary>
     /// <param name="who">Who is asking.</param>
     /// <param name="feature">The feature the name belongs to.</param>
     /// <param name="cameraId">
-    /// The camera the name was seen on, or null when it was seen on none. Pass it whenever there is one: without it neither the
-    /// owner's cameras nor the token's are asked about.
+    /// The camera the name was seen on. A missing one is refused like any camera action without a camera, so a caller who has none to
+    /// give is told no name.
     /// </param>
-    public static AccessDecision DecideName(Principal? who, UserFeature feature, string? cameraId)
+    public static AccessDecision DecideName(Principal? who, UserFeature feature, string cameraId)
     {
         ArgumentNullException.ThrowIfNull(feature);
         if (who?.User is not User owner)
@@ -414,10 +414,11 @@ public static class AccessControl
             return Deny(AccessReason.NoPrincipal);
         }
 
-        AccessDecision asOwner = EvaluateFeature(owner, feature, FeatureLevel.View);
-        if (asOwner.Allowed && cameraId is not null)
+        // The camera first: a missing or malformed one is a mistake in the request, whatever the user may do.
+        AccessDecision asOwner = Evaluate(owner, AccessAction.ViewRecordings, cameraId);
+        if (asOwner.Allowed)
         {
-            asOwner = Evaluate(owner, AccessAction.ViewRecordings, cameraId);
+            asOwner = EvaluateFeature(owner, feature, FeatureLevel.View);
         }
 
         return HoldToToken(owner, who.Token, asOwner, TokenRights.Names, cameraId);
