@@ -41,6 +41,8 @@ public sealed class SystemEventsTests
     public void The_system_source_and_its_kinds_have_the_names_the_contract_gives()
     {
         Assert.Equal("system", EventSources.System);
-        Assert.Equal(["camera_offline", "recorder_unreachable", "storage_problem"], [SystemEventKinds.CameraOffline, SystemEventKinds.RecorderUnreachable, SystemEventKinds.StorageProblem]);
+        Assert.Equal(
+            ["camera_offline", "recorder_unreachable", "storage_problem", "access_token_expiring"],
+            [SystemEventKinds.CameraOffline, SystemEventKinds.RecorderUnreachable, SystemEventKinds.StorageProblem, SystemEventKinds.AccessTokenExpiring]);
     }
 }

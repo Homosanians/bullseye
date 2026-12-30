@@ -125,6 +125,7 @@ public sealed class PushChannelTests
     [InlineData("camera_online", "high")]
     [InlineData("recorder_unreachable", "high")]
     [InlineData("storage_problem", "normal")]
+    [InlineData("access_token_expiring", "normal")]
     [InlineData("test", "normal")]
     public async Task Camera_and_recorder_notices_are_urgent_and_the_rest_are_not(string trigger, string urgency)
     {

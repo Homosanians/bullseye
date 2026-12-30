@@ -58,6 +58,12 @@ public static class SystemEventKinds
     /// </summary>
     public const string UpdateEnded = "update_ended";
 
+    /// <summary>
+    /// An access token stops working within 14 days: one per token, open until it is given more time, revoked, replaced or has expired.
+    /// Information, about no camera, so for admins only: its words name the token.
+    /// </summary>
+    public const string AccessTokenExpiring = "access_token_expiring";
+
     /// <summary>Kinds kept for the camera's log only: never a row of the feed, whoever may see them (kept as they are, left out where shown).</summary>
     public static IReadOnlyList<string> NotInFeed { get; } = [CameraClockRateCorrected];
 

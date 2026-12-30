@@ -42,6 +42,9 @@ public static class NotificationTriggers
     /// <summary>An update automatic updates asked for ended: installed, rolled back or failed. Admins only.</summary>
     public const string UpdateEnded = "update_ended";
 
+    /// <summary>An access token stops working within 14 days. Admins only.</summary>
+    public const string AccessTokenExpiring = "access_token_expiring";
+
     public const string SystemGroup = "system";
     public const string CamerasGroup = "cameras";
 
