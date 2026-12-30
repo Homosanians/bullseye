@@ -20,6 +20,24 @@ async function boxOf(locator: Locator) {
   return box;
 }
 
+/**
+ * Waits until the scale's window holds still. The page itself counts its frames: two reads from the test can fall within
+ * one frame, and a window that glides then looks like one that rests.
+ */
+async function glideOver(scale: Locator) {
+  await scale.evaluate(async (element) => {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let last = element.getAttribute('data-top');
+    let still = 0;
+    while (still < 5) {
+      await nextFrame();
+      const now = element.getAttribute('data-top');
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  });
+}
+
 test('the one-camera timeline shows Server restarting and Lost power bands, each with its words once', async ({
   page,
 }) => {
@@ -65,19 +83,10 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
     const before = await scale.getAttribute('data-top');
     await page.mouse.wheel(0, delta);
     await expect.poll(() => scale.getAttribute('data-top')).not.toBe(before);
-    // Once the glide has settled (the window holds still between two reads).
-    let last = await scale.getAttribute('data-top');
-    await expect
-      .poll(async () => {
-        const now = await scale.getAttribute('data-top');
-        const still = now === last;
-        last = now;
-        return still;
-      })
-      .toBe(true);
+    await glideOver(scale);
     await expect(lost).toHaveCount(1);
-    // The words and the band's gray they lie in, read in one frame.
-    const { words, bands, times } = await lost.evaluate((element) => {
+    // The words, the band's gray they lie in and the playhead, read in one frame.
+    const { words, bands, times, line } = await lost.evaluate((element) => {
       const rectOf = (one: Element) => {
         const rect = one.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
@@ -90,6 +99,9 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
         times: [...(scale?.children ?? [])]
           .filter((one) => /^\d{1,2}(:\d\d)?\s?(AM|PM)?$/.test(one.textContent.trim()))
           .map(rectOf),
+        // The playhead may be off the view: then there is nothing to keep clear of.
+        line:
+          document.querySelector('[data-testid="playhead"]')?.getBoundingClientRect().top ?? null,
       };
     });
     expect(words.top).toBeGreaterThanOrEqual(box.y - 1);
@@ -104,12 +116,9 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
     const hidesNone = times.every(
       (time) => words.bottom <= time.top + 0.5 || words.top >= time.bottom - 0.5,
     );
-    // The playhead may be off the view: then there is nothing to keep clear of.
-    const playhead = page.getByTestId('playhead');
-    const line = (await playhead.count()) > 0 ? (await boxOf(playhead)).y : Number.NaN;
     const middle = (one: { top: number; bottom: number }) => (one.top + one.bottom) / 2;
     const centred = home !== undefined && Math.abs(middle(words) - middle(home)) <= 2;
-    const edges = [line - 64, line - 12, line + 12, line + 64];
+    const edges = line === null ? [] : [line - 64, line - 12, line + 12, line + 64];
     const besideThem = edges.some(
       (edge) => Math.abs(words.bottom - edge) <= 2 || Math.abs(words.top - edge) <= 2,
     );
