@@ -350,6 +350,7 @@ const KIND_ORDER = [
   'camera_stream_flapping',
   'recording_gaps',
   'cameras_down_together',
+  'access_token_expiring',
 ];
 
 /** Sorts kinds into that order, so that every list of kinds reads the same. */
