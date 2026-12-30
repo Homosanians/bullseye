@@ -665,6 +665,12 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
 
+        // Access tokens: the same for the row of one about to expire, its admins subscribed, once.
+        builder.Services.AddHostedService(services => new TokenExpirySystemFilter(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
         // The lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
@@ -1515,6 +1521,16 @@ public static class ControlApp
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services =>
+        {
+            SettingsStore settings = services.GetRequiredService<SettingsStore>();
+            return new Tokens.TokenExpiryWatch(
+                services.GetRequiredService<Tokens.AccessTokens>(),
+                services.GetRequiredService<OpenEvents>(),
+                () => settings.ResolveGlobal().Settings.TimeZone,
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>());
+        });
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.
         builder.Services.AddSingleton<ICatalogLayer>(_ => ShippedCatalogs.Builtin());
         builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));

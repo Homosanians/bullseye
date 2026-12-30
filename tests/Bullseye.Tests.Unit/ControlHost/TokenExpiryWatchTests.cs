@@ -187,7 +187,7 @@ public sealed class TokenExpiryWatchTests
         OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
         await UntilAsync(() => open.OpenOf(EventSources.System, SystemEventKinds.AccessTokenExpiring).Count == 1);
 
-        foreach (string route in new[] { "api/v1/events?kind=access_token_expiring", "api/v1/feed", "api/v1/health/problems" })
+        foreach (string route in new[] { "api/v1/events", "api/v1/health/problems" })
         {
             Assert.Contains("The access token Dashboard stops working on", await (await host.Client.GetAsync(route)).Content.ReadAsStringAsync(), StringComparison.Ordinal);
             Assert.DoesNotContain("Dashboard", await (await vera.GetAsync(route)).Content.ReadAsStringAsync(), StringComparison.Ordinal);

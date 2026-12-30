@@ -1305,4 +1305,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The Mode changed system filter could not be made ({ErrorType}); the next start tries again")]
     public static partial void ModeFilterFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The system filter for an access token about to expire could not be made ({ErrorType}); the next start tries again")]
+    public static partial void TokenExpiryFilterFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);
 }
