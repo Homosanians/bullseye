@@ -35,8 +35,17 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// <summary>The filter condition kinds the module adds (schema 2): its lists' <c>list_match</c>, its reads' <c>text_match</c>. Empty for most modules.</summary>
     public IReadOnlyList<string> FilterConditions { get; init; } = [];
 
-    public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0;
+    /// <summary>The group the filters made for the module's lists sit in (schema 2); null for a module that declares none.</summary>
+    public ModuleFilterGroup? FilterGroup { get; init; }
+
+    public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0 && FilterGroup is null;
 }
+
+/// <summary>
+/// The group a module's own filters are listed under: its heading and its place. It has no id of its own: the group's id is the module's, so
+/// a module can name no group but its own.
+/// </summary>
+public sealed record ModuleFilterGroup(string Label, int Order);
 
 /// <summary>
 /// Some of a module's own settings, put at one <see cref="SettingsTarget"/>: <paramref name="Title"/> is the card's heading on a
@@ -85,8 +94,9 @@ public static class AdditivePoint
 }
 
 /// <summary>
-/// The rules of a manifest's settings contributions that a schema cannot state, one manifest at a time: a module contributes only its
-/// own settings, at a known target, at a layer the catalogue allows there, and never its global switch (that is Settings › Modules').
+/// The rules of a manifest's contributions that a schema cannot state, one manifest at a time: a module contributes only its
+/// own settings, at a known target, at a layer the catalogue allows there, and never its global switch (that is Settings › Modules');
+/// one whose lists make filters declares the group they sit in.
 /// </summary>
 public static class ModuleContributionRules
 {
@@ -136,6 +146,17 @@ public static class ModuleContributionRules
         foreach (IGrouping<string, ModuleSettingsContribution> twice in manifest.Contributes.Settings.GroupBy(contribution => contribution.Target, StringComparer.Ordinal).Where(group => group.Count() > 1))
         {
             yield return $"{who} contributes to {twice.Key} twice.";
+        }
+
+        if (manifest.Contributes.FilterGroup is not null && Filters.FilterListGroups.Core.Any(group => string.Equals(group.Id, manifest.Id, StringComparison.Ordinal)))
+        {
+            yield return $"{who} declares a filterGroup, but {manifest.Id} is one of Bullseye's own groups.";
+        }
+
+        if (manifest.Contributes.FilterGroup is null && manifest.Contributes.FilterConditions.Contains(Filters.ListMatchCondition.Name, StringComparer.Ordinal))
+        {
+            // Each of its lists makes a filter, and those are listed under the module, never among people's.
+            yield return $"{who} contributes the filter condition {Filters.ListMatchCondition.Name} but declares no filterGroup, so its lists' filters have no group.";
         }
 
         foreach (string kind in manifest.Contributes.FilterConditions)

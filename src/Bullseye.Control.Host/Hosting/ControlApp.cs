@@ -552,8 +552,9 @@ public static class ControlApp
         // The filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
-        // The filter groups: the core's four and any registered beside them (an additive extension point; none is today).
-        builder.Services.AddSingleton(services => new FilterListGroups(services.GetServices<FilterListGroup>()));
+        // The filter groups: the core's four, each module's from its manifest, and any registered beside them (an additive extension point).
+        builder.Services.AddSingleton(services => new FilterListGroups(
+            [.. services.GetRequiredService<ModuleRegistry>().FilterGroups, .. services.GetServices<FilterListGroup>()]));
         builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
