@@ -991,4 +991,60 @@ public sealed class NotificationDispatcherTests
 
         Assert.Equal("camera_offline", Assert.Single(push.Calls).Notice.Trigger);
     }
+
+    private static async Task<ControlHostFixture> HostOnAsync(NotificationPath path, INotificationChannel channel)
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton(new NotificationPathChoice(path));
+            services.AddSingleton(channel);
+        });
+        Assert.Equal(path, host.Services.GetRequiredService<NotificationDispatcher>().Path);
+        return host;
+    }
+
+    /// <summary>A server event with a key opened, or opened anew, and handed to the dispatcher.</summary>
+    private static async Task OpenAsync(ControlHostFixture host, string kind, string key, string message)
+    {
+        OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
+        open.Close(EventSources.System, kind, null, key);
+        BoxEvent e = open.Ensure(EventSources.System, kind, null, key, EventSeverity.Info, message);
+        await host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(new EventChange(e, EventPhase.Started), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(NotificationPath.Matrix)]
+    [InlineData(NotificationPath.Subscriptions)]
+    public async Task Each_access_token_about_to_expire_is_told_however_close_together(NotificationPath path)
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostOnAsync(path, push);
+
+        await OpenAsync(host, SystemEventKinds.AccessTokenExpiring, "t1", "The access token Dashboard stops working on 1 November 2026.");
+        await OpenAsync(host, SystemEventKinds.AccessTokenExpiring, "t2", "The access token Door keypad stops working on 1 November 2026.");
+
+        // One token's own warning, opened again within the window, still folds.
+        await OpenAsync(host, SystemEventKinds.AccessTokenExpiring, "t1", "The access token Dashboard stops working on 2 November 2026.");
+
+        Assert.Equal(
+            ["The access token Dashboard stops working on 1 November 2026.", "The access token Door keypad stops working on 1 November 2026."],
+            push.Calls.Select(call => call.Notice.Body));
+    }
+
+    [Theory]
+    [InlineData(NotificationPath.Matrix)]
+    [InlineData(NotificationPath.Subscriptions)]
+    public async Task Two_storage_problems_within_the_window_are_one_notice_and_the_next_one_counts_the_other(NotificationPath path)
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await HostOnAsync(path, push);
+
+        await OpenAsync(host, SystemEventKinds.StorageProblem, "disk-too-slow", "The disk is slow.");
+        await OpenAsync(host, SystemEventKinds.StorageProblem, "disk-full", "The disk is full.");
+        Assert.Equal(["Storage needs attention"], push.Calls.Select(call => call.Notice.Title));
+
+        host.Time.Advance(NoticeCoalescer.Window);
+        await OpenAsync(host, SystemEventKinds.StorageProblem, "no-room", "There is no room.");
+        Assert.Equal(["Storage needs attention", "Storage needs attention (and 1 more)"], push.Calls.Select(call => call.Notice.Title));
+    }
 }

@@ -156,8 +156,10 @@ The actions in a user's panel:
 - **Send an invite to reset the password:** for an active user. It works as a password reset: they
   are signed out everywhere and cannot sign in until they choose a new password with the new link.
 - **Set a password:** sets one for them.
-- **Disable / Enable:** a disabled user cannot sign in until enabled again.
-- **Delete:** removes the user. This cannot be undone.
+- **Disable / Enable:** a disabled user cannot sign in until enabled again. The
+  [access tokens](./modes.md#access-tokens) a disabled admin made stop too, and work again once the admin
+  is enabled.
+- **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
 
 ## How long a sign-in lasts
 

@@ -336,7 +336,7 @@ public sealed class ModeClock : IHostedService, IDisposable
         try
         {
             _audit.Write(new AuditEntry(
-                AuditActions.SwitchedMode, "done", by.Kind == ModeActor.User ? "user" : "system", by.Id, by.Name, null, null, description, by.Address));
+                AuditActions.SwitchedMode, "done", by.Kind, by.Id, by.Name, null, null, description, by.Address));
         }
 #pragma warning disable CA1031 // The switch is never the audit's to stop.
         catch (Exception)

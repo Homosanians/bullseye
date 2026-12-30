@@ -234,6 +234,7 @@ public static class SystemFilters
             NotificationTriggers.CamerasDownTogetherEnded => "Cameras back together",
             NotificationTriggers.ModeChanged => "Mode changed",
             NotificationTriggers.UpdateEnded => "Automatic update ended",
+            NotificationTriggers.AccessTokenExpiring => "Access token expiring",
             _ => trigger,
         };
     }
@@ -255,6 +256,7 @@ public static class SystemFilters
             NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded => (EventSources.System, SystemEventKinds.CamerasDownTogether),
             NotificationTriggers.ModeChanged => (EventSources.System, SystemEventKinds.ModeChanged),
             NotificationTriggers.UpdateEnded => (EventSources.System, SystemEventKinds.UpdateEnded),
+            NotificationTriggers.AccessTokenExpiring => (EventSources.System, SystemEventKinds.AccessTokenExpiring),
             _ => (trigger[..trigger.IndexOf('.', StringComparison.Ordinal)], trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..]),
         };
         return new FilterConditions([new SourceCondition(Pick.Only(source)), new KindCondition(Pick.Only(kind))]);

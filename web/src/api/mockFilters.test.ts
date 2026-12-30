@@ -48,6 +48,7 @@ test('the mock lists the built-ins, its rules as public filters and a view as it
   for (const rule of rules)
     expect(filters.find((filter) => filter.id === rule.id)?.visibility).toBe('public');
   expect(filters.find((filter) => filter.id === view.id)?.visibility).toBe('private');
+  expect(filters.map((filter) => filter.builtIn)).toContain('system:access_token_expiring');
   expect(await problemOf(client.deleteFilter(FILTER_ALL_EVENTS_ID))).toMatchObject({
     status: 409,
     type: PROBLEM_BUILTIN_RULE,

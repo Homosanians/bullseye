@@ -15,6 +15,10 @@ and the server's own events (a camera offline, the recorder not answering, a sto
 change of mode). You see the events of the cameras you may watch, and the server events everyone
 sees: the recorder not answering, Bullseye having been down, and **Mode changed**.
 
+**Access token expiring** is for admins only. It opens 14 days before an [access token](./modes.md#access-tokens)
+stops working, names the token and the day, and is over when the token gets more time, is revoked, is
+replaced or has expired. Its severity is information.
+
 **Mode changed** says which mode is now active and why: "Away, switched by Person A, until 18:00",
 "Home, by the schedule" or "Home, the hold ended at 18:00". It is written only when the mode or its
 reason changes. See [Home and Away](./modes.md#what-is-logged).
@@ -54,11 +58,12 @@ What is recorded:
 | Share links | Created, Revoked, Opened (once an hour per device), Refused |
 | Users | Created, Changed (which fields, never the values), Deleted, Sent an invitation, Accepted an invitation |
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
-| Access | Access refused (also a mode token sent anywhere but the mode, or one that is wrong or revoked) |
-| Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or a mode token, by its name), Changed settings (a mode token made or revoked) |
+| Access | Access refused (also an access token sent anywhere but the mode, one that lacks the right for what it asked, or one that is wrong or revoked) |
+| Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or an access token, by its name) |
+| Access tokens | Changed settings (one made, with its rights, how many cameras and how long it works; given another end; replaced; revoked) |
 | People (Face recognition) | Enrolled, Renamed, Added or removed a sample, Put on or taken off a list, Named a group of unknown faces, Merged two people, Started deleting, Deleted |
 
-No row holds a password, a camera login, an invite, a share link's token or a mode token.
+No row holds a password, a camera login, an invite, a share link's token or an access token's key.
 
 **How a row names a person.** A row about a person of Face recognition does not keep their name.
 It keeps a reference to the person, and the name is looked up each time the row is shown, so:

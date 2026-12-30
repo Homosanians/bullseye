@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Control;
@@ -250,7 +251,7 @@ public sealed class NotificationRulesTests
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "camera_stream_down", "camera_stream_down_ended", "camera_stream_flapping", "camera_stream_flapping_ended",
                 "recording_degraded", "recording_degraded_ended", "recording_gaps", "recording_gaps_ended",
-                "cameras_down_together", "cameras_down_together_ended", "mode_changed", "update_ended",
+                "cameras_down_together", "cameras_down_together_ended", "mode_changed", "update_ended", "access_token_expiring",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
                 "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
@@ -293,6 +294,29 @@ public sealed class NotificationRulesTests
         Assert.Equal("update_ended", NotificationRules.TriggerOf(new EventChange(change, EventPhase.Started)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(change, EventPhase.Ended)));
         Assert.Equal("system", NotificationTriggers.GroupOf("update_ended"));
+    }
+
+    // A quiet matter for admins alone: a push at the start, no e-mail, and nothing as it ends.
+    [Fact]
+    public void An_access_token_about_to_expire_is_an_admins_row_by_push_told_at_its_start()
+    {
+        const string Trigger = NotificationTriggers.AccessTokenExpiring;
+        Assert.Equal(new RuleSetting(Trigger, true, false), NotificationRules.Defaults(isAdmin: true).Single(rule => rule.Trigger == Trigger));
+        Assert.Equal(new RuleSetting(Trigger, false, false), NotificationRules.Defaults(isAdmin: false).Single(rule => rule.Trigger == Trigger));
+        Assert.True(NotificationRules.IsListedFor(true, Trigger));
+        Assert.False(NotificationRules.IsListedFor(false, Trigger));
+        Assert.True(NotificationRules.MayReceive(User.Admin("a"), Trigger, null));
+        Assert.False(NotificationRules.MayReceive(new User("v", Role.Viewer, CameraScope.All, CameraScope.None), Trigger, null));
+
+        var warning = new BoxEvent("e1", EventSources.System, SystemEventKinds.AccessTokenExpiring, null, EventSeverity.Info, DateTimeOffset.UnixEpoch, null, "The access token Dashboard stops working on 1 January 1970.", new Dictionary<string, string>());
+        Assert.Equal(Trigger, NotificationRules.TriggerOf(new EventChange(warning, EventPhase.Started)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(warning, EventPhase.Updated)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(warning, EventPhase.Ended)));
+        Assert.Equal("system", NotificationTriggers.GroupOf(Trigger));
+        Assert.Equal("Access token expiring", SystemFilters.NameOf(Trigger));
+        IReadOnlyList<FilterCondition> shown = SystemFilters.ConditionsOf(Trigger).All;
+        Assert.Equal("system", Assert.Single(shown.OfType<SourceCondition>().Single().Sources.Include));
+        Assert.Equal(Trigger, Assert.Single(shown.OfType<KindCondition>().Single().Kinds.Include));
     }
 
     [Fact]

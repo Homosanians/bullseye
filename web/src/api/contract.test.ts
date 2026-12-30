@@ -32,6 +32,12 @@ const API_ONLY: readonly string[] = [
   // The body matching measurement: an admin starts and reads it through the API, with no card in the app yet.
   'POST faces/body-matching',
   'GET faces/body-matching',
+  // Access tokens: an admin makes and manages them through the API, with no screen in the app yet.
+  'GET access-tokens',
+  'POST access-tokens',
+  'PUT access-tokens/{tokenId}/expiry',
+  'POST access-tokens/{tokenId}/replacement',
+  'DELETE access-tokens/{tokenId}',
 ];
 
 /**

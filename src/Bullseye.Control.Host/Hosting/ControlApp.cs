@@ -665,6 +665,13 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
 
+        // Access tokens: the same for the row of one about to expire, its admins subscribed, once.
+        builder.Services.AddHostedService(services => new TokenExpirySystemFilter(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<IAuditLog>()));
+
         // The lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
@@ -1435,8 +1442,19 @@ public static class ControlApp
         // Home and Away: the stored schedule and switch, and the clock that keeps the active mode, logs each change and
         // stamps each new event with it.
         builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
-        builder.Services.AddSingleton(services => new HomeAway.ModeTokens(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new Api.ModeTokenGuard(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services =>
+        {
+            var tokens = new Tokens.AccessTokens(
+                services.GetRequiredService<ControlDatabase>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+
+            // Joined where the tokens are made, so no one can listen for their end and miss those that go with their admin.
+            services.GetRequiredService<AccountStore>().TokensRevoked += tokens.RaiseEnded;
+            return tokens;
+        });
+        builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1507,6 +1525,16 @@ public static class ControlApp
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services =>
+        {
+            SettingsStore settings = services.GetRequiredService<SettingsStore>();
+            return new Tokens.TokenExpiryWatch(
+                services.GetRequiredService<Tokens.AccessTokens>(),
+                services.GetRequiredService<OpenEvents>(),
+                () => settings.ResolveGlobal().Settings.TimeZone,
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>());
+        });
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.
         builder.Services.AddSingleton<ICatalogLayer>(_ => ShippedCatalogs.Builtin());
         builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));
@@ -1856,7 +1884,7 @@ public static class ControlApp
         }
 
         app.UseRouting();
-        app.UseModeTokens();
+        app.UseTokens();
         app.UseSessionGate();
         app.UseModuleGate();
         if (options.ExposeOpenApi)
@@ -1919,6 +1947,7 @@ public static class ControlApp
         TimeApi.Map(api);
         UpdatesApi.Map(api);
         ModesApi.Map(api);
+        AccessTokensApi.Map(api);
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Faces.FacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());

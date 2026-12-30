@@ -44,10 +44,13 @@ public sealed class NoticeTextsTests
         Notice recorder = NoticeTexts.For("recorder_unreachable", recorderEvent, EventPhase.Started, string.Empty, Utc, ClockFormat.H12, folded: 0);
         Notice storage = NoticeTexts.For("storage_problem", Offline() with { Kind = SystemEventKinds.StorageProblem, CameraId = null, Message = "The disk is full." }, EventPhase.Started, string.Empty, Utc, ClockFormat.H24, folded: 0);
 
+        Notice token = NoticeTexts.For("access_token_expiring", Offline() with { Kind = SystemEventKinds.AccessTokenExpiring, CameraId = null, Message = "The access token Dashboard stops working on 1 November 2026." }, EventPhase.Started, string.Empty, Utc, ClockFormat.H24, folded: 0);
+
         Assert.Equal(("Front Gate is offline", "No video since 13:05.", "#/devices/gate"), (offline.Title, offline.Body, offline.Path));
         Assert.Equal(("Front Gate is recording again", "The problem lasted 4 min, no footage lost.", "#/devices/gate"), (back.Title, back.Body, back.Path));
         Assert.Equal(("The recorder is not answering", "Since 1:05 PM. Recording may still be running.", "#/live"), (recorder.Title, recorder.Body, recorder.Path));
         Assert.Equal(("Storage needs attention", "The disk is full.", "#/settings/storage"), (storage.Title, storage.Body, storage.Path));
+        Assert.Equal(("An access token expires soon", "The access token Dashboard stops working on 1 November 2026.", "#/system"), (token.Title, token.Body, token.Path));
     }
 
     private static BoxEvent Problem(string kind, EventSeverity severity, DateTimeOffset? end, params (string Key, string Value)[] data) =>

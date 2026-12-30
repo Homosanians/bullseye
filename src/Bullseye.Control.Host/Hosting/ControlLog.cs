@@ -72,14 +72,17 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} signed out")]
     public static partial void SignedOut(ILogger logger, string user);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A mode token from {Source} was refused {Method} {Route}: a mode token only reads and switches the mode")]
-    public static partial void ModeTokenElsewhere(ILogger logger, IPAddress? source, string method, string route);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An access token from {Source} was refused {Method} {Route}: no token can be used there")]
+    public static partial void TokenElsewhere(ILogger logger, IPAddress? source, string method, string route);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A mode token from {Source} was not valid")]
-    public static partial void ModeTokenNotValid(ILogger logger, IPAddress? source);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An access token from {Source} was not valid")]
+    public static partial void TokenNotValid(ILogger logger, IPAddress? source);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Mode tokens from {Source} were turned away for {RetryAfterSeconds} s: too many that were not valid")]
-    public static partial void ModeTokenTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Access tokens from {Source} were turned away for {RetryAfterSeconds} s: too many that were not valid")]
+    public static partial void TokenTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The access token {TokenId} from {Source} was refused {Method} {Route}: {Why}")]
+    public static partial void TokenDenied(ILogger logger, string tokenId, IPAddress? source, string method, string route, string why);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{UserId} was denied {Action} on camera {Camera}: {Reason}")]
     public static partial void AccessDenied(ILogger logger, string userId, AccessAction action, string camera, AccessReason reason);
@@ -1302,4 +1305,19 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The Mode changed system filter could not be made ({ErrorType}); the next start tries again")]
     public static partial void ModeFilterFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The system filter for an access token about to expire could not be made ({ErrorType}); the next start tries again")]
+    public static partial void TokenExpiryFilterFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: made the system filter for access tokens about to expire, and {Subscriptions} admin subscriptions to it")]
+    public static partial void TokenExpiryFilterMade(ILogger logger, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the system filter for access tokens about to expire was made, but writing its audit entry failed ({ErrorType})")]
+    public static partial void TokenExpiryFilterAuditFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the access tokens failed ({ErrorType}); the change is made all the same")]
+    public static partial void TokenListenerFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
+    public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);
 }

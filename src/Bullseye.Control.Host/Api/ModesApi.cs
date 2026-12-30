@@ -7,6 +7,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.HomeAway;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -19,7 +20,7 @@ public sealed record ModeInfoModel(string Id, bool BuiltIn);
 /// <summary>Who switched: <paramref name="Kind"/> is <c>user</c> or <c>token</c>.</summary>
 public sealed record ModeActorModel(string Kind, string Id, string Name);
 
-/// <summary>The manual switch in effect or stored: its mode, when the server made it, and <paramref name="Hold"/> <c>schedule</c> or <c>indefinite</c>.</summary>
+/// <summary>The manual switch in effect or stored: its mode, when the server made it, and <paramref name="Hold"/> <c>schedule</c> or <c>indefinite</c>. <paramref name="By"/> is null for a token, which is not told who.</summary>
 public sealed record ManualModeModel(string Mode, DateTimeOffset SetAt, string Hold, ModeActorModel? By);
 
 /// <summary>
@@ -61,9 +62,9 @@ public sealed record SuggestedSetupModel(IReadOnlyList<string> FilterIds, bool A
 
 /// <summary>
 /// Home and Away (2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
-/// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. Those three also take a Home
-/// Assistant mode token (<see cref="ModeTokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only the answer
-/// that makes one holds its secret.
+/// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. The first three also take an
+/// access token with the right for it (<see cref="TokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only
+/// the answer that makes one holds its secret.
 /// </summary>
 public static class ModesApi
 {
@@ -78,15 +79,15 @@ public static class ModesApi
         ArgumentNullException.ThrowIfNull(api);
         RouteGroupBuilder modes = api.MapGroup("modes").WithTags("Modes");
 
-        modes.MapGet(string.Empty, (ModeClock clock) => Results.Ok(Model(clock)))
+        modes.MapGet(string.Empty, (HttpContext context, ModeClock clock) => Answer(context, clock))
             .WithName("GetModes")
-            .AcceptsModeToken()
-            .RequireAccess(AccessAction.UseApp)
+            .AcceptsToken()
+            .RequireAccess(AccessAction.SeeMode)
             .Produces<ModesModel>();
 
         modes.MapPut("active", SwitchAsync)
             .WithName("SwitchMode")
-            .AcceptsModeToken()
+            .AcceptsToken()
             .RequireAccess(AccessAction.SwitchMode)
             .TakesJson<SwitchModeRequest>()
             .Produces<ModesModel>()
@@ -98,10 +99,10 @@ public static class ModesApi
         modes.MapDelete("active", (HttpContext context, ModeClock clock) =>
             {
                 clock.BackToSchedule(ActorOf(context));
-                return Results.Ok(Model(clock));
+                return Answer(context, clock);
             })
             .WithName("BackToModeSchedule")
-            .AcceptsModeToken()
+            .AcceptsToken()
             .RequireAccess(AccessAction.SwitchMode)
             .Produces<ModesModel>();
 
@@ -238,9 +239,16 @@ public static class ModesApi
         return errors.Count > 0 ? (null, errors) : (new SuggestedPlaces(whole, zoned), errors);
     }
 
+    /// <summary>What a mode token may do: see the mode and switch it.</summary>
+    private const TokenRights ModeRights = TokenRights.SeeMode | TokenRights.SwitchMode;
+
+    /// <summary>The tokens that are the mode's alone. One that may do more is not shown here, where it would pass for less than it is.</summary>
+    private static IEnumerable<AccessToken> OfTheMode(AccessTokens tokens) =>
+        tokens.List().Where(token => token.Rights != TokenRights.None && (token.Rights & ~ModeRights) == TokenRights.None);
+
     private static void MapTokens(RouteGroupBuilder modes)
     {
-        modes.MapGet("tokens", (ModeTokens tokens) => Results.Ok(new ModeTokensModel([.. tokens.List().Select(TokenModel)])))
+        modes.MapGet("tokens", (AccessTokens tokens) => Results.Ok(new ModeTokensModel([.. OfTheMode(tokens).Select(TokenModel)])))
             .WithName("ListModeTokens")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces<ModeTokensModel>();
@@ -255,14 +263,14 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, ModeTokens tokens) =>
+        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, AccessTokens tokens) =>
             {
-                if (tokens.Revoke(tokenId) is not { } revoked)
+                if (!OfTheMode(tokens).Any(token => string.Equals(token.Id, tokenId, StringComparison.Ordinal)) || tokens.Revoke(tokenId) is not { } revoked)
                 {
                     return Problems.Missing("The token");
                 }
 
-                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the mode token {revoked.Name}.");
+                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the access token {revoked.Name}.");
                 return Results.NoContent();
             })
             .WithName("RevokeModeToken")
@@ -271,7 +279,7 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<IResult> CreateTokenAsync(HttpContext context, ModeTokens tokens)
+    private static async Task<IResult> CreateTokenAsync(HttpContext context, AccessTokens tokens)
     {
         JsonBody.Read<CreateModeTokenRequest> body = await JsonBody.ReadAsync<CreateModeTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -280,25 +288,28 @@ public static class ModesApi
         }
 
         string name = body.Value!.Name?.Trim() ?? string.Empty;
-        if (name.Length == 0 || name.Length > ModeTokens.MaxNameLength || name.Any(char.IsControl))
+        if (name.Length == 0 || name.Length > AccessTokens.MaxNameLength || name.Any(char.IsControl))
         {
-            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {ModeTokens.MaxNameLength} characters."));
+            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {AccessTokens.MaxNameLength} characters."));
         }
 
         UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, user.Id, user.Name) is not { } made)
+        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name, out TokenNotMade? why) is not { } made)
         {
-            return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
+            // An admin no more since the request was let in: refused as anyone who is none.
+            return why == TokenNotMade.MakerIsNoAdmin
+                ? Access.Refuse(context, context.Principal()!, AccessAction.ChangeSystemSettings, null, AccessReason.AdminOnly)
+                : Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
 
-        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the mode token {made.Token.Name}.");
+        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the access token {made.Token.Name}.");
 
         // The one answer that holds the secret: kept by no cache on the way.
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Secret), statusCode: StatusCodes.Status201Created);
+        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Key), statusCode: StatusCodes.Status201Created);
     }
 
-    private static ModeTokenModel TokenModel(ModeToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
+    private static ModeTokenModel TokenModel(AccessToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
 
     private static async Task<IResult> SwitchAsync(HttpContext context, ModeClock clock)
     {
@@ -332,7 +343,7 @@ public static class ModesApi
         }
 
         clock.Switch(request.Mode!, hold!.Value, ActorOf(context));
-        return Results.Ok(Model(clock));
+        return Answer(context, clock);
     }
 
     private static async Task<IResult> SaveScheduleAsync(HttpContext context, ModeClock clock, ModeStore store)
@@ -354,7 +365,7 @@ public static class ModesApi
         clock.ScheduleSaved();
         string who = context.SignedInUser()?.Name ?? "Someone";
         context.Record(AuditActions.SettingsChanged, schedule is null ? $"{who} removed the mode schedule." : $"{who} changed the mode schedule.");
-        return Results.Ok(Model(clock));
+        return Answer(context, clock);
     }
 
     /// <summary>The validator's path (<c>modes.schedule[3]</c>) as the field of this body (<c>hours[3]</c>).</summary>
@@ -366,7 +377,7 @@ public static class ModesApi
 
     private static ModeActor ActorOf(HttpContext context)
     {
-        if (context.ModeToken() is { } token)
+        if (context.Token() is { } token)
         {
             return new ModeActor(ModeActor.Token, token.Id, token.Name, ClientAddress.Of(context)?.ToString());
         }
@@ -375,7 +386,10 @@ public static class ModesApi
         return new ModeActor(ModeActor.User, user.Id, user.Name, ClientAddress.Of(context)?.ToString());
     }
 
-    internal static ModesModel Model(ModeClock clock)
+    /// <summary>The modes for whoever asks. A token is not told who switched: that is a user's or another token's name.</summary>
+    private static IResult Answer(HttpContext context, ModeClock clock) => Results.Ok(Model(clock, tellsWho: context.TokenPrincipal() is null));
+
+    private static ModesModel Model(ModeClock clock, bool tellsWho)
     {
         ActiveMode active = clock.Current;
         ModeState state = clock.State;
@@ -385,7 +399,7 @@ public static class ModesApi
                 m.Mode,
                 m.SetAt,
                 m.Hold == ManualHold.Indefinite ? HoldIndefinite : HoldSchedule,
-                state.By is { } by ? new ModeActorModel(by.Kind, by.Id, by.Name) : null)
+                tellsWho && state.By is { } by ? new ModeActorModel(by.Kind, by.Id, by.Name) : null)
             : null;
         return new ModesModel(
             new ActiveModeModel(active.Mode, ModeClock.ReasonName(active.Reason), active.Until),

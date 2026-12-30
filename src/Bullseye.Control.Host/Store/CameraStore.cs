@@ -301,7 +301,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             }
 
             // No footage is left under the id: it leaves every list, so a later camera that reuses it starts like any new camera.
-            ScopesFollow(connection, transaction, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
+            ScopesFollow(connection, transaction, id, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
             return true;
         });
     }
@@ -418,7 +418,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             }
 
             // In the same transaction, so no one ever sees the camera without the scopes having taken it in or left it out.
-            ScopesFollow(connection, transaction, user => ScopeRules.CameraAdded(user, camera.Id, addedByUserId), scope => scope.Forgetting(camera.Id));
+            ScopesFollow(connection, transaction, camera.Id, user => ScopeRules.CameraAdded(user, camera.Id, addedByUserId), scope => scope.Forgetting(camera.Id));
             return database.NextConfigVersion(connection, transaction);
         });
 
@@ -431,9 +431,13 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     /// Applies what a camera being added or deleted does to every user's view and edit scope, and to every
     /// notification filter (which takes a new camera exactly as a view scope does). A scope is written back only
     /// when it changed. A notification scope that does not read is left alone: its owner sees it as damaged.
+    /// The camera's id leaves every access token's list, added or deleted: a token reaches the cameras it was made for, never a later one.
     /// </summary>
-    private static void ScopesFollow(SqliteConnection connection, SqliteTransaction transaction, Func<User, User> users, Func<CameraScope, CameraScope> notifications)
+    private static void ScopesFollow(
+        SqliteConnection connection, SqliteTransaction transaction, string cameraId, Func<User, User> users, Func<CameraScope, CameraScope> notifications)
     {
+        Tokens.AccessTokens.ForgetCamera(connection, transaction, cameraId);
+
         var rows = new List<(string Id, Role Role, CameraScope View, CameraScope Edit)>();
         using (SqliteCommand read = connection.CreateCommand())
         {
@@ -882,7 +886,8 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             // The id stays in the users' scopes while it is retired: its footage is watched by whoever could watch the camera
             //. It leaves them when the id is released (ReleaseRetiredId), and a camera that takes the id later
             // starts like any new camera (ScopeRules.CameraAdded). Notification filters let it go now: a deleted camera has no events.
-            ScopesFollow(connection, transaction, static user => user, scope => scope.Forgetting(id));
+            // Access tokens do too: a token was made for the camera, not for what is left of it.
+            ScopesFollow(connection, transaction, id, static user => user, scope => scope.Forgetting(id));
             return database.NextConfigVersion(connection, transaction);
         });
 

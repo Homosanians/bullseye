@@ -42,6 +42,9 @@ public static class NotificationTriggers
     /// <summary>An update automatic updates asked for ended: installed, rolled back or failed. Admins only.</summary>
     public const string UpdateEnded = "update_ended";
 
+    /// <summary>An access token stops working within 14 days. Admins only.</summary>
+    public const string AccessTokenExpiring = "access_token_expiring";
+
     public const string SystemGroup = "system";
     public const string CamerasGroup = "cameras";
 
@@ -98,6 +101,7 @@ public static class NotificationTriggers
         CamerasDownTogetherEnded,
         ModeChanged,
         UpdateEnded,
+        AccessTokenExpiring,
         .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
         .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
         .. DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label)),
@@ -231,6 +235,7 @@ public static class NotificationRules
     /// The other health problems are for admins only: the errors (a stream down, cameras down together) by push and e-mail, the other
     /// warnings that lose or risk footage by push. A camera recording its sub stream only keeps recording, at less detail, and a camera's own recovery is
     /// no news but from offline: those stay in Events and the health panel. Cameras back together are pushed; nothing for anyone else.
+    /// An access token about to expire is no fault and there are days to act: a push to admins, no e-mail.
     /// </summary>
     public static IReadOnlyList<RuleSetting> Defaults(bool isAdmin) =>
     [
@@ -251,6 +256,7 @@ public static class NotificationRules
         new(NotificationTriggers.CamerasDownTogetherEnded, Push: isAdmin, Email: false),
         new(NotificationTriggers.ModeChanged, Push: false, Email: false),
         new(NotificationTriggers.UpdateEnded, Push: isAdmin, Email: isAdmin),
+        new(NotificationTriggers.AccessTokenExpiring, Push: isAdmin, Email: false),
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
 
@@ -263,7 +269,7 @@ public static class NotificationRules
 
     /// <summary>
     /// A health problem gives what <see cref="HealthTriggerOf"/> says (<c>camera_offline</c> once told, <c>camera_online</c> as it ends);
-    /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> Started gives its own name; <c>bullseye_offline</c> Ended gives its own unless the
+    /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> and <c>access_token_expiring</c> Started give their own names; <c>bullseye_offline</c> Ended gives its own unless the
     /// outage is quiet or planned (a clean stop or an update); a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its alert rule's
     /// row, <c>alert_rule.&lt;id&gt;</c>, only on the update that brings the rule's match (<see cref="AlertData.Match"/> among <see cref="EventChange.NewFacts"/>). Anything else (another update,
     /// another source, an event about a camera that names none, an old <c>server_analytics</c> event whose alert names no rule) gives null. Whether a camera event may alert on its camera is
@@ -305,6 +311,7 @@ public static class NotificationRules
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
             (SystemEventKinds.ModeChanged, EventPhase.Started) => NotificationTriggers.ModeChanged,
             (SystemEventKinds.UpdateEnded, EventPhase.Started) => NotificationTriggers.UpdateEnded,
+            (SystemEventKinds.AccessTokenExpiring, EventPhase.Started) => NotificationTriggers.AccessTokenExpiring,
             // Only an outage nobody planned is told: a stop or an update is recorded in Events, never pushed.
             (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" && !IsPlanned(e) => NotificationTriggers.BullseyeOffline,
             _ => null,
@@ -397,7 +404,8 @@ public static class NotificationRules
         {
             NotificationTriggers.RecorderUnreachable or NotificationTriggers.BullseyeOffline or NotificationTriggers.ModeChanged => true,
             NotificationTriggers.StorageProblem or NotificationTriggers.CamerasDownTogether or NotificationTriggers.CamerasDownTogetherEnded
-                or NotificationTriggers.UpdateEnded => user.Role == Role.Admin,
+                or NotificationTriggers.UpdateEnded
+                or NotificationTriggers.AccessTokenExpiring => user.Role == Role.Admin,
             _ => false,
         };
     }

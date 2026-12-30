@@ -55,6 +55,12 @@ public static class SessionMiddleware
         context.SignedInUser() is { } user ? new Principal(user.ToAccessUser()) : null;
 
     /// <summary>
+    /// Leaves the session a request brought out of it, for the token gate: the request is a token's, and nothing after may take the user
+    /// signed in beside it for who is asking. The session itself goes on.
+    /// </summary>
+    internal static void LeaveSessionOut(this HttpContext context) => context.Items.Remove(UserKey);
+
+    /// <summary>
     /// A signed-in user who must change their password (an admin set it, or made the account with it) reaches only
     /// <c>GET session</c>, <c>PUT session/password</c>, <c>DELETE session</c> and the UI text catalogs (<c>GET i18n/…</c>,
     /// for that screen's own words): every other route under

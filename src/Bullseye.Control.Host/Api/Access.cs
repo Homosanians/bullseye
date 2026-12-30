@@ -13,8 +13,9 @@ namespace Bullseye.Control.Host.Api;
 /// the container's health check, the invite and share-link routes (a token is the proof), the sign-in form's words, the local
 /// CA's public certificate and a camera's event notifications. A route that forgets to say what it does still needs a session.
 /// The OpenAPI document, the one route outside <c>/api</c>, states <see cref="AccessAction.ChangeSystemSettings"/>: admins only.</item>
-/// <item>A request with <c>Authorization: Bearer</c> is a mode token's: <see cref="ModeTokenGate"/> refuses it on every route
-/// but the three marked <see cref="ModeTokenGate.AcceptsModeToken"/>, and on those this gate and <see cref="RequireAccess"/> let a valid one through.</item>
+/// <item>A request with <c>Authorization: Bearer</c> is an access token's: <see cref="TokenGate"/> refuses it on every route but those marked
+/// <see cref="TokenGate.AcceptsToken"/>. On those this gate lets a live one through, and <see cref="RequireAccess"/> decides for it as for a
+/// user, with <see cref="TokenGate.TokenPrincipal"/>. No other filter here knows of tokens, so each refuses them.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a
 /// camera, the route's <c>id</c>. With one admin user the answer is yes, but
@@ -44,7 +45,7 @@ public static class Access
     {
         EndpointMetadataCollection? metadata = context.GetEndpoint()?.Metadata;
         bool open = metadata?.GetMetadata<OpenRouteMetadata>() is not null || metadata?.GetMetadata<FallbackMetadata>() is not null
-            || (ModeTokenGate.Accepts(context) && context.ModeToken() is not null);
+            || context.TokenPrincipal() is not null;
         if (context.Request.Path.StartsWithSegments("/api") && !open && context.Principal() is null)
         {
             context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
@@ -61,13 +62,14 @@ public static class Access
     public static RouteHandlerBuilder RequireAccess(this RouteHandlerBuilder route, AccessAction action) =>
         route
             .WithMetadata(new ActionMetadata(action))
+            .WithMetadata(new DecidedMetadata(action))
             .AddEndpointFilter(async (context, next) =>
             {
                 HttpContext http = context.HttpContext;
-                if (ModeTokenGate.Accepts(http) && http.ModeToken() is not null)
+                string? cameraId = AccessControl.ConcernsCamera(action) ? http.GetRouteValue("id") as string : null;
+                if (http.TokenPrincipal() is not null)
                 {
-                    // A mode token the gate let in, on one of the three routes that take one (ModeTokenGate).
-                    return await next(context).ConfigureAwait(false);
+                    return TokenGate.Refusal(http, action, cameraId) ?? await next(context).ConfigureAwait(false);
                 }
 
                 if (http.Principal() is not { } principal)
@@ -76,7 +78,6 @@ public static class Access
                     return Problems.NoSession();
                 }
 
-                string? cameraId = AccessControl.ConcernsCamera(action) ? http.GetRouteValue("id") as string : null;
                 AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
                 if (!decision.Allowed)
                 {
@@ -236,9 +237,9 @@ public static class Access
 
     /// <summary>
     /// A refusal: the log line (with the camera id only when it is in canonical form), the measurement and the audit row, and the
-    /// 403 it answers. Every access filter refuses through here.
+    /// 403 it answers. Every access filter refuses through here, and a handler whose store found that the user may no longer do it.
     /// </summary>
-    private static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
+    internal static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
     {
         ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", reason);
@@ -276,6 +277,19 @@ public static class Access
             // Not audited.
         }
     }
+
+    /// <summary>
+    /// The action the filter of <see cref="RequireAccess"/> decides on for the route, for a session and a token alike; null when it has no
+    /// such filter. <see cref="ActionMetadata"/> says only what a route is about: it may decide by itself, and knows no tokens then.
+    /// </summary>
+    internal static AccessAction? DecidedAction(EndpointMetadataCollection metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return metadata.GetMetadata<DecidedMetadata>()?.Action;
+    }
+
+    /// <summary>Private, so that no route can say it without the filter.</summary>
+    private sealed record DecidedMetadata(AccessAction Action);
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);

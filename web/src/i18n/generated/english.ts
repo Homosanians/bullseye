@@ -2001,6 +2001,9 @@ export const english = {
       camerasDown: 'Cameras down together',
       camerasBack: 'Cameras back together',
     },
+    accessTokens: {
+      expiring: 'Access token expiring',
+    },
     healthProblems: {
       title: 'Health',
       active: 'Active problems',

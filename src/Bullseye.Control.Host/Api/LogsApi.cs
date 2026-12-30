@@ -15,7 +15,8 @@ public sealed record AuditEntryModel(string Id, DateTimeOffset At, string ActorK
 
 /// <summary>
 /// The audit log: who did what and when, the viewing of video included. Admins only (<see cref="AccessAction.ViewAudit"/>).
-/// The <c>actor</c> filter matches a user's name exactly, case-insensitively for ASCII letters only (SQLite's NOCASE), or their id exactly.
+/// The <c>actor</c> filter matches a user's name exactly, case-insensitively for ASCII letters only (SQLite's NOCASE), or their id exactly;
+/// an access token's id finds its lines alone, as another may have had its name.
 /// </summary>
 public static class LogsApi
 {

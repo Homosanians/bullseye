@@ -144,6 +144,8 @@ export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
 /** A mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
+/** 403: a working access token without the right the address asks for, whose name is in `right`. */
+export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-missing';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */
@@ -1858,6 +1860,7 @@ export const SYSTEM_EVENT_KINDS = [
   'recording_gaps',
   'cameras_down_together',
   'update_ended',
+  'access_token_expiring',
 ] as const;
 /** Kinds with a matrix row; other kinds are free strings, `vendor.<topic>` included. */
 export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;
@@ -1890,6 +1893,8 @@ export const SYSTEM_TRIGGERS = [
   'mode_changed',
   // An update automatic updates asked for ended (installed, rolled back, failed). Admins only.
   'update_ended',
+  // An access token stops working within 14 days. Admins only.
+  'access_token_expiring',
 ] as const;
 /**
  * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a
@@ -2205,7 +2210,7 @@ export const AUDIT_ACTIONS = [
 export interface AuditEntryModel {
   id: string;
   at: string;
-  actorKind: 'user' | 'share' | 'system';
+  actorKind: 'user' | 'token' | 'share' | 'system';
   actorName: string | null;
   action: string;
   outcome: 'done' | 'refused';

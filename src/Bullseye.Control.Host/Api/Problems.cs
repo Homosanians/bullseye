@@ -19,8 +19,15 @@ public static class Problems
     public const string SignInRefused = "urn:bullseye:problem:sign-in-refused";
     public const string TooManyAttempts = "urn:bullseye:problem:too-many-attempts";
 
-    /// <summary>A request carried <c>Authorization: Bearer</c>: a mode token not valid (or revoked), or one sent to a route it may not call (401).</summary>
-    public const string ModeTokenRefused = "urn:bullseye:problem:mode-token-refused";
+    /// <summary>
+    /// A request carried <c>Authorization: Bearer</c>: an access token that is not valid (or revoked, or expired), one whose maker is not
+    /// an active administrator, or one sent to a route that takes none (401). The name is from when tokens were the mode's alone: programs
+    /// may know it.
+    /// </summary>
+    public const string TokenRefused = "urn:bullseye:problem:mode-token-refused";
+
+    /// <summary>A live access token was not given the right the route needs (403); <c>right</c> is that right's name on the wire.</summary>
+    public const string TokenRightMissing = "urn:bullseye:problem:token-right-missing";
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>

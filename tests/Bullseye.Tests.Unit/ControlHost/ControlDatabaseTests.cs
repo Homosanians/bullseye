@@ -759,6 +759,103 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Equal(hanging, Scalar(database, Hanging));
     }
 
+    /// <summary>The columns both tables of tokens have, every row, as text.</summary>
+    private static string AllOfTokens(string table) => $"""
+        SELECT group_concat(id || '|' || name || '|' || hash || '|' || created_by || '|' || created_by_name || '|' || created || '|' || IFNULL(last_used, '-') || '|' || IFNULL(revoked, '-'), char(10))
+        FROM (SELECT * FROM {table} ORDER BY id);
+        """;
+
+    private static string HashOf(string secret) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret)));
+
+    [Fact]
+    public void Mode_tokens_become_access_tokens_with_both_mode_rights()
+    {
+        string tokens;
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]))
+        {
+            // The name of the revoked one is used again: names are unique among the live ones only.
+            Run(old, $"""
+                INSERT INTO mode_tokens (id, name, hash, created_by, created_by_name, created, last_used, revoked) VALUES
+                ('t-live', 'Door keypad', '{HashOf("live")}', 'u1', 'Ann', '2026-11-24T08:00:00.0000000+00:00', NULL, NULL),
+                ('t-used', 'Gantry tablet', '{HashOf("used")}', 'u1', 'Ann', '2026-11-25T08:00:00.0000000+00:00', '2026-12-01T09:30:00.1234567+00:00', NULL),
+                ('t-revoked', 'door keypad', '{HashOf("revoked")}', 'u2', 'Ben', '2026-11-23T08:00:00.0000000+00:00', '2026-11-23T09:00:00.0000000+00:00', '2026-11-24T07:00:00.0000000+00:00');
+                """);
+            tokens = Scalar(old, AllOfTokens("mode_tokens"))!;
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(3, tokens.Split('\n').Length);
+        Assert.Equal(tokens, Scalar(database, AllOfTokens("access_tokens")));
+        Assert.Equal("3", Scalar(database, "SELECT COUNT(*) FROM access_tokens WHERE rights = 24 AND cameras IS NULL AND expires IS NULL;"));
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'mode_tokens';"));
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(33)]
+    public void A_file_without_mode_tokens_migrates(int version)
+    {
+        ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(version)]).Dispose();
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM access_tokens;"));
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'mode_tokens';"));
+    }
+
+    [Fact]
+    public void A_move_that_lost_a_row_changes_nothing()
+    {
+        string tokens;
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]))
+        {
+            // A table made by hand, without the rule that a hash is there once: the new table cannot take both rows.
+            Run(old, $"""
+                DROP TABLE mode_tokens;
+                CREATE TABLE mode_tokens (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, created_by TEXT NOT NULL, created_by_name TEXT NOT NULL,
+                    created TEXT NOT NULL, last_used TEXT, revoked TEXT);
+                INSERT INTO mode_tokens (id, name, hash, created_by, created_by_name, created) VALUES
+                ('t-one', 'Door keypad', '{HashOf("one")}', 'u1', 'Ann', '2026-11-24T08:00:00.0000000+00:00'),
+                ('t-same', 'Gantry tablet', '{HashOf("one")}', 'u1', 'Ann', '2026-11-25T08:00:00.0000000+00:00'),
+                ('t-two', 'Hall panel', '{HashOf("two")}', 'u1', 'Ann', '2026-11-26T08:00:00.0000000+00:00');
+                """);
+            tokens = Scalar(old, AllOfTokens("mode_tokens"))!;
+        }
+
+        Assert.Throws<SqliteException>(() => ControlDatabase.Open(DatabasePath));
+
+        using ControlDatabase asItWas = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]);
+        Assert.Equal("40", Scalar(asItWas, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(3, tokens.Split('\n').Length);
+        Assert.Equal(tokens, Scalar(asItWas, AllOfTokens("mode_tokens")));
+        Assert.Equal("0", Scalar(asItWas, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'access_tokens';"));
+    }
+
+    [Fact]
+    public void A_move_that_leaves_a_row_behind_is_counted_and_undone()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]))
+        {
+            Run(old, $"""
+                INSERT INTO mode_tokens (id, name, hash, created_by, created_by_name, created) VALUES
+                ('t-one', 'Door keypad', '{HashOf("one")}', 'u1', 'Ann', '2026-11-24T08:00:00.0000000+00:00'),
+                ('t-two', 'Hall panel', '{HashOf("two")}', 'u1', 'Ann', '2026-11-26T08:00:00.0000000+00:00');
+                """);
+        }
+
+        // The same move, made to miss a row and say nothing of it: only the count can tell.
+        string move = ControlDatabase.Migrations[40];
+        string losing = move.Replace("FROM mode_tokens;", "FROM mode_tokens LIMIT 1;", StringComparison.Ordinal);
+        Assert.NotEqual(move, losing);
+        SqliteException refused = Assert.Throws<SqliteException>(() => ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40), losing]));
+
+        Assert.Contains("CHECK", refused.Message, StringComparison.Ordinal);
+        using ControlDatabase asItWas = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(40)]);
+        Assert.Equal("2", Scalar(asItWas, "SELECT COUNT(*) FROM mode_tokens;"));
+    }
+
     [Fact]
     public void A_public_filters_name_is_unique_among_peoples_filters_and_within_each_module()
     {

@@ -5,8 +5,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
-/// <summary>Who switched the mode: a signed-in user, or (later) a mode token, by its id and its name as it was then.</summary>
-/// <param name="Kind"><c>user</c> or <c>token</c>.</param>
+/// <summary>Who switched the mode: a signed-in user, or an access token, by its id and its name as it was then.</summary>
+/// <param name="Kind"><c>user</c> or <c>token</c>, spelled as the audit log spells an actor's kind.</param>
 /// <param name="Id">The user's or the token's id.</param>
 /// <param name="Name">The user's or the token's name, for the log and the top bar.</param>
 /// <param name="Address">The client's address, for the audit only; never stored.</param>
