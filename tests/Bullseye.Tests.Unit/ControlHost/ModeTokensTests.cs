@@ -11,6 +11,8 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -301,6 +303,33 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
+    public async Task AnAdminDemotedWhileTheyMakeATokenIsRefusedAndGetsNone()
+    {
+        // Ada loses her admin rights after her request was let in and before its token is written.
+        string? demoted = null;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app => app.Use(async (context, next) =>
+        {
+            if (demoted is not null && HttpMethods.IsPost(context.Request.Method))
+            {
+                context.RequestServices.GetRequiredService<AccountStore>().UpdateUser(demoted, new UserChange(Role: Role.Viewer));
+            }
+
+            await next(context);
+        }));
+        await UsersApiTests.SignInAdminAsync(host);
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        HttpClient adaClient = host.NewBrowser(IPAddress.Parse("192.0.2.46"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
+        demoted = ada.GetProperty("user").GetProperty("id").GetString()!;
+
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal(Problems.Forbidden, problem.GetProperty("type").GetString());
+        Assert.Equal(0, Count(host, "SELECT count(*) FROM access_tokens;"));
+    }
+
+    [Fact]
     public async Task FailedTokensAreThrottledPerSource()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
@@ -485,7 +514,7 @@ public sealed class ModeTokensTests
     private static async Task<(string Id, string Key)> MakeAsync(ControlHostFixture host, string name, TokenRights rights)
     {
         string me = (await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/users"))).Body.GetProperty("items")[0].GetProperty("id").GetString()!;
-        (AccessToken token, string key) = host.Services.GetRequiredService<AccessTokens>().Create(name, rights, null, null, me, "admin")!.Value;
+        (AccessToken token, string key) = host.Services.GetRequiredService<AccessTokens>().Create(name, rights, null, null, me, "admin", out _)!.Value;
         return (token.Id, key);
     }
 

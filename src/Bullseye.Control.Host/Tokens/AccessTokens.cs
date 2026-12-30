@@ -31,6 +31,16 @@ public sealed record AccessToken(
     internal bool HasExpired(DateTimeOffset now) => Expires is { } expires && now >= expires;
 }
 
+/// <summary>Why <see cref="AccessTokens.Create"/> made no token.</summary>
+public enum TokenNotMade
+{
+    /// <summary>A token that is not revoked has the name.</summary>
+    NameTaken,
+
+    /// <summary>Whoever makes it is not an active administrator, or no longer one.</summary>
+    MakerIsNoAdmin,
+}
+
 /// <summary>
 /// Access tokens, for home automation or any other outside system, in <c>access_tokens</c>. A token is a named key with rights, cameras and
 /// an expiry of its own. Only the SHA-256 of its key is stored (<see cref="TokenKey"/>), and a presented key is compared with every stored
@@ -62,13 +72,14 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// Makes a token named <paramref name="name"/> (trimmed, checked by the caller) for the admin <paramref name="by"/>, and answers it with
-    /// its key: the one time the key is known outside the caller that holds it. Null when a token that is not revoked has that name,
-    /// whatever its case.
+    /// its key: the one time the key is known outside the caller that holds it. Null when there is none, and <paramref name="why"/> says why:
+    /// a token that is not revoked has that name, whatever its case, or the maker is not an active administrator at the moment it is
+    /// written. A request may be under way while its admin is demoted, disabled or deleted; a token made then would outlive their rights.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The rights are none or not closed (<see cref="TokenRightRules.IsClosed"/>), a camera id is not canonical, or the expiry has passed.
     /// </exception>
-    public (AccessToken Token, string Key)? Create(string name, TokenRights rights, IReadOnlyList<string>? cameras, DateTimeOffset? expires, string by, string byName)
+    public (AccessToken Token, string Key)? Create(string name, TokenRights rights, IReadOnlyList<string>? cameras, DateTimeOffset? expires, string by, string byName, out TokenNotMade? why)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(by);
@@ -88,11 +99,11 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
         string key = TokenKey.New();
         IReadOnlyList<string>? ids = cameras is null ? null : [.. cameras.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         var token = new AccessToken(Guid.NewGuid().ToString("N"), name, rights, ids, by, byName, now, expires?.ToUniversalTime(), null);
-        bool made = database.Write((connection, transaction) =>
+        why = database.Write<TokenNotMade?>((connection, transaction) =>
         {
             if (IsNameTaken(connection, transaction, name))
             {
-                return false;
+                return TokenNotMade.NameTaken;
             }
 
             using SqliteCommand insert = connection.CreateCommand();
@@ -110,9 +121,10 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
             insert.Parameters.AddWithValue("$byName", token.CreatedByName);
             insert.Parameters.AddWithValue("$created", Text(token.Created));
             insert.Parameters.AddWithValue("$expires", token.Expires is { } end ? Text(end) : DBNull.Value);
-            return insert.ExecuteNonQuery() == 1;
+            insert.ExecuteNonQuery();
+            return null;
         });
-        return made ? (token, key) : null;
+        return why is null ? (token, key) : null;
     }
 
     /// <summary>

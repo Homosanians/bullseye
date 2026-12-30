@@ -30,6 +30,7 @@ public sealed class AccessTokensTests : IDisposable
     private readonly AccountStore _accounts;
     private readonly CameraStore _cameras;
     private readonly AccessTokens _tokens;
+    private UserRecord? _ann;
 
     public AccessTokensTests()
     {
@@ -47,8 +48,14 @@ public sealed class AccessTokensTests : IDisposable
     }
 
     private (AccessToken Token, string Key) Make(
-        string name = "Door keypad", TokenRights rights = BothOfTheMode, IReadOnlyList<string>? cameras = null, DateTimeOffset? expires = null, string by = "u1", string byName = "Ann") =>
-        _tokens.Create(name, rights, cameras, expires, by, byName) ?? throw new InvalidOperationException("The name is taken.");
+        string name = "Door keypad", TokenRights rights = BothOfTheMode, IReadOnlyList<string>? cameras = null, DateTimeOffset? expires = null, string? by = null, string byName = "Ann") =>
+        _tokens.Create(name, rights, cameras, expires, by ?? Ann.Id, byName, out TokenNotMade? why) ?? throw new InvalidOperationException($"No token: {why}.");
+
+    /// <summary>The admin whose tokens they are where it does not matter, made when first asked for: some tests count the admins.</summary>
+    private UserRecord Ann => _ann ??= Admin("Ann");
+
+    private UserRecord Admin(string name) =>
+        _accounts.CreateUser(new NewUser(name, null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));
 
     private string? Scalar(string sql)
     {
@@ -83,7 +90,7 @@ public sealed class AccessTokensTests : IDisposable
         Assert.Equal((made.Id, "Door keypad", TokenRights.Read | TokenRights.Images), (listed.Id, listed.Name, listed.Rights));
         Assert.Equal(["gate", "yard"], listed.Cameras!);
         Assert.Equal(["gate", "yard"], made.Cameras!);
-        Assert.Equal(("u1", "Ann"), (listed.CreatedBy, listed.CreatedByName));
+        Assert.Equal((Ann.Id, "Ann"), (listed.CreatedBy, listed.CreatedByName));
         Assert.Equal((Start, Start.AddDays(30), null), (listed.Created, listed.Expires, listed.LastUsed));
 
         string row = Scalar("SELECT id || name || hash || rights || cameras || created_by || created_by_name || created || expires FROM access_tokens;")!;
@@ -127,14 +134,63 @@ public sealed class AccessTokensTests : IDisposable
     public void A_name_is_taken_whatever_its_case_until_its_token_is_revoked()
     {
         (AccessToken made, _) = Make(expires: Start.AddDays(1));
-        Assert.Null(_tokens.Create("DOOR keypad", BothOfTheMode, null, null, "u2", "Ben"));
+        Assert.Null(_tokens.Create("DOOR keypad", BothOfTheMode, null, null, Ann.Id, "Ann", out _));
 
         // An expired token may be extended, so it still holds its name.
         _time.Advance(TimeSpan.FromDays(2));
-        Assert.Null(_tokens.Create("door keypad", BothOfTheMode, null, null, "u2", "Ben"));
+        Assert.Null(_tokens.Create("door keypad", BothOfTheMode, null, null, Ann.Id, "Ann", out _));
 
         _tokens.Revoke(made.Id);
-        Assert.NotNull(_tokens.Create("door keypad", BothOfTheMode, null, null, "u2", "Ben"));
+        Assert.NotNull(_tokens.Create("door keypad", BothOfTheMode, null, null, Ann.Id, "Ann", out _));
+    }
+
+    public enum Lost
+    {
+        AdminRights,
+        Account,
+        Access,
+    }
+
+    [Theory]
+    [InlineData(Lost.AdminRights)]
+    [InlineData(Lost.Account)]
+    [InlineData(Lost.Access)]
+    public void An_admin_who_is_one_no_more_when_the_token_is_written_makes_none(Lost lost)
+    {
+        _accounts.CreateFirstAdmin("Root", Password);
+        UserRecord ada = Admin("Ada");
+        Make("Door keypad");
+        switch (lost)
+        {
+            case Lost.AdminRights:
+                _accounts.UpdateUser(ada.Id, new UserChange(Role: Role.Viewer));
+                break;
+            case Lost.Account:
+                _accounts.DeleteUser(ada.Id);
+                break;
+            default:
+                _accounts.UpdateUser(ada.Id, new UserChange(Disabled: true));
+                break;
+        }
+
+        Assert.Null(_tokens.Create("Gantry tablet", BothOfTheMode, null, null, ada.Id, "Ada", out TokenNotMade? why));
+        Assert.Equal(TokenNotMade.MakerIsNoAdmin, why);
+
+        // Said before the name is looked at: they are not told which names there are.
+        Assert.Null(_tokens.Create("Door keypad", BothOfTheMode, null, null, ada.Id, "Ada", out why));
+        Assert.Equal(TokenNotMade.MakerIsNoAdmin, why);
+        Assert.Equal("1", Scalar("SELECT COUNT(*) FROM access_tokens;"));
+    }
+
+    [Fact]
+    public void A_taken_name_is_told_apart_from_a_maker_who_is_no_admin()
+    {
+        Make();
+
+        Assert.Null(_tokens.Create("Door keypad", BothOfTheMode, null, null, Ann.Id, "Ann", out TokenNotMade? why));
+        Assert.Equal(TokenNotMade.NameTaken, why);
+        Assert.NotNull(_tokens.Create("Second", BothOfTheMode, null, null, Ann.Id, "Ann", out why));
+        Assert.Null(why);
     }
 
     [Fact]
@@ -411,6 +467,21 @@ public sealed class AccessTokensTests : IDisposable
     }
 
     [Fact]
+    public void A_listener_that_fails_on_the_end_of_tokens_does_not_keep_the_deletion_from_the_others()
+    {
+        _accounts.CreateFirstAdmin("Root", Password);
+        UserRecord ada = Admin("Ada");
+        Make(by: ada.Id);
+        var deleted = new List<string>();
+        _accounts.UserDeleted += deleted.Add;
+        _accounts.TokensRevoked += () => throw new InvalidOperationException("A stream would not close.");
+
+        Assert.Throws<InvalidOperationException>(() => _accounts.DeleteUser(ada.Id));
+
+        Assert.Equal([ada.Id], deleted);
+    }
+
+    [Fact]
     public void A_refused_delete_revokes_nothing()
     {
         UserRecord root = _accounts.CreateFirstAdmin("Root", Password)!;
@@ -470,8 +541,8 @@ public sealed class AccessTokensTests : IDisposable
         accounts.CreateFirstAdmin("Root", Password);
         UserRecord ada = accounts.CreateUser(new NewUser("Ada", null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));
         UserRecord ben = accounts.CreateUser(new NewUser("Ben", null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));
-        AccessToken adas = tokens.Create("Ada's", BothOfTheMode, null, null, ada.Id, "Ada")!.Value.Token;
-        AccessToken bens = tokens.Create("Ben's", BothOfTheMode, null, null, ben.Id, "Ben")!.Value.Token;
+        AccessToken adas = tokens.Create("Ada's", BothOfTheMode, null, null, ada.Id, "Ada", out _)!.Value.Token;
+        AccessToken bens = tokens.Create("Ben's", BothOfTheMode, null, null, ben.Id, "Ben", out _)!.Value.Token;
         var live = new List<(bool Adas, bool Bens)>();
         tokens.Ended += () => live.Add((tokens.IsLive(adas.Id), tokens.IsLive(bens.Id)));
 

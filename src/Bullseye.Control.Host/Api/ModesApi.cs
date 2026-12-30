@@ -294,7 +294,7 @@ public static class ModesApi
         }
 
         UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name) is not { } made)
+        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name, out _) is not { } made)
         {
             return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
