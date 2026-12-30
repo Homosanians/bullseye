@@ -1,5 +1,6 @@
 using Bullseye.Control.Onvif;
 using Bullseye.Media.Domain;
+using Bullseye.Media.Ingest.Rtsp;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Component;
@@ -36,9 +37,12 @@ public sealed class KeyframeRequestTests : IDisposable
     /// <summary>A stream of the camera, read until its first keyframe; then a request, and when the keyframes after it came.</summary>
     private async Task<(IReadOnlyList<MediaTime> Before, MediaTime Asked, IReadOnlyList<MediaTime> After)> AskAsync(int camera, string token, string path, TimeSpan watch)
     {
-        using var patience = new CancellationTokenSource(StreamRun.Patient);
-        await using StreamRun run = StreamRun.Start(CameraSim.Address(path));
+        // The default, as a real camera like this one gets: longer than the group, so the session lives to its first keyframe.
+        await using StreamRun run = StreamRun.Start(CameraSim.Address(path), silenceTimeout: RtspStreamOptions.DefaultSilenceTimeout);
         await run.UntilAsync(stream => stream.Video.Any(frame => frame.Item.IsKeyframe), StreamRun.Patient, $"a first keyframe of {path}");
+
+        // From here, so that the wait for the keyframe, which has its own limit, takes nothing from the request.
+        using var patience = new CancellationTokenSource(StreamRun.Patient);
 
         // Not right after a keyframe of its own, so that one of its own is not taken for the answer.
         await Task.Delay(TimeSpan.FromSeconds(1), patience.Token);

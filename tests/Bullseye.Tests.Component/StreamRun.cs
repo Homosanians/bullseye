@@ -74,7 +74,7 @@ internal sealed class StreamRun : IAsyncDisposable
     private readonly TextWriter _logWriter;
     private readonly CancellationTokenSource _cancel = new();
 
-    private StreamRun(Uri address, string? user, string? password, TimeSpan? handshakeTimeout)
+    private StreamRun(Uri address, string? user, string? password, TimeSpan? handshakeTimeout, TimeSpan? silenceTimeout)
     {
         Clock = new UnifiedClock(TimeProvider.System);
         Started = Clock.Now;
@@ -91,8 +91,8 @@ internal sealed class StreamRun : IAsyncDisposable
             Password = password,
             HandshakeTimeout = handshakeTimeout ?? TimeSpan.FromSeconds(10),
 
-            // The simulator sends a keyframe every second; the default of 20 s is for real cameras.
-            SilenceTimeout = TimeSpan.FromSeconds(5),
+            // Most of the simulator's streams have a keyframe every second; the default of 20 s is for real cameras.
+            SilenceTimeout = silenceTimeout ?? TimeSpan.FromSeconds(5),
         };
         var callbacks = new RtspStreamCallbacks
         {
@@ -188,8 +188,12 @@ internal sealed class StreamRun : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan Patient = TimeSpan.FromSeconds(60);
 
-    public static StreamRun Start(Uri address, string? user = null, string? password = null, TimeSpan? handshakeTimeout = null) =>
-        new(address, user, password, handshakeTimeout);
+    /// <param name="silenceTimeout">
+    /// 5 s when not given. A stream whose keyframes are further apart needs more than the time between two of
+    /// them: frames before the first keyframe do not count as life, so a shorter one ends the session before it comes.
+    /// </param>
+    public static StreamRun Start(Uri address, string? user = null, string? password = null, TimeSpan? handshakeTimeout = null, TimeSpan? silenceTimeout = null) =>
+        new(address, user, password, handshakeTimeout, silenceTimeout);
 
     /// <summary>Waits until the condition holds, and fails with the log when it does not in time.</summary>
     public async Task UntilAsync(Func<StreamRun, bool> condition, TimeSpan timeout, string what)
