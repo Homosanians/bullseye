@@ -37,3 +37,13 @@ test('cameras down together is about the box, never under a camera; a camera hea
   ]);
   expect(groups[1]?.rows.map((row) => row.name)).toEqual(['Camera stream down']);
 });
+
+test('an access token about to expire is about Bullseye, in plain words, never under a camera', () => {
+  expect(plainFilterName(system('access_token_expiring'))).toBe('Access token expiring');
+  const rows = noticeRows([system('access_token_expiring')], undefined, new Map(), new Map());
+  const devices = [{ id: 'gate', name: 'Gate' }] as unknown as Device[];
+
+  expect(
+    groupsByCamera(rows, devices).map((group) => [group.label, group.rows.map((row) => row.name)]),
+  ).toEqual([['Bullseye', ['Access token expiring']]]);
+});

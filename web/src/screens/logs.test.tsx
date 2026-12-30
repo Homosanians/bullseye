@@ -461,6 +461,7 @@ test('every audit action has a label', () => {
     'Recording gaps',
     'Cameras down together',
     'Automatic update',
+    'Access token expiring',
   ]);
 });
 

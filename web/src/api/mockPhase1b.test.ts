@@ -331,6 +331,7 @@ test('the notification defaults are the designed ones, in their groups', async (
     'recording_gaps_ended',
     'cameras_down_together',
     'cameras_down_together_ended',
+    'access_token_expiring',
     'onvif_profile_t.tamper',
     'onvif_profile_m.person',
     'onvif_profile_m.vehicle',
@@ -373,6 +374,12 @@ test('the notification defaults are the designed ones, in their groups', async (
     push: true,
     email: true,
   });
+  // There are days to act before an access token expires: a push, no e-mail.
+  expect(rules.find((rule) => rule.trigger === 'access_token_expiring')).toMatchObject({
+    group: 'system',
+    push: true,
+    email: false,
+  });
   expect(cameras).toEqual(ALL);
 });
 
@@ -382,6 +389,7 @@ test('a user who is not an admin gets the recorder row, off, and no storage row'
   const { rules } = await client.getNotificationRules();
 
   expect(rules.some((rule) => rule.trigger === 'storage_problem')).toBe(false);
+  expect(rules.some((rule) => rule.trigger === 'access_token_expiring')).toBe(false);
   expect(rules.find((rule) => rule.trigger === 'recorder_unreachable')).toMatchObject({
     group: 'system',
     push: false,
