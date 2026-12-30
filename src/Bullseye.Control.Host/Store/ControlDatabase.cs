@@ -1055,8 +1055,8 @@ public sealed class ControlDatabase : IDisposable
         // 41: Access tokens take the place of mode tokens: what a token may do (rights, the bits of TokenRights), on which cameras (a JSON
         // array of ids; null is all cameras, later ones too; an empty array is none) and until when (null: until revoked). The hash is what
         // it was, lower-case hex of SHA-256 over the whole key, so each mode token goes on working with the secret it has, with the two
-        // rights it had: 24 is see the mode and switch it. The rows are counted before the old table goes: automations hang on them, and a
-        // move that lost one is undone whole.
+        // rights it had: 24 is see the mode and switch it. replaced_by is the id of the token made to take this one's place. The rows are
+        // counted before the old table goes: automations hang on them, and a move that lost one is undone whole.
         """
         CREATE TABLE access_tokens (
             id TEXT PRIMARY KEY,
@@ -1069,7 +1069,8 @@ public sealed class ControlDatabase : IDisposable
             created TEXT NOT NULL,
             expires TEXT,
             last_used TEXT,
-            revoked TEXT
+            revoked TEXT,
+            replaced_by TEXT
         );
         INSERT INTO access_tokens (id, name, hash, rights, cameras, created_by, created_by_name, created, expires, last_used, revoked)
             SELECT id, name, hash, 24, NULL, created_by, created_by_name, created, NULL, last_used, revoked FROM mode_tokens;
