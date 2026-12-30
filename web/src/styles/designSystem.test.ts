@@ -266,6 +266,29 @@ test('a title count is TitleCount: no other style sheet has a class named like a
   expect(found).toEqual([]);
 });
 
+/*
+ * The charts whose areas are piled on each other: parts of one total, and nothing else. Measures of different things (two
+ * devices, reads and writes, skipped and dropped) are each read from zero, or a zero is drawn high up on another's back.
+ */
+const STACKED_CHARTS: Record<string, number> = {
+  // CPU by who uses it, and memory: used and cache.
+  'screens/system/Charts.tsx': 2,
+};
+
+test('only charts of the parts of one total are stacked', () => {
+  const found: Record<string, number> = {};
+  for (const path of files(join(SRC, 'screens'), '.tsx').filter(
+    (each) => !each.endsWith('.test.tsx'),
+  )) {
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes('TimeChart')) continue;
+    const count = [...text.matchAll(/stacked: true|<TimeChart(?:(?!\/>)[^])*?\sstacked(?=[\s/>])/g)]
+      .length;
+    if (count > 0) found[relative(SRC, path).replaceAll('\\', '/')] = count;
+  }
+  expect(found).toEqual(STACKED_CHARTS);
+});
+
 /**
  * One radius per surface kind (foundations.md, Radii): what groups or floats takes
  * --radius-card, a control, tile, thumbnail or chip takes --radius-control. Listed per class.

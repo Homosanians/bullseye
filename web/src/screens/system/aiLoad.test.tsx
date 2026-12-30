@@ -6,6 +6,8 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { aiLoadOf } from '../../api/mockAiLoad';
 import type { AiLoad } from '../../api/types';
+import { cssClass } from '../../test/cssClass';
+import chartStyles from '../../components/TimeChart.module.css';
 import { AiLoadView, stateTone } from './AiLoad';
 
 const NOW = Date.UTC(2026, 10, 15, 12, 0);
@@ -91,6 +93,18 @@ test("a module's row opens onto its facts, its own figures and its charts over t
   expect(screen.getByText('On old footage', { selector: 'dt' })).toBeInTheDocument();
   expect(screen.getByText('4.6 s/min')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'On old footage' })).toBeInTheDocument();
+});
+
+test('CPU and accelerator are two devices, each read from zero: the one is never piled on the other', async () => {
+  const user = clicker();
+  renderView(aiLoadOf(NOW));
+
+  await user.click(within(rowOf('Licence plates')).getByRole('button', { expanded: false }));
+
+  const chart = await screen.findByRole('img', { name: /^CPU and accelerator/ });
+  expect(chart.closest(`.${cssClass(chartStyles, 'timeChart')}`)).not.toHaveClass(
+    cssClass(chartStyles, 'stacked'),
+  );
 });
 
 test("the detector's row opens onto its cameras and why it skipped frames", async () => {
