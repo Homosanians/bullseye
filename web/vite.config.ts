@@ -13,6 +13,13 @@ export default defineConfig({
   // The talk's denoising worker loads ONNX Runtime only once it runs (src/audio/talk/denoise):
   // a worker that imports on demand has to be a module.
   worker: { format: 'es' },
+  // What the first load needs stays in one piece. Left to itself the bundler cuts it anew with every new
+  // import between screens, and the same styles, cut smaller, compress worse and cost more requests.
+  build: {
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'first-load', tags: ['$initial'] }] } },
+    },
+  },
   // Dev server only: set BULLSEYE_API_PROXY=http://127.0.0.1:PORT to use a running box (see README).
   server: { proxy: apiProxy(process.env.BULLSEYE_API_PROXY) },
   test: {
