@@ -51,14 +51,14 @@ public class TalkPermissionTests
     }
 
     [Fact]
-    public void Talk_without_live_grants_nothing_and_a_viewer_token_on_an_editor_may_not_talk()
+    public void Talk_without_live_grants_nothing_and_no_token_on_an_editor_may_talk()
     {
         User talkOnly = User.Viewer("t", CameraScope.All) with { Permissions = Permissions.Talk };
         User editor = User.Editor("e", CameraScope.All, CameraScope.None) with { Permissions = PermissionRules.DefaultFor(Role.Editor) };
 
         Assert.Equal(AccessReason.PermissionMissing, Decide(talkOnly, Porch).Reason);
-        Assert.False(AccessControl.Decide(new Principal(editor, ApiToken.Create("k", "e", Role.Viewer)), AccessAction.Talk, Porch).Allowed);
-        Assert.True(AccessControl.Decide(new Principal(editor, ApiToken.Create("k", "e", Role.Editor)), AccessAction.Talk, Porch).Allowed);
+        Assert.False(AccessControl.Decide(new Principal(editor, new ApiToken("k", "e", TokenRights.Read | TokenRights.Images)), AccessAction.Talk, Porch).Allowed);
+        Assert.Equal(AccessReason.TokenTooNarrow, AccessControl.Decide(new Principal(editor, new ApiToken("k", "e", TokenRightRules.All)), AccessAction.Talk, Porch).Reason);
     }
 
     private static AccessDecision Decide(User user, string camera) => AccessControl.Decide(new Principal(user), AccessAction.Talk, camera);

@@ -59,7 +59,7 @@ public class AccessInvariantTests
 
     [Theory]
     [MemberData(nameof(Seeds))]
-    public void Nobody_but_an_admin_may_delete(int seed)
+    public void Nobody_but_an_admin_may_delete_and_no_token_may(int seed)
     {
         var random = new Random(seed);
         foreach (User user in Users(seed))
@@ -68,22 +68,15 @@ public class AccessInvariantTests
             foreach (string camera in Cameras)
             {
                 var request = (AccessAction.DeleteCamera, camera);
-                if (user.Role != Role.Admin)
-                {
-                    Assert.False(Allowed(new Principal(user), request), Describe(user, request));
-                    Assert.False(Allowed(new Principal(user, token), request), Describe(user, request));
-                }
-                else if (token.Role != Role.Admin)
-                {
-                    Assert.False(Allowed(new Principal(user, token), request), Describe(user, request));
-                }
+                Assert.Equal(user.Role == Role.Admin, Allowed(new Principal(user), request));
+                Assert.False(Allowed(new Principal(user, token), request), Describe(user, request));
             }
         }
     }
 
     [Theory]
     [MemberData(nameof(Seeds))]
-    public void Editing_implies_viewing(int seed)
+    public void Editing_implies_viewing_and_no_token_edits(int seed)
     {
         var random = new Random(seed);
         int editableByUser = 0;
@@ -103,10 +96,11 @@ public class AccessInvariantTests
             }
         }
 
-        // Guards the test itself: it must have met editable cameras, through users and through
-        // tokens, and the case the rule exists for, a camera the view scope leaves out.
+        Assert.Equal(0, editableByToken);
+
+        // Guards the test itself: it must have met editable cameras, and the case the rule
+        // exists for, a camera the view scope leaves out.
         Assert.True(editableByUser > 0);
-        Assert.True(editableByToken > 0);
         Assert.True(editableOutsideTheViewScope > 0);
     }
 
@@ -189,8 +183,10 @@ public class AccessInvariantTests
             Assert.DoesNotContain(deleted, tokenAfter.Scope?.Cameras ?? []);
             foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != deleted))
             {
-                bool before = Allowed(new Principal(user, token), request);
-                bool after = Allowed(new Principal(userAfter, tokenAfter), request);
+                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(userAfter, tokenAfter), request));
+
+                bool before = Allowed(new Principal(user), request);
+                bool after = Allowed(new Principal(userAfter), request);
                 if (request.Action == AccessAction.ManageCases)
                 {
                     // It asks whether a scope holds any camera: deleting one may close it, never open it.
@@ -230,7 +226,7 @@ public class AccessInvariantTests
 
     [Theory]
     [MemberData(nameof(Seeds))]
-    public void A_token_does_only_what_its_own_role_allows_whoever_owns_it(int seed)
+    public void A_token_does_only_what_its_own_rights_allow_whoever_owns_it(int seed)
     {
         var random = new Random(seed);
         int allowedByToken = 0;
@@ -238,8 +234,8 @@ public class AccessInvariantTests
         {
             ApiToken token = Token(random, user);
 
-            // Someone with the token's role and every camera: the most that role can ever do.
-            var roleAlone = new Principal(new User("r", token.Role, CameraScope.All, CameraScope.All));
+            // An admin's token with these rights and every camera: the most the rights can ever do.
+            var rightsAlone = new Principal(User.Admin("r"), new ApiToken("t", "r", token.Rights));
             foreach ((AccessAction Action, string? Camera) request in Requests())
             {
                 if (!Allowed(new Principal(user, token), request))
@@ -248,12 +244,9 @@ public class AccessInvariantTests
                 }
 
                 allowedByToken++;
-                Assert.True(Allowed(roleAlone, request), $"token {token.Role}, owner {Describe(user, request)}");
-                if (request.Action is AccessAction.ManageUsers or AccessAction.ChangeSystemSettings or AccessAction.TuneStream or AccessAction.DeleteCamera)
-                {
-                    Assert.Equal(Role.Admin, token.Role);
-                    Assert.Equal(Role.Admin, user.Role);
-                }
+                Assert.True(Allowed(rightsAlone, request), $"token {token.Rights}, owner {Describe(user, request)}");
+                Assert.DoesNotContain(request.Action, EditActions);
+                Assert.True(TokenRightRules.IsClosed(token.Rights), $"token {token.Rights}, owner {Describe(user, request)}");
             }
         }
 
@@ -309,8 +302,10 @@ public class AccessInvariantTests
 
             foreach ((AccessAction Action, string? Camera) request in Requests().Where(request => request.Camera != id))
             {
-                bool before = Allowed(new Principal(user, token), request);
-                bool afterAllowed = Allowed(new Principal(after, tokenAfter), request);
+                Assert.Equal(Allowed(new Principal(user, token), request), Allowed(new Principal(after, tokenAfter), request));
+
+                bool before = Allowed(new Principal(user), request);
+                bool afterAllowed = Allowed(new Principal(after), request);
                 if (request.Action == AccessAction.ManageCases)
                 {
                     // Dropping a listed id may close ManageCases, never open it. The editor who added
@@ -367,7 +362,7 @@ public class AccessInvariantTests
     private static ApiToken Token(Random random, User owner) => new(
         "token",
         owner.Id,
-        (Role)random.Next(3),
+        (TokenRights)random.Next((int)TokenRightRules.All + 1),
         random.Next(3) == 0 ? null : Scope(random));
 
     private static CameraScope Scope(Random random)

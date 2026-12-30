@@ -101,7 +101,7 @@ public class LiveViewRulesTests
     public void A_shared_view_is_not_edited_by_an_admin_token_that_cannot_see_a_camera_in_it()
     {
         StoredLiveView view = View(LiveViewLayout.Fixed, ["gate", "yard"], shared: true, owner: null);
-        var narrowed = new Principal(User.Admin("u-admin"), ApiToken.Create("t1", "u-admin", Role.Admin, CameraScope.NoneExcept("gate")));
+        var narrowed = new Principal(User.Admin("u-admin"), new ApiToken("t1", "u-admin", TokenRightRules.All, CameraScope.NoneExcept("gate")));
 
         Assert.False(LiveViewRules.MayEdit(view, narrowed));
     }
