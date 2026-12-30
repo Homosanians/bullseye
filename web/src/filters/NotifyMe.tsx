@@ -11,15 +11,15 @@ import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
-import { errorsByPath, fieldErrorsOf } from './problems';
 import {
   NEW_NOTIFY,
-  SubscriptionFields,
   notifyDraftOf,
   sameNotify,
   subscriptionDraftOf,
   type NotifyDraft,
-} from './SubscriptionFields';
+} from './notifyDraft';
+import { errorsByPath, fieldErrorsOf } from './problems';
+import { SubscriptionFields } from './SubscriptionFields';
 import styles from './filters.module.css';
 
 /** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
