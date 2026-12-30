@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,10 +14,13 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// The journal's last number, marked in the control database: a <c>logs.sqlite</c> put back from a copy is told at the next start and takes
-/// another name, so that a number it gives again is never taken for the one a program has.
+/// another name, so that a number it gives again is never taken for the one a program has. Every start goes on far above the last number, so
+/// one whose write was lost is not given again either.
 /// </summary>
 public sealed class EventJournalMarkTests : IDisposable
 {
+    private const long Ahead = EventJournalMark.Ahead;
+
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(LogsHarness.Start);
     private int _next;
@@ -26,6 +30,10 @@ public sealed class EventJournalMarkTests : IDisposable
     private string Logs => Path.Combine(_directory.Path, LogDatabase.FileName);
 
     private string Copy => Path.Combine(_directory.Path, "copy.sqlite");
+
+    private string Control => Path.Combine(_directory.Path, ControlDatabase.FileName);
+
+    private string ControlCopy => Path.Combine(_directory.Path, "control-copy.sqlite");
 
     /// <summary>One run of the box: both databases opened, the mark settled, and the parts stopped after <paramref name="during"/>.</summary>
     private T Run<T>(Func<Box, T> during, bool stopCleanly = true)
@@ -52,11 +60,134 @@ public sealed class EventJournalMarkTests : IDisposable
 
     private static (string Journal, long Last) Start(Box box) => box.Events.Changes();
 
-    private void PutBackTheCopy()
+    private void PutBackTheCopy() => PutBack(Copy, Logs);
+
+    private static void PutBack(string copy, string file)
     {
-        File.Delete(Logs + "-wal");
-        File.Delete(Logs + "-shm");
-        File.Copy(Copy, Logs, overwrite: true);
+        File.Delete(file + "-wal");
+        File.Delete(file + "-shm");
+        File.Copy(copy, file, overwrite: true);
+    }
+
+    /// <summary>A copy of a database as it is now, while the box runs.</summary>
+    private static void CopyTo(string file, SqliteConnection database)
+    {
+        using SqliteConnection connection = database;
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "VACUUM INTO $file;";
+        command.Parameters.AddWithValue("$file", file);
+        command.ExecuteNonQuery();
+    }
+
+    private static int Do(SqliteConnection connection, SqliteTransaction transaction, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // The test's own statements.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        return command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public void Every_start_goes_on_far_above_the_last_number_and_marks_it()
+    {
+        (string name, long last) = Run(Start);
+        Assert.Equal(Ahead, last);
+        Run(box =>
+        {
+            Assert.Equal((name, 2 * Ahead), box.Events.Changes());
+            Assert.Equal(2 * Ahead, box.Control.EventJournalMark());
+            Write(box, 1);
+            Assert.Equal((2 * Ahead) + 1, Assert.Single(box.Events.ChangedAfter(last, 10, live: true).Items).Change);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void Numbers_whose_writes_were_lost_are_not_given_again()
+    {
+        (string name, long told) = Run(
+            box =>
+            {
+                Write(box, 2);
+                CopyTo(Copy, box.Logs.Connect());
+                Write(box, 3);
+                Assert.Equal(Ahead, box.Control.EventJournalMark());
+                return box.Events.Changes();
+            },
+            stopCleanly: false);
+        PutBackTheCopy();
+
+        AllAfterTheRestartIsTold(name, told);
+    }
+
+    [Fact]
+    public void Numbers_given_after_a_copy_of_both_databases_are_not_given_again_once_it_is_put_back()
+    {
+        (string name, long told) = Run(box =>
+        {
+            Write(box, 2);
+            CopyTo(Copy, box.Logs.Connect());
+            CopyTo(ControlCopy, box.Control.Connect());
+            Write(box, 3);
+            return box.Events.Changes();
+        });
+        PutBackTheCopy();
+        PutBack(ControlCopy, Control);
+
+        AllAfterTheRestartIsTold(name, told);
+    }
+
+    /// <summary>A program that has the lost number <paramref name="told"/> gets every write of the next run, in the journal it knows.</summary>
+    private void AllAfterTheRestartIsTold(string name, long told)
+    {
+        Assert.Equal(Ahead + 5, told);
+        Run(box =>
+        {
+            Assert.Equal((name, (2 * Ahead) + 2), box.Events.Changes());
+            Write(box, 7);
+            EventPage page = box.Events.ChangedAfter(told, 100, live: true);
+            Assert.Equal(Enumerable.Range(3, 7).Select(n => (2 * Ahead) + n), page.Items.Select(item => item.Change));
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void A_journal_that_lost_the_numbers_it_went_ahead_becomes_another_journal()
+    {
+        string name = Run(box =>
+        {
+            Write(box, 2);
+            return box.Events.Changes().Journal;
+        });
+        File.Copy(Logs, Copy);
+        Assert.Equal((name, (2 * Ahead) + 2), Run(Start, stopCleanly: false));
+        PutBackTheCopy();
+
+        (string other, long last) = Run(Start);
+
+        Assert.NotEqual(name, other);
+        Assert.Equal((3 * Ahead) + 2, last);
+    }
+
+    [Fact]
+    public void Numbers_that_cannot_go_ahead_do_not_stop_the_start()
+    {
+        using var box = new Box(_directory.Path, _time);
+        Write(box, 3);
+        string name = box.Events.Changes().Journal;
+        box.Logs.Write((connection, transaction) =>
+            Do(connection, transaction, "CREATE TRIGGER no_numbers BEFORE UPDATE ON event_changes BEGIN SELECT RAISE(ABORT, 'no'); END;"));
+
+        box.Mark.Settle();
+        Assert.Equal((name, 3L), box.Events.Changes());
+        Assert.Equal(3, box.Control.EventJournalMark());
+        Assert.Contains("could not go ahead", box.Log.Text, StringComparison.Ordinal);
+
+        box.Logs.Write((connection, transaction) => Do(connection, transaction, "DROP TRIGGER no_numbers;"));
+        box.Mark.Settle();
+        Assert.Equal((name, Ahead + 3), box.Events.Changes());
     }
 
     [Fact]
@@ -70,7 +201,7 @@ public sealed class EventJournalMarkTests : IDisposable
         File.Copy(Logs, Copy);
         Run(box =>
         {
-            Assert.Equal((name, 3L), box.Events.Changes());
+            Assert.Equal((name, (2 * Ahead) + 3), box.Events.Changes());
             Write(box, 4);
             return 0;
         });
@@ -82,15 +213,15 @@ public sealed class EventJournalMarkTests : IDisposable
         Assert.Matches("^[0-9a-f]{32}$", other);
 
         // It goes on above the mark: below it, the next start would take it for an older one again, and end every cursor again.
-        Assert.Equal(7, last);
-        Assert.Equal((other, 7L), Run(Start));
+        Assert.Equal((3 * Ahead) + 7, last);
+        Assert.Equal((other, (4 * Ahead) + 7), Run(Start));
         Run(box =>
         {
             Write(box, 1);
-            Assert.Equal(8, Assert.Single(box.Events.ChangedAfter(7, 10, live: true).Items).Change);
+            Assert.Equal((5 * Ahead) + 8, Assert.Single(box.Events.ChangedAfter(last, 10, live: true).Items).Change);
             return 0;
         });
-        Assert.Equal((other, 8L), Run(Start));
+        Assert.Equal((other, (6 * Ahead) + 8), Run(Start));
     }
 
     [Fact]
@@ -111,7 +242,7 @@ public sealed class EventJournalMarkTests : IDisposable
             }));
         }
 
-        Assert.Equal((name, 5L), Run(Start));
+        Assert.Equal((name, (5 * Ahead) + 5), Run(Start));
     }
 
     [Fact]
@@ -132,14 +263,14 @@ public sealed class EventJournalMarkTests : IDisposable
 
         (string made, long last) = Run(Start);
         Assert.NotEqual(name, made);
-        Assert.Equal(5, last);
-        Assert.Equal((made, 5L), Run(Start));
+        Assert.Equal((3 * Ahead) + 5, last);
+        Assert.Equal((made, (4 * Ahead) + 5), Run(Start));
 
         PutBackTheCopy();
         (string back, last) = Run(Start);
         Assert.NotEqual(name, back);
         Assert.NotEqual(made, back);
-        Assert.Equal(5, last);
+        Assert.Equal((5 * Ahead) + 5, last);
     }
 
     [Fact]
@@ -153,7 +284,7 @@ public sealed class EventJournalMarkTests : IDisposable
         byte[] whole = File.ReadAllBytes(Logs);
         File.WriteAllText(Logs, new string('x', 4096));
 
-        Assert.Equal(3, Run(box =>
+        Assert.Equal(Ahead + 3, Run(box =>
         {
             Assert.NotNull(box.Logs.Problem);
             _time.Advance(EventJournalMark.Every * 2);
@@ -161,7 +292,7 @@ public sealed class EventJournalMarkTests : IDisposable
         }));
 
         File.WriteAllBytes(Logs, whole);
-        Assert.Equal(3, Run(Start).Last);
+        Assert.Equal((2 * Ahead) + 3, Run(Start).Last);
     }
 
     [Fact]
@@ -171,13 +302,13 @@ public sealed class EventJournalMarkTests : IDisposable
             box =>
             {
                 Write(box, 1);
-                Assert.Equal(0, box.Control.EventJournalMark());
+                Assert.Equal(Ahead, box.Control.EventJournalMark());
                 _time.Advance(EventJournalMark.Every);
-                Assert.Equal(1, box.Control.EventJournalMark());
+                Assert.Equal(Ahead + 1, box.Control.EventJournalMark());
                 Write(box, 2);
-                Assert.Equal(1, box.Control.EventJournalMark());
+                Assert.Equal(Ahead + 1, box.Control.EventJournalMark());
                 _time.Advance(EventJournalMark.Every);
-                Assert.Equal(3, box.Control.EventJournalMark());
+                Assert.Equal(Ahead + 3, box.Control.EventJournalMark());
                 Write(box, 1);
                 return 0;
             },
@@ -185,13 +316,13 @@ public sealed class EventJournalMarkTests : IDisposable
 
         Run(box =>
         {
-            Assert.Equal(4, box.Control.EventJournalMark());
+            Assert.Equal((2 * Ahead) + 4, box.Control.EventJournalMark());
             Write(box, 1);
             return 0;
         });
 
         using ControlDatabase control = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
-        Assert.Equal(5, control.EventJournalMark());
+        Assert.Equal((2 * Ahead) + 5, control.EventJournalMark());
     }
 
     [Fact]
@@ -199,23 +330,15 @@ public sealed class EventJournalMarkTests : IDisposable
     {
         using var box = new Box(_directory.Path, _time);
         Write(box, 3);
-        void Do(string sql) => box.Control.Write((connection, transaction) =>
-        {
-            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-#pragma warning disable CA2100 // The test's own statements.
-            command.CommandText = sql;
-#pragma warning restore CA2100
-            return command.ExecuteNonQuery();
-        });
-        Do("CREATE TRIGGER no_mark BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'no'); END;");
+        box.Control.Write((connection, transaction) =>
+            Do(connection, transaction, "CREATE TRIGGER no_mark BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'no'); END;"));
 
         box.Mark.Settle();
         Assert.Equal(0, box.Control.EventJournalMark());
 
-        Do("DROP TRIGGER no_mark;");
+        box.Control.Write((connection, transaction) => Do(connection, transaction, "DROP TRIGGER no_mark;"));
         box.Mark.Settle();
-        Assert.Equal(3, box.Control.EventJournalMark());
+        Assert.Equal((2 * Ahead) + 3, box.Control.EventJournalMark());
     }
 
     [Fact]
@@ -246,18 +369,23 @@ public sealed class EventJournalMarkTests : IDisposable
 
         (string other, long last) = app.Services.GetRequiredService<EventStore>().Changes();
         Assert.NotEqual(name, other);
-        Assert.Equal(10, last);
+        Assert.Equal(Ahead + 10, last);
     }
 
     private sealed class Box : IDisposable
     {
+        private readonly ILoggerFactory _loggers;
+
         public Box(string directory, ManualTimeProvider time)
         {
+            _loggers = LoggerFactory.Create(builder => builder.AddProvider(Log));
             Control = ControlDatabase.Open(Path.Combine(directory, ControlDatabase.FileName));
             Logs = LogDatabase.Open(Path.Combine(directory, LogDatabase.FileName), time, NullLogger.Instance);
             Events = new EventStore(Logs, time);
-            Mark = new EventJournalMark(Control, Logs, Events, time, NullLoggerFactory.Instance);
+            Mark = new EventJournalMark(Control, Logs, Events, time, _loggers);
         }
+
+        public CapturedLogs Log { get; } = new();
 
         public ControlDatabase Control { get; }
 
@@ -272,6 +400,7 @@ public sealed class EventJournalMarkTests : IDisposable
             Mark.Dispose();
             Logs.Dispose();
             Control.Dispose();
+            _loggers.Dispose();
         }
     }
 }

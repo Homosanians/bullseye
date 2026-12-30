@@ -20,6 +20,13 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
     /// <summary>How often the mark is raised while the box runs.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// How far the numbers go ahead at every start, so that none given in one run is given again in another: the last writes of a run may be
+    /// lost with the power while a program has their numbers already. Far more than the changes that can be lost so. JSON readers hold a whole
+    /// number exactly up to 2^53, which is nine thousand million starts away.
+    /// </summary>
+    public const long Ahead = 1_000_000;
+
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.HostCategory);
     private ITimer? _timer;
 
