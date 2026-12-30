@@ -378,7 +378,8 @@ public sealed class FaceCoverageRunTests : IDisposable
         {
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "CREATE TABLE tier2_jobs_new (id TEXT PRIMARY KEY);" + LogDatabase.Migrations[^1];
+            command.CommandText = "CREATE TABLE tier2_jobs_new (id TEXT PRIMARY KEY);"
+                + LogDatabase.Migrations.Single(migration => migration.Contains("'measure'", StringComparison.Ordinal));
             return command.ExecuteNonQuery();
         });
 

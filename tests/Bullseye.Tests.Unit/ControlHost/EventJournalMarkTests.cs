@@ -195,6 +195,30 @@ public sealed class EventJournalMarkTests : IDisposable
     }
 
     [Fact]
+    public void A_mark_that_cannot_be_written_does_not_stop_the_start()
+    {
+        using var box = new Box(_directory.Path, _time);
+        Write(box, 3);
+        void Do(string sql) => box.Control.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+#pragma warning disable CA2100 // The test's own statements.
+            command.CommandText = sql;
+#pragma warning restore CA2100
+            return command.ExecuteNonQuery();
+        });
+        Do("CREATE TRIGGER no_mark BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'no'); END;");
+
+        box.Mark.Settle();
+        Assert.Equal(0, box.Control.EventJournalMark());
+
+        Do("DROP TRIGGER no_mark;");
+        box.Mark.Settle();
+        Assert.Equal(3, box.Control.EventJournalMark());
+    }
+
+    [Fact]
     public void The_mark_never_falls()
     {
         using ControlDatabase control = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));

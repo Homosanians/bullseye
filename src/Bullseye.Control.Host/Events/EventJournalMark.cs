@@ -39,7 +39,7 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
             ControlLog.EventJournalRenamed(_logger);
         }
 
-        control.RaiseEventJournalMark(events.Changes().Last);
+        Raise();
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -57,6 +57,7 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
 
     public void Dispose() => _timer?.Dispose();
 
+    /// <summary>Raises the mark. One that cannot be written stops nothing: it stays lower, and the next try raises it.</summary>
     private void Raise()
     {
         try

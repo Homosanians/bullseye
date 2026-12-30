@@ -337,7 +337,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         ObjectAnswerWritten?.Invoke(job.CameraId, reply.MaskRevision);
 
-        Enrich(row, quiet: reindex);
+        Enrich(row, quiet: reindex, past: reindex);
     }
 
     /// <summary>
@@ -401,7 +401,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
-        Enrich(row, quiet: true);
+        Enrich(row, past: true);
         return true;
     }
 
@@ -620,10 +620,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     /// <summary>
     /// Writes the module's part of the object's own event from its attribute rows and vectors: the read and the write under one lock, so of
-    /// two answers at once the later read sees both. <paramref name="quiet"/> for what is of the past, a re-index or a mask drawn later: it is found,
-    /// alerts no one, and is no live change of the journal.
+    /// two answers at once the later read sees both. <paramref name="quiet"/> for a re-index: old footage read again is found and alerts no one.
+    /// <paramref name="past"/> for a re-index and for what a mask drawn later takes away: no live change of the journal.
     /// </summary>
-    private void Enrich(ObjectRow row, bool quiet = false)
+    private void Enrich(ObjectRow row, bool quiet = false, bool past = false)
     {
         lock (_eventGate)
         {
@@ -649,7 +649,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
                     quiet);
             }
 
-            _open.Enrich(eventId, EventEnrichment.KeyOf(_module.Id), part, past: quiet);
+            _open.Enrich(eventId, EventEnrichment.KeyOf(_module.Id), part, past);
         }
     }
 
