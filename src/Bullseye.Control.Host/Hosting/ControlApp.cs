@@ -669,7 +669,8 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new TokenExpirySystemFilter(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<IAuditLog>()));
 
         // The lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
@@ -1443,7 +1444,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services =>
         {
-            var tokens = new Tokens.AccessTokens(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>());
+            var tokens = new Tokens.AccessTokens(
+                services.GetRequiredService<ControlDatabase>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
 
             // Joined where the tokens are made, so no one can listen for their end and miss those that go with their admin.
             services.GetRequiredService<AccountStore>().TokensRevoked += tokens.RaiseEnded;

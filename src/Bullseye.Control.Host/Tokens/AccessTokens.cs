@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
@@ -26,7 +27,10 @@ public sealed record AccessToken(
     DateTimeOffset? Expires,
     DateTimeOffset? LastUsed)
 {
-    /// <summary>The id of the token that was made to take this one's place; null while none was.</summary>
+    /// <summary>
+    /// The id of the token that was made to take this one's place; null while none was, and again once this one is given another end: it then
+    /// no longer stops when its replacement had it stop.
+    /// </summary>
     public string? ReplacedBy { get; init; }
 
     /// <summary>The token as access control decides on it.</summary>
@@ -99,8 +103,9 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
     /// <summary>
     /// Makes a token named <paramref name="name"/> (trimmed, checked by the caller) for the admin <paramref name="by"/>, and answers it with
     /// its key: the one time the key is known outside the caller that holds it. Null when there is none, and <paramref name="why"/> says why:
-    /// a token that is not revoked has that name, whatever its case, or the maker is not an active administrator at the moment it is
-    /// written. A request may be under way while its admin is demoted, disabled or deleted; a token made then would outlive their rights.
+    /// a token that is not revoked has that name, whatever its case, or, at the moment it is written, the maker is not an active administrator
+    /// or one of its cameras does not exist. A request may be under way while its admin is demoted, disabled or deleted, and a token made then
+    /// would outlive their rights; or while a camera is deleted, and a later camera with that id would be reached.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The rights are none or not closed (<see cref="TokenRightRules.IsClosed"/>), a camera id is not canonical, or the expiry has passed.
@@ -122,6 +127,11 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
             if (NamesInUse(connection, transaction, except: null).Contains(name))
             {
                 return TokenNotMade.NameTaken;
+            }
+
+            if (!AllExist(connection, transaction, token.Cameras))
+            {
+                return TokenNotMade.CameraUnknown;
             }
 
             Insert(connection, transaction, token, key);
@@ -161,6 +171,11 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
                 return TokenNotMade.NameTaken;
             }
 
+            if (!AllExist(connection, transaction, token.Cameras))
+            {
+                return TokenNotMade.CameraUnknown;
+            }
+
             DateTimeOffset end = token.Created + Overlap;
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -194,7 +209,7 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         }
         else
         {
-            EndMoved?.Invoke();
+            Tell(EndMoved);
         }
 
         return new TokenReplacement(token, key, old!);
@@ -253,7 +268,8 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
 
     /// <summary>
     /// Gives a token another expiry, or none, and answers it; null when there is no such token or it was revoked. An expired one is let in
-    /// again. Its rights and cameras stay as they are: wider ones need a new token.
+    /// again, and one that was replaced counts as replaced no more: it goes on beside the other. Its rights and cameras stay as they are: wider
+    /// ones need a new token.
     /// </summary>
     /// <exception cref="ArgumentException">The expiry has passed: a token is ended by <see cref="Revoke"/>.</exception>
     public AccessToken? Extend(string id, DateTimeOffset? expires)
@@ -264,14 +280,14 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"UPDATE access_tokens SET expires = $expires WHERE id = $id AND revoked IS NULL RETURNING {Columns};";
+            command.CommandText = $"UPDATE access_tokens SET expires = $expires, replaced_by = NULL WHERE id = $id AND revoked IS NULL RETURNING {Columns};";
             command.Parameters.AddWithValue("$expires", expires is { } end ? Text(end) : DBNull.Value);
             command.Parameters.AddWithValue("$id", id);
             return ReadAll(command).FirstOrDefault();
         });
         if (extended is not null)
         {
-            EndMoved?.Invoke();
+            Tell(EndMoved);
         }
 
         return extended;
@@ -302,11 +318,42 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
     }
 
     /// <summary>Raises <see cref="Ended"/>, for the account store: it revokes in its own transaction and says so once that is committed.</summary>
-    internal void RaiseEnded()
+    internal void RaiseEnded() => Tell(Ended);
+
+    /// <summary>
+    /// Calls every listener, one that fails or not. The change is committed by then, and a new key is known nowhere else: a failure that got
+    /// out would lose it for good and hide a change that was made.
+    /// </summary>
+    private void Tell(Action? listeners)
     {
-        _ = logger;
-        Ended?.Invoke();
+        foreach (Action listener in Delegate.EnumerateInvocationList(listeners))
+        {
+            try
+            {
+                listener();
+            }
+#pragma warning disable CA1031 // What was changed is changed: a listener's failure is its own, and is logged.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                if (logger is not null)
+                {
+                    ControlLog.TokenListenerFailed(logger, error.GetType().Name);
+                }
+            }
+        }
     }
+
+    /// <summary>True when each of the cameras is there, seen in the transaction that writes the token; null, for all of them, names none.</summary>
+    private static bool AllExist(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<string>? cameras) =>
+        cameras is null || cameras.All(camera =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT 1 FROM cameras WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", camera);
+            return command.ExecuteScalar() is not null;
+        });
 
     /// <summary>
     /// Revokes every token the user <paramref name="userId"/> made, expired ones too, in the caller's transaction (the account store's, as it

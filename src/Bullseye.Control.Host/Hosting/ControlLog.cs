@@ -1309,6 +1309,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The system filter for an access token about to expire could not be made ({ErrorType}); the next start tries again")]
     public static partial void TokenExpiryFilterFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: made the system filter for access tokens about to expire, and {Subscriptions} admin subscriptions to it")]
+    public static partial void TokenExpiryFilterMade(ILogger logger, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the system filter for access tokens about to expire was made, but writing its audit entry failed ({ErrorType})")]
+    public static partial void TokenExpiryFilterAuditFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the access tokens failed ({ErrorType}); the change is made all the same")]
+    public static partial void TokenListenerFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);
 }

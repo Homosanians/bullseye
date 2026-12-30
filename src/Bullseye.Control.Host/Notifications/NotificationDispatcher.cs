@@ -317,13 +317,22 @@ public sealed partial class NotificationDispatcher : BackgroundService
     /// <summary>
     /// The trigger whose five-minute window a notice is folded in. A rule made from today's setup (day one, the zone write-through: its
     /// <see cref="Domain.Alerts.AlertRule.MatrixFrom"/> is not empty) folds in its label's detector row, as its alerts did before the rules,
-    /// so two zones of one label still share a window and two labels of one zone do not. Every other trigger folds in its own.
+    /// so two zones of one label still share a window and two labels of one zone do not. An access token about to expire folds in a window of
+    /// that token's own: each warning comes once and names one token, so one folded into another's would never be told. Every other trigger
+    /// folds in its own.
     /// </summary>
-    private string WindowOf(string trigger, BoxEvent e) =>
-        NotificationTriggers.AlertRuleOf(trigger) is { } ruleId && _rules?.Find(ruleId) is { MatrixFrom.Count: > 0 }
+    private string WindowOf(string trigger, BoxEvent e)
+    {
+        if (trigger == NotificationTriggers.AccessTokenExpiring && e.Data.TryGetValue(OpenEvents.KeyName, out string? tokenId))
+        {
+            return trigger + "\u0001" + tokenId;
+        }
+
+        return NotificationTriggers.AlertRuleOf(trigger) is { } ruleId && _rules?.Find(ruleId) is { MatrixFrom.Count: > 0 }
             && NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } detectorRow
             ? detectorRow
             : trigger;
+    }
 
     /// <summary>The break that holds a notice of this trigger about this camera, and the scope of its slot (an alert rule's own cooldown).</summary>
     private (TimeSpan Break, string? Scope) BreakOf(string trigger, string? cameraId)

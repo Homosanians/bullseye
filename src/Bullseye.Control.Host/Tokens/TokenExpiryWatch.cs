@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Tokens;
 /// <summary>
 /// Warns before an access token expires: one open <see cref="SystemEventKinds.AccessTokenExpiring"/> event per token from
 /// <see cref="Ahead"/> before its end, closed once the token has more time, is revoked, is replaced or has expired. A replaced token is not
-/// warned of: whoever replaced it chose when it stops.
+/// warned of, as whoever replaced it chose when it stops, until it is given another end.
 /// <para>
 /// Each pass compares the tokens with the events that are open, so what happened while Bullseye was off is caught up with, and a restart
 /// opens no second warning. A pass runs every <see cref="Interval"/>, and at once when a token was revoked, replaced or given another end.

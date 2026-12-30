@@ -265,6 +265,7 @@ public sealed class AccessTokensTests : IDisposable
     [Fact]
     public void Extending_never_changes_rights_or_cameras()
     {
+        AddCamera("gate");
         (AccessToken made, _) = Make("Events", TokenRights.Read, ["gate"], Start.AddDays(1));
         (AccessToken none, _) = Make("Nothing", TokenRights.Read, [], Start.AddDays(1));
         const string Rest = "SELECT group_concat(id || name || hash || rights || cameras || created_by || created_by_name || created) FROM (SELECT * FROM access_tokens ORDER BY id);";

@@ -17,7 +17,7 @@ public sealed record RefusedRightModel(string Right, DateTimeOffset At);
 /// <param name="CreatedBy">The name of the administrator who made it, as it was then.</param>
 /// <param name="Expires">When it stops working; null for never.</param>
 /// <param name="LastUsed">To the minute; null before its first use.</param>
-/// <param name="ReplacedBy">The id of the token made to take its place; null while none was.</param>
+/// <param name="ReplacedBy">The id of the token made to take its place; null while none was, and again once this one is given another end.</param>
 /// <param name="Refused">The last right it asked for and does not have, since the server started; null for none.</param>
 public sealed record AccessTokenModel(
     string Id,
@@ -258,7 +258,7 @@ public static class AccessTokensApi
             }
             else if (chosen.Count < named.Count)
             {
-                errors.Add(new FieldError("cameras", "One of these cameras does not exist."));
+                errors.Add(UnknownCamera());
             }
         }
 
@@ -274,6 +274,8 @@ public static class AccessTokensApi
 
     private static FieldError WrongDays() => new("expiresInDays", "Choose 30 days, 365 days or no end.");
 
+    private static FieldError UnknownCamera() => new("cameras", "One of these cameras does not exist.");
+
     private static DateTimeOffset? EndOf(int? days, TimeProvider time) => days is { } some ? time.GetUtcNow().AddDays(some) : null;
 
     private static IResult NotMade(HttpContext context, TokenNotMade? why) => why switch
@@ -281,6 +283,9 @@ public static class AccessTokensApi
         // An administrator no more since the request was let in: refused as anyone who is none.
         TokenNotMade.MakerIsNoAdmin => Access.Refuse(context, context.Principal()!, Action, null, AccessReason.AdminOnly),
         TokenNotMade.NothingToReplace => Problems.Missing("The token"),
+
+        // Deleted since the request's cameras were looked at.
+        TokenNotMade.CameraUnknown => Problems.Invalid(UnknownCamera()),
         _ => Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name.")),
     };
 

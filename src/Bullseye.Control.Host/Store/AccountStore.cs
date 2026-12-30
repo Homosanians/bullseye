@@ -1059,19 +1059,26 @@ public sealed class AccountStore
             return (true, sessions);
         });
         revokedTokens = revoked;
-        EndedOnPurpose(ended, EndedByDeletion);
+
+        // Each is told, whichever listener fails: one that cannot close what a session or a token held open, or cannot forget the user, never
+        // keeps the others from it.
         try
         {
-            if (deleted)
-            {
-                UserDeleted?.Invoke(userId);
-            }
+            EndedOnPurpose(ended, EndedByDeletion);
         }
         finally
         {
-            // Last, and always: neither a listener that fails to close what a token held open nor one that fails to forget the user
-            // keeps the other from being told.
-            TellOfTokens(revoked);
+            try
+            {
+                if (deleted)
+                {
+                    UserDeleted?.Invoke(userId);
+                }
+            }
+            finally
+            {
+                TellOfTokens(revoked);
+            }
         }
 
         return deleted;

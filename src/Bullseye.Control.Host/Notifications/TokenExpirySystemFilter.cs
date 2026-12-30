@@ -17,16 +17,37 @@ public sealed class TokenExpirySystemFilter(ControlDatabase database, TimeProvid
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        (int Filters, int Subscriptions)? made;
         try
         {
-            Run();
-            _ = audit;
+            made = Make();
         }
 #pragma warning disable CA1031 // A failed run writes nothing and is tried again at the next start; it must never stop the host.
         catch (Exception error)
 #pragma warning restore CA1031
         {
             ControlLog.TokenExpiryFilterFailed(logger, error.GetType().Name);
+            return Task.CompletedTask;
+        }
+
+        // A server that moved to subscriptions with this notice already has its filter: nothing to say.
+        if (made is not { Filters: > 0, Subscriptions: int subscriptions })
+        {
+            return Task.CompletedTask;
+        }
+
+        ControlLog.TokenExpiryFilterMade(logger, subscriptions);
+        try
+        {
+            audit?.Write(new AuditEntry(AuditActions.FilterChanged, "done", "system", null, null, null, null,
+                FormattableString.Invariant($"Made the system filter for access tokens about to expire, and {subscriptions} subscriptions of the admins to it."),
+                null));
+        }
+#pragma warning disable CA1031 // The filter is made; an audit that fails must not undo or hide that.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.TokenExpiryFilterAuditFailed(logger, error.GetType().Name);
         }
 
         return Task.CompletedTask;
@@ -35,5 +56,8 @@ public sealed class TokenExpirySystemFilter(ControlDatabase database, TimeProvid
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>True when it ran now: not when it ran before, nor before the move to subscriptions.</summary>
-    public bool Run() => LateSystemFilters.Make(database, time.GetUtcNow(), DoneKey, [NotificationTriggers.AccessTokenExpiring]) is not null;
+    public bool Run() => Make() is not null;
+
+    private (int Filters, int Subscriptions)? Make() =>
+        LateSystemFilters.Make(database, time.GetUtcNow(), DoneKey, [NotificationTriggers.AccessTokenExpiring]);
 }

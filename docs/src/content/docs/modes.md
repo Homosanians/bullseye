@@ -317,6 +317,8 @@ no end. Through the API an admin can also make a token with fewer rights, and on
 | `switch_mode` | Switch the mode, and go back to the schedule |
 | `read`, `images`, `names` | Events, pictures and recordings, and the names of people. They can be given already, but no address takes a token for them yet: only the three addresses above do. |
 
+`images` and `names` need `read` too, and `switch_mode` needs `see_mode`.
+
 - **It works for 30 days, 365 days or with no end.** `expiresInDays` is `30`, `365` or `null`, and must be
   sent. An expired token is refused (401) and stays in the list until it is revoked; given more time, it
   works again.
@@ -327,7 +329,8 @@ no end. Through the API an admin can also make a token with fewer rights, and on
 - **Its rights and cameras never change.** Replace it instead: the new token has a key of its own, and
   the old one stops at once (`"oldStops": "now"`) or in 24 hours (`"in24Hours"`), so there is time to give
   the new key to the program. An old token that would expire sooner still does. While both are listed,
-  the old one's name ends in "(old)". A replaced token is not warned of.
+  the old one's name ends in "(old)". Bullseye does not warn before a replaced token stops, unless you give
+  that token another end: then it counts as replaced no more.
 - **It stops with its admin.** While the admin who made it is disabled, a token is refused (401), and it works
   again once they are enabled. Deleting the admin, or making them something less than an admin, revokes
   it. A token that replaces another belongs to the admin who replaced it.
