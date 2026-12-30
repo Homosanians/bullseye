@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { createMockControlPlane, type MockOptions } from './mock';
 import { MOCK_PLATE_READS, PLATES_MODULE } from './mockPhase1f';
-import { PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from './types';
+import { PROBLEM_MODULE_FILTER, PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from './types';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 
@@ -134,4 +134,34 @@ test('creating a list creates its filter, named as the list; deleting the list d
   expect((await named()).map((filter) => filter.name)).toEqual(['Blacklist']);
   await api.deletePlateList(list.id);
   expect(await named()).toEqual([]);
+});
+
+test("a list's filter is its module's: in the module's group, renamed and deleted only with the list", async () => {
+  const api = box();
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  const list = await api.createPlateList({ name: 'Blacklist' });
+  const read = async () => {
+    const all = await api.listFilters();
+    return { filter: all.filters.find((one) => one.id === list.ruleId), groups: all.groups };
+  };
+  const { filter, groups } = await read();
+  expect(filter).toMatchObject({ module: 'plates', group: 'plates', name: 'Blacklist' });
+  expect(groups?.find((group) => group.id === 'plates')?.label).toBe('Plate lists');
+
+  const id = list.ruleId ?? '';
+  expect(await problemOf(api.deleteFilter(id))).toMatchObject({
+    status: 409,
+    type: PROBLEM_MODULE_FILTER,
+  });
+  expect(await problemOf(api.updateFilter(id, { name: 'Other' }))).toMatchObject({
+    status: 409,
+    type: PROBLEM_MODULE_FILTER,
+  });
+  // Its conditions may be narrowed.
+  await api.updateFilter(id, {
+    name: 'Blacklist',
+    conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
+  });
+  await api.savePlateList(list.id, { name: 'Unwanted' });
+  expect((await read()).filter?.name).toBe('Unwanted');
 });

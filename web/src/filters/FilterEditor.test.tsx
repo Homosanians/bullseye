@@ -1442,3 +1442,39 @@ test('a new filter whose notification is refused stays on the page, its draft an
   expect(posted(box, 'POST', /^filters$/)).toHaveLength(1);
   expect(posted(box, 'PUT', /^filters\/made\/subscription$/)).toHaveLength(2);
 });
+
+test("a module's filter keeps the name and the end its list gives it, and says where they are changed", async () => {
+  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  const list = await api.createPlateList({ name: 'Visitors' });
+  const filter = (await api.listFilters()).filters.find((one) => one.id === list.ruleId);
+  if (!filter) throw new Error('the list has no filter');
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <FilterEditor
+          filter={filter}
+          cameras={[]}
+          search={{ cameras: [], sources: [], types: [] }}
+          onSavedAs={vi.fn()}
+          onChanged={vi.fn()}
+          onDeleted={vi.fn()}
+        />
+      </AsAdmin>
+    </ApiContext>,
+  );
+
+  expect(await screen.findByRole('heading', { name: 'Visitors' })).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete filter' })).toBeNull();
+  expect(
+    await screen.findByText(/^Made by Licence plates for its list. Rename or delete it there\./),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open Licence plates' })).toHaveAttribute(
+    'href',
+    '#/plates',
+  );
+  // What it lets through and whom it tells stay mine to set.
+  expect(screen.getByRole('button', { name: 'Add condition' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
+});
