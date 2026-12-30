@@ -17,8 +17,8 @@ public sealed class KeyframeRequestTests : IDisposable
 
     /// <summary>
     /// The simulator sends a keyframe within 0.6 s of the request; this is that and the way through ffmpeg and the RTSP
-    /// server. Counted in the stream's own frames, like every distance here: a busy machine delivers a second of video
-    /// late, but it is still 25 frames.
+    /// server. Counted in the stream's own frames, like every distance here, so a machine that delivers them late does not
+    /// stretch it. Only frames already on their way when the request is made count into it.
     /// </summary>
     private static readonly int Soon = Frames(1.5);
 
@@ -87,10 +87,11 @@ public sealed class KeyframeRequestTests : IDisposable
     [OnvifSimulatorFact]
     public async Task The_camera_that_ignores_the_request_on_main_sends_no_keyframe_before_its_own_next_one()
     {
-        (int before, _, IReadOnlyList<int> after) = await AskAsync(Deaf15, "main", "deaf15/main", Frames(2.5));
+        (int before, _, IReadOnlyList<int> after) = await AskAsync(Deaf15, "main", "deaf15/main", Gop);
 
-        // One of its own may fall in the watch: it is a whole group after the one before.
-        Assert.All(after, at => Assert.InRange(at - before, Gop - Frames(0.5), Gop + Frames(0.5)));
+        // Watched for a whole group, so its own next one is always seen: the only one, and a group after the one before.
+        int next = Assert.Single(after);
+        Assert.InRange(next - before, Gop - Frames(0.5), Gop + Frames(0.5));
     }
 
     [OnvifSimulatorFact]
