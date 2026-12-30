@@ -133,6 +133,20 @@ public sealed class TokenExpiryWatchTests
     }
 
     [Fact]
+    public void A_replaced_token_given_more_time_is_warned_of_again()
+    {
+        using var rig = new Rig();
+        (AccessToken old, _) = rig.Make("Dashboard", null);
+        rig.Replace(old);
+        rig.Tokens.Extend(old.Id, Start.AddDays(30));
+        Assert.Empty(rig.Pass());
+
+        rig.Time.Advance(TimeSpan.FromDays(16));
+
+        Assert.Equal("The access token Dashboard (old) stops working on 23 November 2026.", Assert.Single(rig.Pass()).Message);
+    }
+
+    [Fact]
     public void Each_token_has_a_warning_of_its_own()
     {
         using var rig = new Rig();

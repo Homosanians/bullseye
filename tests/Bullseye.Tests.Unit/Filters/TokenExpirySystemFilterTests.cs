@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
@@ -59,6 +60,46 @@ public sealed class TokenExpirySystemFilterTests
         Execute(host, $"DELETE FROM subscriptions WHERE filter_id = '{Id}';");
         Assert.False(Run(host));
         Assert.Null(subscriptions.Of(ada, Id));
+    }
+
+    [Fact]
+    public async Task What_it_made_at_the_start_is_in_the_log_and_the_audit_log_once()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddUser(host, "Ada", Role.Admin);
+        AsBefore(host);
+        var logs = new CapturedLogs();
+        var audit = new Entries();
+        TokenExpirySystemFilter Filter() => new(host.Services.GetRequiredService<ControlDatabase>(), host.Time, logs.CreateLogger("test"), audit);
+
+        await Filter().StartAsync(CancellationToken.None);
+        await Filter().StartAsync(CancellationToken.None);
+
+        AuditEntry entry = Assert.Single(audit.All);
+        Assert.Equal((AuditActions.FilterChanged, "system"), (entry.Action, entry.ActorKind));
+        Assert.Equal("Made the system filter for access tokens about to expire, and 2 subscriptions of the admins to it.", entry.Description);
+        Assert.Equal("Notifications: made the system filter for access tokens about to expire, and 2 admin subscriptions to it", Assert.Single(logs.Lines).Message);
+    }
+
+    [Fact]
+    public async Task A_server_that_has_the_filter_already_says_nothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        Execute(host, $"DELETE FROM meta WHERE key = '{TokenExpirySystemFilter.DoneKey}';");
+        var logs = new CapturedLogs();
+        var audit = new Entries();
+
+        await new TokenExpirySystemFilter(host.Services.GetRequiredService<ControlDatabase>(), host.Time, logs.CreateLogger("test"), audit).StartAsync(CancellationToken.None);
+
+        Assert.Empty(audit.All);
+        Assert.Empty(logs.Lines);
+    }
+
+    private sealed class Entries : IAuditLog
+    {
+        public List<AuditEntry> All { get; } = [];
+
+        public void Write(AuditEntry entry) => All.Add(entry);
     }
 
     [Fact]

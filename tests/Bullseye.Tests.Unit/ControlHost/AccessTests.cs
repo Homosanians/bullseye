@@ -178,6 +178,7 @@ public class AccessTests
                 rights = (int?)context.TokenPrincipal()?.Token?.Rights,
             })).AcceptsToken().RequireAccess(AccessAction.ViewEvents));
         string admin = host.Services.GetRequiredService<AccountStore>().ListUsers()[0].Id;
+        MediaLinkTests.AddCamera(host, "gate");
 
         foreach (HttpClient program in await ProgramsAsync(host, TokenRights.Read))
         {

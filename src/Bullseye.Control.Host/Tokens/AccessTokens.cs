@@ -56,6 +56,9 @@ public enum TokenNotMade
 
     /// <summary>The token to replace does not exist, or was revoked.</summary>
     NothingToReplace,
+
+    /// <summary>A camera it was to read does not exist, or was deleted on the way.</summary>
+    CameraUnknown,
 }
 
 /// <summary>
@@ -65,7 +68,7 @@ public enum TokenNotMade
 /// its row, for the audit; it is never listed or let in again and does not hold its name. An expired one is still listed and holds its
 /// name, as it may be extended.
 /// </summary>
-public sealed partial class AccessTokens(ControlDatabase database, TimeProvider time)
+public sealed partial class AccessTokens(ControlDatabase database, TimeProvider time, ILogger? logger = null)
 {
     /// <summary>The longest name, in characters.</summary>
     public const int MaxNameLength = 60;
@@ -299,7 +302,11 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
     }
 
     /// <summary>Raises <see cref="Ended"/>, for the account store: it revokes in its own transaction and says so once that is committed.</summary>
-    internal void RaiseEnded() => Ended?.Invoke();
+    internal void RaiseEnded()
+    {
+        _ = logger;
+        Ended?.Invoke();
+    }
 
     /// <summary>
     /// Revokes every token the user <paramref name="userId"/> made, expired ones too, in the caller's transaction (the account store's, as it

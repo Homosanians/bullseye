@@ -356,4 +356,73 @@ public sealed class AccessTokensApiTests
 
         Assert.Equal([("token", "Dashboard")], page.GetProperty("items").EnumerateArray().Select(row => (row.GetProperty("actorKind").GetString()!, row.GetProperty("actorName").GetString()!)));
     }
+
+    [Fact]
+    public async Task A_listener_that_fails_costs_neither_the_new_key_nor_a_line_of_the_audit_log()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AccessTokens tokens = host.Services.GetRequiredService<AccessTokens>();
+        tokens.Ended += () => throw new InvalidOperationException("A stream would not close.");
+        tokens.EndMoved += () => throw new InvalidOperationException("A look could not be asked for.");
+        (string id, _) = await MakeAsync(host, Body());
+
+        var made = new List<string>();
+        foreach (string oldStops in new[] { "in24Hours", "now" })
+        {
+            (HttpStatusCode status, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync($"{Tokens}/{id}/replacement", Instead(oldStops)));
+            Assert.Equal(HttpStatusCode.Created, status);
+            Assert.Equal(HttpStatusCode.OK, (await Program(host, answer.GetProperty("key").GetString()!).GetAsync(Modes)).StatusCode);
+            made.Add(id = IdOf(answer));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Tokens}/{id}/expiry", new { expiresInDays = 30 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{id}")).StatusCode);
+
+        string[] lines = await DescriptionsAsync(host);
+        Assert.Equal(2, lines.Count(line => line.StartsWith("admin replaced the access token Dashboard.", StringComparison.Ordinal)));
+        Assert.Equal(3, lines.Count(line => line.StartsWith("admin made the access token Dashboard:", StringComparison.Ordinal)));
+        Assert.Single(lines, "admin changed when the access token Dashboard stops: in 30 days.");
+        Assert.Single(lines, "admin revoked the access token Dashboard.");
+    }
+
+    [Theory]
+    [InlineData("make")]
+    [InlineData("replace")]
+    public async Task A_camera_deleted_on_the_way_names_its_field_and_makes_no_token(string how)
+    {
+        // The store reads its clock after the route has looked at the cameras and before anything is written.
+        Action? onTheWay = null;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(provider =>
+            new AccessTokens(provider.GetRequiredService<ControlDatabase>(), new TellingClock(provider.GetRequiredService<TimeProvider>(), () => onTheWay?.Invoke()))));
+        await UsersApiTests.SignInAdminAsync(host);
+        MediaLinkTests.AddCamera(host, "gate");
+        (string id, _) = await MakeAsync(host, Body("First"));
+        int deleted = 0;
+        onTheWay = () =>
+        {
+            onTheWay = null;
+            host.Services.GetRequiredService<CameraStore>().Delete("gate");
+            deleted++;
+        };
+
+        HttpResponseMessage answer = how == "make"
+            ? await host.Client.PostAsJsonAsync(Tokens, Body(rights: Reads, cameras: Gate))
+            : await host.Client.PostAsJsonAsync($"{Tokens}/{id}/replacement", new { name = "Dashboard", rights = Reads, cameras = Gate, expiresInDays = (int?)null, oldStops = "now" });
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(answer);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        JsonElement error = Assert.Single(problem.GetProperty("errors").EnumerateArray());
+        Assert.Equal(("cameras", "One of these cameras does not exist."), (error.GetProperty("path").GetString(), error.GetProperty("message").GetString()));
+        Assert.Equal(id, Assert.Single(await ListAsync(host)).GetProperty("id").GetString());
+    }
+
+    private sealed class TellingClock(TimeProvider inner, Action read) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            read();
+            return inner.GetUtcNow();
+        }
+    }
 }

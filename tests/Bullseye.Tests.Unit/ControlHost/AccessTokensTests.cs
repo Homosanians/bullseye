@@ -83,6 +83,8 @@ public sealed class AccessTokensTests : IDisposable
     [Fact]
     public void A_key_is_shown_once_and_only_its_hash_is_kept()
     {
+        AddCamera("gate");
+        AddCamera("yard");
         (AccessToken made, string key) = Make(rights: TokenRights.Read | TokenRights.Images, cameras: ["yard", "gate", "yard"], expires: Start.AddDays(30));
 
         Assert.Equal(TokenKey.Length, key.Length);
@@ -333,6 +335,7 @@ public sealed class AccessTokensTests : IDisposable
     [InlineData("[\"gate\", \"Yard\"]")]
     public void A_list_of_cameras_that_cannot_be_read_reaches_no_camera(string stored)
     {
+        AddCamera("gate");
         (_, string key) = Make(rights: TokenRights.Read, cameras: ["gate"]);
         Run($"UPDATE access_tokens SET cameras = '{stored}';");
 
@@ -477,7 +480,9 @@ public sealed class AccessTokensTests : IDisposable
     [Fact]
     public void An_id_a_token_kept_by_mistake_does_not_reach_the_camera_that_takes_it()
     {
-        (_, string key) = Make(rights: TokenRights.Read, cameras: ["gate", "yard"]);
+        AddCamera("yard");
+        (_, string key) = Make(rights: TokenRights.Read, cameras: ["yard"]);
+        Run("UPDATE access_tokens SET cameras = '[\"gate\",\"yard\"]';");
 
         AddCamera("gate");
 
@@ -622,6 +627,7 @@ public sealed class AccessTokensTests : IDisposable
     [Fact]
     public void The_old_token_works_for_24_hours_beside_the_new_one()
     {
+        AddCamera("gate");
         (AccessToken old, string oldKey) = Make();
         int ended = 0;
         _tokens.Ended += () => ended++;
@@ -786,5 +792,96 @@ public sealed class AccessTokensTests : IDisposable
         Replace(made);
 
         Assert.Equal([Start.AddDays(5), Start.AddHours(24)], ends);
+    }
+
+    [Fact]
+    public void A_listener_that_fails_never_costs_the_answer_nor_the_other_listeners()
+    {
+        // The change is written by then, and a key that is not answered now is known to no one ever.
+        const string Secret = "what the listener was busy with";
+        var logs = new CapturedLogs();
+        var tokens = new AccessTokens(_database, _time, logs.CreateLogger("test"));
+        int ended = 0;
+        int moved = 0;
+        tokens.Ended += () => throw new InvalidOperationException(Secret);
+        tokens.Ended += () => ended++;
+        tokens.EndMoved += () => throw new InvalidOperationException(Secret);
+        tokens.EndMoved += () => moved++;
+        AccessToken first = tokens.Create("Door keypad", BothOfTheMode, null, null, Ann.Id, "Ann", out _)!.Value.Token;
+
+        TokenReplacement second = tokens.Replace(first.Id, first.Name, BothOfTheMode, null, null, stopNow: true, Ann.Id, "Ann", out _)!;
+        Assert.NotNull(tokens.Verify(second.Key));
+        Assert.Equal((1, 0), (ended, moved));
+        TokenReplacement third = tokens.Replace(second.Token.Id, first.Name, BothOfTheMode, null, null, stopNow: false, Ann.Id, "Ann", out _)!;
+        Assert.NotNull(tokens.Verify(third.Key));
+        Assert.Equal(Start.AddDays(5), tokens.Extend(third.Token.Id, Start.AddDays(5))!.Expires);
+        Assert.Equal((1, 2), (ended, moved));
+        Assert.NotNull(tokens.Revoke(third.Token.Id));
+        Assert.Equal((2, 2), (ended, moved));
+
+        Assert.Equal(4, logs.Lines.Count(line => line.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal)));
+        Assert.DoesNotContain(Secret, logs.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("sessions")]
+    [InlineData("user")]
+    [InlineData("tokens")]
+    public void Every_piece_of_news_of_a_deleted_user_is_told_whichever_listener_fails(string failing)
+    {
+        _accounts.CreateFirstAdmin("Root", Password);
+        UserRecord ada = Admin("Ada");
+        _accounts.OpenSession(ada.Id);
+        Make(by: ada.Id);
+        var told = new List<string>();
+        void Hear(string news)
+        {
+            told.Add(news);
+            if (news == failing)
+            {
+                throw new InvalidOperationException(news);
+            }
+        }
+
+        _accounts.SessionsEnded += () => Hear("sessions");
+        _accounts.UserDeleted += _ => Hear("user");
+        _accounts.TokensRevoked += () => Hear("tokens");
+
+        Assert.Equal(failing, Assert.Throws<InvalidOperationException>(() => _accounts.DeleteUser(ada.Id)).Message);
+
+        Assert.Equal(["sessions", "user", "tokens"], told);
+    }
+
+    [Fact]
+    public void A_camera_that_is_gone_when_the_token_is_written_makes_no_token()
+    {
+        AddCamera("gate");
+        AddCamera("yard");
+        (AccessToken old, string oldKey) = Make();
+        _cameras.Delete("yard");
+
+        Assert.Null(_tokens.Create("Second", TokenRights.Read, ["gate", "yard"], null, Ann.Id, "Ann", out TokenNotMade? why));
+        Assert.Equal(TokenNotMade.CameraUnknown, why);
+        Assert.Null(_tokens.Replace(old.Id, old.Name, TokenRights.Read, ["gate", "yard"], null, true, Ann.Id, "Ann", out why));
+        Assert.Equal(TokenNotMade.CameraUnknown, why);
+
+        Assert.Equal(old.Id, Assert.Single(_tokens.List()).Id);
+        Assert.Null(Listed(old.Id).ReplacedBy);
+        Assert.NotNull(_tokens.Verify(oldKey));
+        Assert.NotNull(_tokens.Create("Second", TokenRights.Read, ["gate"], null, Ann.Id, "Ann", out _));
+    }
+
+    [Fact]
+    public void A_replaced_token_given_another_end_is_replaced_no_more()
+    {
+        (AccessToken old, string oldKey) = Make();
+        Replace(old);
+
+        AccessToken extended = _tokens.Extend(old.Id, Start.AddDays(30))!;
+
+        Assert.Equal((Start.AddDays(30), null, "Door keypad (old)"), (extended.Expires, extended.ReplacedBy, extended.Name));
+        Assert.Null(Listed(old.Id).ReplacedBy);
+        _time.Advance(TimeSpan.FromDays(2));
+        Assert.NotNull(_tokens.Verify(oldKey));
     }
 }
