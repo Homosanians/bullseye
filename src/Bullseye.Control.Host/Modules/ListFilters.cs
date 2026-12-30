@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Modules;
 /// <summary>
 /// The filter born with a module's list: a public filter of that module (<see cref="Filter.Module"/>) whose one condition is
 /// <c>list_match</c> on the list, named after it, at the filter's own urgency, kept as the list's <c>rule_id</c>. Every step runs inside the
-/// list's own transaction: made with the list, renamed with it while it still bears the list's old name, deleted with it.
+/// list's own transaction: made with the list, renamed with it, deleted with it.
 /// </summary>
 public static class ListFilters
 {
@@ -48,18 +48,18 @@ public static class ListFilters
     }
 
     /// <summary>
-    /// Renames the list's filter to <paramref name="newName"/> while it still bears <paramref name="oldName"/>, with or without the number
-    /// <see cref="Make"/> gave it. A name a person gave it stays.
+    /// Gives the list's filter the list's name, whatever it bears: the list is the only place that names it, so a name a person gave it
+    /// when that was allowed would otherwise stay for good.
     /// </summary>
-    public static void Rename(SqliteConnection connection, SqliteTransaction transaction, string? filterId, string oldName, string newName, DateTimeOffset now)
+    public static void Rename(SqliteConnection connection, SqliteTransaction transaction, string? filterId, string listName, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (filterId is null || FilterStore.Find(connection, transaction, filterId) is not { BuiltIn: null } filter || oldName == newName || !NamedAfter(filter.Name, oldName))
+        if (filterId is null || FilterStore.Find(connection, transaction, filterId) is not { BuiltIn: null } filter)
         {
             return;
         }
 
-        string name = FreeName(connection, transaction, filter.Module, newName, filterId);
+        string name = FreeName(connection, transaction, filter.Module, listName, filterId);
         if (name == filter.Name)
         {
             return;
@@ -154,10 +154,6 @@ public static class ListFilters
         string cut = Cut(name);
         return suffix.Length == 0 ? cut : cut[..Math.Min(cut.Length, FilterLimits.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
     }
-
-    private static bool NamedAfter(string filterName, string listName) =>
-        filterName == Numbered(listName, 1)
-        || (int.TryParse(filterName[(filterName.LastIndexOf(' ') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n > 1 && filterName == Numbered(listName, n));
 
     /// <summary>The names the module's own filters have: people's filters and other modules' never stand in its way.</summary>
     private static HashSet<string> Taken(SqliteConnection connection, SqliteTransaction transaction, string? module, string? exceptId) => new(

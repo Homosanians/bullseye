@@ -181,6 +181,6 @@ they are listed under:
 - **`filterGroup` needs manifest schema 2.** The schema is `src/Bullseye.Contracts/module.schema.json`.
 
 The API gives each filter its `module` and its `group`. A module's filter cannot be renamed or
-deleted through the filters API (409, `module_filter`): that is done through its list. Its name has
+deleted through the filters API (409, `module-filter`): that is done through its list. Its name has
 to be unique only within its module. A filter whose module is not in this build is listed under
 **Shared**.

@@ -347,9 +347,8 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   list**, that list. It belongs to face recognition, not to a person, so lists of filters show it
   under **Face lists**. **Open its filter**, in the menu (**⋯**) of the list's card, leads to it. You
   can change what it matches and who it tells, but not its name, and you cannot delete it there.
-  Renaming the list renames its filter too, unless an administrator gave the filter a name of its own
-  in an earlier version. Deleting the list deletes its filter, with who followed it; its people stay
-  enrolled.
+  Renaming the list renames its filter too. Deleting the list deletes its filter, with who followed
+  it; its people stay enrolled.
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told when
   someone on the list is seen; off, you are not, and everyone else still is. It saves at once.
   Whoever made the list starts with it on. The channels and a pause are in the filter; a filter you

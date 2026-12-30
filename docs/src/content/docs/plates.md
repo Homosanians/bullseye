@@ -143,9 +143,8 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
   condition is **On a list**, that list. It belongs to licence plates, not to a person, so lists of
   filters show it under **Plate lists**. **Open its filter**, in the menu (**⋯**) of the list's
   card, leads to it. You can change what it matches and who it tells, but not its name, and you
-  cannot delete it there. Renaming the list renames its filter too (a filter you renamed yourself in
-  an earlier version keeps your name). Deleting the list deletes its filter, and its vehicles stay
-  known.
+  cannot delete it there. Renaming the list renames its filter too. Deleting the list deletes its
+  filter, and its vehicles stay known.
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told of the
   list's matches; off, you are not, and everyone else still is. It saves at once. Whoever made the
   list starts with it on. The channels and a pause are in the filter; a filter you leave and follow
