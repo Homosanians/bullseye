@@ -246,3 +246,184 @@ test('a reader takes no one off, adds no one and deletes nothing, but may follow
       .map((one) => one.textContent),
   ).toEqual(['Open its filter']);
 });
+
+const busy = () => new ApiError({ type: 'about:blank', title: 'The server is busy.', status: 503 });
+
+test('members that could not be read are not an empty list: the count stays, with a way to read them again', async () => {
+  const { api, id } = await box();
+  const again = vi.fn();
+  const user = renderCard(api, id, {
+    size: '3 people',
+    members: null,
+    unread: { error: busy(), onRetry: again },
+    add: { label: 'Add a person', onClick: vi.fn() },
+  });
+
+  expect(screen.getByText('3 people')).toBeInTheDocument();
+  expect(screen.queryByText('No one on this list yet')).toBeNull();
+  expect(screen.getByText('The list could not be read.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(again).toHaveBeenCalledOnce();
+});
+
+test('a list whose filter was deleted says it notifies no one, and leads nowhere', async () => {
+  const { api } = await box();
+  renderCard(api, 'deleted-filter');
+
+  expect(
+    await screen.findByText('Its filter was deleted, so this list notifies no one.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'More for Staff' })).toBeNull();
+});
+
+test('a subscription that could not be read is read again from the card', async () => {
+  const { api, id } = await box();
+  let refuse = true;
+  const user = renderCard(
+    {
+      ...api,
+      readMyFilterSubscription: (filterId) =>
+        refuse ? Promise.reject(busy()) : api.readMyFilterSubscription(filterId),
+    },
+    id,
+  );
+  await screen.findByText('Your subscription could not be read.');
+  expect(await notify()).toBeDisabled();
+
+  refuse = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(async () => {
+    expect(await notify()).toBeEnabled();
+  });
+});
+
+test('left on another device already, switching off here is not an error', async () => {
+  const { api, id } = await box();
+  await api.putMyFilterSubscription(id, { channels: null });
+  const user = renderCard(api, id);
+  expect(await notify()).toBeChecked();
+  await api.leaveMyFilterSubscription(id);
+
+  await user.click(await notify());
+
+  await waitFor(async () => {
+    expect(await notify()).toBeEnabled();
+    expect(await notify()).not.toBeChecked();
+  });
+  expect(await notify()).not.toHaveAttribute('title');
+});
+
+test('a pause that ended while it was off does not come back with it', async () => {
+  const { api, id } = await box();
+  await api.putMyFilterSubscription(id, {
+    channels: null,
+    pausedUntil: new Date(Date.now() + 300).toISOString(),
+  });
+  const sent = vi.fn(api.putMyFilterSubscription.bind(api));
+  const user = renderCard({ ...api, putMyFilterSubscription: sent }, id);
+  await user.click(await notify());
+  await waitFor(async () => {
+    expect(await api.getMyFilterSubscription(id)).toBeNull();
+  });
+  await new Promise((done) => setTimeout(done, 350));
+
+  await user.click(await notify());
+  await waitFor(() => {
+    expect(sent).toHaveBeenCalledOnce();
+  });
+  expect(sent.mock.calls[0]?.[1]).toMatchObject({ pausedUntil: null });
+});
+
+test('a subscription that may not be left still says that it is paused', async () => {
+  const { api, id } = await box();
+  const own = await api.putMyFilterSubscription(id, {
+    channels: null,
+    pausedUntil: new Date(Date.now() + 8 * 3_600_000).toISOString(),
+  });
+  const set: FilterSubscription = { ...own, setBy: 'admin', policy: 'mandatory', mayLeave: false };
+  renderCard(
+    {
+      ...api,
+      readMyFilterSubscription: () => Promise.resolve({ subscription: set, urgency: 'normal' }),
+    },
+    id,
+  );
+  await notify();
+  expect(screen.getByText(/^Paused until /)).toBeInTheDocument();
+  expect(screen.getByText(/may not be left/)).toBeInTheDocument();
+});
+
+test('a refused delete is read out inside its question, and asked anew it carries no old mark', async () => {
+  const { api, id } = await box();
+  const user = renderCard(api, id, {
+    remove: {
+      title: 'Delete Staff',
+      body: 'Its people stay.',
+      onConfirm: () => Promise.reject(busy()),
+    },
+  });
+  const ask = async () => {
+    await user.click(screen.getByRole('button', { name: 'More for Staff' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    return screen.findByRole('dialog', { name: 'Delete Staff' });
+  };
+  const question = await ask();
+  await user.click(within(question).getByRole('button', { name: 'Delete' }));
+  expect(
+    await within(question).findByText('Delete was not changed. The server is busy.'),
+  ).toBeInTheDocument();
+  await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+
+  expect(within(await ask()).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('title');
+});
+
+test('a delete refused after Cancel asks again with the reason, so it is never lost', async () => {
+  const { api, id } = await box();
+  let refuse: (why: Error) => void = () => undefined;
+  const user = renderCard(api, id, {
+    remove: {
+      title: 'Delete Staff',
+      body: 'Its people stay.',
+      onConfirm: () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    },
+  });
+  await user.click(screen.getByRole('button', { name: 'More for Staff' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+  const question = await screen.findByRole('dialog', { name: 'Delete Staff' });
+  await user.click(within(question).getByRole('button', { name: 'Delete' }));
+  await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  refuse(busy());
+  const again = await screen.findByRole('dialog', { name: 'Delete Staff' });
+  expect(within(again).getByRole('button', { name: 'Delete' })).toHaveAttribute(
+    'title',
+    expect.stringContaining('The server is busy.'),
+  );
+});
+
+test('the first member added leaves the focus on the way to add the next', async () => {
+  const { api } = await box();
+  const card = (members: ListCardProps['members']) => (
+    <ApiContext value={api}>
+      <ListCard
+        name="Staff"
+        filterId={null}
+        size="1 person"
+        members={members}
+        membersLabel="On Staff"
+        empty="No one on this list yet"
+        emptyIcon={UserRound}
+        add={{ label: 'Add a person', onClick: vi.fn() }}
+      />
+    </ApiContext>
+  );
+  const { rerender } = render(card([]));
+  screen.getByRole('button', { name: 'Add a person' }).focus();
+  rerender(card([{ id: 'a', name: 'Person A' }]));
+  expect(screen.getByRole('button', { name: 'Add a person' })).toHaveFocus();
+});
