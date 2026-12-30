@@ -144,7 +144,7 @@ export interface Phase1f {
   unavailableSwitch(path: string, value: unknown): string | null;
   /** A module's refusals of one of its own filter conditions, at paths inside it; none for another kind. */
   conditionErrors(condition: FilterCondition): FieldError[];
-  /** The filter groups of the modules that are on, as the box lists them. */
+  /** The filter groups of the modules that are on, as the server lists them. */
   filterGroups(): FilterListGroup[];
 }
 
