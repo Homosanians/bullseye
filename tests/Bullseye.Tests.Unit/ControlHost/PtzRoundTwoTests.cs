@@ -67,7 +67,12 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             bodies.Enqueue(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
-            return await base.SendAsync(request, cancellationToken);
+            HttpResponseMessage reply = await base.SendAsync(request, cancellationToken);
+
+            // The simulated camera answers a call that was given up on; a real connection drops it. Without this a travel cut off by its limit could still read
+            // the camera standing where the stop left it, and answer as if it had finished.
+            cancellationToken.ThrowIfCancellationRequested();
+            return reply;
         }
     }
 
@@ -275,7 +280,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_preset_travel_that_runs_past_its_own_limit_is_a_timeout_and_not_superseded()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { CallLimit = TimeSpan.FromMinutes(1), MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { CallLimit = TimeSpan.FromMinutes(1), MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero });
 
         Task<JsonElement> going = PostAsync(rig, "presets/slot:1/go", expected: HttpStatusCode.GatewayTimeout);
 
@@ -288,7 +293,8 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(rig.Responder.PtzMoving, "the preset travel never reached the camera");
 
         // The script's limit runs on the host's clock, which the test moves. So does the limit of one call, set longer here: a call still
-        // on its way when the clock jumps would else run out first, as a camera that does not answer.
+        // on its way when the clock jumps would else run out first, as a camera that does not answer. And so does the life of an idle session, left as the
+        // product has it: shorter than the jump, the stop after the limit closed the session the travel was still using, which reads as the same thing.
         rig.Host.Time.Advance(new PtzOptions().ScriptLimit + TimeSpan.FromSeconds(1));
         JsonElement timedOut = await going;
 
