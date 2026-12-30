@@ -79,7 +79,7 @@ test('a list takes a person and lets them go, and the person stays enrolled', as
   const user = renderFaces(api, 'lists');
   const card = await cardOf('Staff');
 
-  await user.click(within(card).getByRole('button', { name: 'Add a person' }));
+  await user.click(await within(card).findByRole('button', { name: 'Add a person' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add a person to Staff' });
   // Only the people not on it are offered.
   expect(within(dialog).getByRole('combobox', { name: 'Person' })).toHaveTextContent('Person B');
@@ -102,10 +102,11 @@ test("a list's break between pushes is its own or Bullseye's setting, saved from
   const api = await box();
   const user = renderFaces(api, 'lists');
   const card = await cardOf('Staff');
-  // A new list follows the setting, and says so.
-  expect(within(card).getByText("Break between pushes: Bullseye's setting")).toBeInTheDocument();
+  // A new list follows the setting: nothing of its own to say.
+  expect(within(card).queryByText(/^Break between pushes/)).toBeNull();
 
-  await user.click(within(card).getByRole('button', { name: 'Change break' }));
+  await user.click(within(card).getByRole('button', { name: 'More for Staff' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Change break' }));
   const dialog = await screen.findByRole('dialog', { name: 'Break between pushes for Staff' });
   await user.type(within(dialog).getByRole('spinbutton', { name: 'Break' }), '5');
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -356,11 +357,15 @@ test('faces at view shows the lists without a change', async () => {
     features: { faces: 'view' },
   } as const;
   // The People tab at view: people.test.tsx.
+  await api.createFaceList({ name: 'Family' });
   renderFaces(api, 'lists', viewer);
   const list = await cardOf('Staff');
   expect(within(list).queryByRole('button', { name: /Add a person/ })).toBeNull();
   expect(within(list).queryByRole('button', { name: /^Remove/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /New list/ })).toBeNull();
+  // Following the list is mine, not a change to it.
+  const family = await cardOf('Family');
+  expect(await within(family).findByRole('switch', { name: 'Notify me' })).toBeEnabled();
   cleanup();
 
   // Unknown faces are shown, but only a manager names one.

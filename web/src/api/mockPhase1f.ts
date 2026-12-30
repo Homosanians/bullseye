@@ -126,9 +126,12 @@ export interface Phase1fEnv {
   smartSearchModelMissing?: () => boolean;
   /**
    * The filter a new list is born with: made public and named as the list, its id
-   * returned; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
+   * returned, its maker following it; `kind` is what the list holds; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
    */
-  listFilter?: { make(name: string): string | null; drop(filterId: string): void };
+  listFilter?: {
+    make(name: string, kind: 'plate' | 'face'): string | null;
+    drop(filterId: string): void;
+  };
 }
 
 export interface Phase1f {
@@ -427,6 +430,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   });
   const faces = createFacesMock({
     now: env.now,
+    ...(env.listFilter && {
+      listFilter: {
+        make: (name) => env.listFilter?.make(name, 'face') ?? null,
+        drop: (filterId) => env.listFilter?.drop(filterId),
+      },
+    }),
     mayPlayBack: (camera) => env.mayPlayBack(camera),
     level: () => env.featureLevel?.('faces') ?? (env.isAdmin() ? 'manage' : 'none'),
     isOn: () => runs(moduleOf(FACES_MODULE)),
@@ -748,7 +757,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         id: newId('list'),
         name,
         members: [],
-        ruleId: env.listFilter?.make(name) ?? null,
+        ruleId: env.listFilter?.make(name, 'plate') ?? null,
       };
       lists.set(list.id, list);
       return ok(201, asList(list));

@@ -15,55 +15,15 @@
 .head {
   display: flex;
   justify-content: flex-end;
-} /* People and lists: cards in a column on a phone, side by side where there is room. */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: var(--space-3);
-}
-.actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-  color: var(--color-text-secondary);
 }
 .hint {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
-.members {
-  display: flex;
-  flex-direction: column;
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.member {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-1) 0;
-}
-.member + .member {
-  border-top: var(--border-width) solid var(--color-border);
-}
 .memberFace {
   flex: 0 0 auto;
   width: 40px;
-}
-.memberName {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* A part of a row's correction that did not take (a matched sample not removed): said on the row, in the danger colour. */

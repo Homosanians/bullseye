@@ -280,10 +280,11 @@ test('creating a list creates its filter, and the list links to it', async () =>
   const card = await screen.findByRole('region', { name: 'Blacklist' });
   const [made] = (await api.listPlateLists()).filter((list) => list.name === 'Blacklist');
   expect(made?.ruleId).toBeTruthy();
-  expect(within(card).getByRole('link', { name: 'Open its filter' })).toHaveAttribute(
-    'href',
-    filterHref(made?.ruleId ?? ''),
-  );
+  // Whoever made it follows it, and its filter is a press away.
+  expect(await within(card).findByRole('switch', { name: 'Notify me' })).toBeChecked();
+  await user.click(within(card).getByRole('button', { name: 'More for Blacklist' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Open its filter' }));
+  expect(window.location.hash).toBe(filterHref(made?.ruleId ?? ''));
 });
 
 test('a list is renamed, takes a plate, and is deleted after a confirmation', async () => {
@@ -292,7 +293,8 @@ test('a list is renamed, takes a plate, and is deleted after a confirmation', as
   const card = await screen.findByRole('region', { name: 'Staff' });
   expect(await within(card).findByText('Grey van')).toBeInTheDocument();
 
-  await user.click(within(card).getByRole('button', { name: 'Rename' }));
+  await user.click(within(card).getByRole('button', { name: 'More for Staff' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
   const rename = await screen.findByRole('dialog', { name: 'Rename Staff' });
   const name = within(rename).getByRole('textbox', { name: 'Name' });
   await user.clear(name);
@@ -307,7 +309,8 @@ test('a list is renamed, takes a plate, and is deleted after a confirmation', as
   await user.click(within(add).getByRole('button', { name: 'Add' }));
   expect(await within(renamed).findByText('Blue car')).toBeInTheDocument();
 
-  await user.click(within(renamed).getByRole('button', { name: 'Delete' }));
+  await user.click(within(renamed).getByRole('button', { name: 'More for Family' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
   const confirm = await screen.findByRole('dialog', { name: 'Delete Family' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {

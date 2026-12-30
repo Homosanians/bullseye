@@ -4,8 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { PlateList, PlateListMember } from '../../api/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
-import { ConfirmAction } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
@@ -13,7 +11,7 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
-import { filterHref } from '../../screens/events/eventsAddress';
+import { ListCard, ListCards } from '../../filters/ListCard';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
 import { usePlatesAccess } from './access';
@@ -215,26 +213,27 @@ function AddPlateDialog({
   );
 }
 
-/** One list: its vehicles, its filter, and an administrator's changes. */
-function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void }) {
+/** One list: its vehicles, whether it notifies me, and a plates manager's changes. */
+function PlateListCard({ list, onChanged }: { list: PlateList; onChanged: () => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const { canManage } = usePlatesAccess();
   const [members, setMembers] = useState<PlateListMember[] | null>(null);
+  const [unread, setUnread] = useState<unknown>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState(0);
-  const failures = useSaveFailures();
 
   useEffect(() => {
     let alive = true;
     api.listPlateListMembers(list.id).then(
       (found) => {
-        if (alive) setMembers(found);
+        if (!alive) return;
+        setMembers(found);
+        setUnread(null);
       },
-      () => {
-        if (alive) setMembers([]);
+      (refused: unknown) => {
+        if (alive) setUnread(refused);
       },
     );
     return () => {
@@ -242,102 +241,62 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
     };
   }, [api, list.id, list.memberCount, round]);
 
-  async function remove(member: PlateListMember) {
-    setRemoving(member.identityId);
-    failures.succeed(member.identityId);
-    try {
-      await api.removePlateListMember(list.id, member.identityId);
-      setRound((was) => was + 1);
-      onChanged();
-    } catch (refused) {
-      failures.fail(member.identityId, t('plates.takeOff'), reasonOf(refused));
-    } finally {
-      setRemoving(null);
-    }
-  }
-
   return (
-    <Card
-      title={list.name}
-      action={
-        canManage && (
-          <span className={styles.actions}>
-            <Button
-              variant="link"
-              onClick={() => {
-                setRenaming(true);
-              }}
-            >
-              {t('plates.rename')}
-            </Button>
-            <ConfirmAction
-              label={t('plates.delete')}
-              title={t('plates.deleteNamed', { name: list.name })}
-              confirmLabel={t('plates.delete')}
-              destructive
-              saveFailure={failures.of('delete')}
-              onConfirm={async () => {
-                failures.succeed('delete');
-                try {
-                  await api.deletePlateList(list.id);
-                  onChanged();
-                } catch (refused) {
-                  failures.fail('delete', t('plates.delete'), reasonOf(refused));
-                }
-              }}
-            >
-              {t('plates.deleteList')}
-            </ConfirmAction>
-          </span>
-        )
+    <ListCard
+      name={list.name}
+      filterId={list.ruleId}
+      size={t('plates.vehicles', { count: list.memberCount })}
+      members={
+        members?.map((member) => ({
+          id: member.identityId,
+          name: member.name ?? member.texts[0] ?? '',
+          detail: <span className={styles.plateTexts}>{member.texts.join(', ')}</span>,
+        })) ?? null
       }
-    >
-      <p className={styles.facts}>
-        <span>{t('plates.vehicles', { count: list.memberCount })}</span>
-        {list.ruleId !== null && <a href={filterHref(list.ruleId)}>{t('plates.openFilter')}</a>}
-      </p>
-      {members === null ? (
-        <SkeletonGroup label={list.name}>
-          <Skeleton width="60%" />
-        </SkeletonGroup>
-      ) : (
-        members.length > 0 && (
-          <ul className={styles.members} aria-label={t('plates.onList', { list: list.name })}>
-            {members.map((member) => (
-              <li key={member.identityId} className={styles.member}>
-                <span className={styles.what}>
-                  <span>{member.name ?? member.texts[0] ?? ''}</span>
-                  <span className={styles.plateTexts}>{member.texts.join(', ')}</span>
-                </span>
-                {canManage && (
-                  <Button
-                    variant="link"
-                    busy={removing === member.identityId}
-                    saveFailure={failures.of(member.identityId)}
-                    aria-label={t('plates.takeOffNamed', {
-                      name: member.name ?? member.texts[0] ?? '',
-                    })}
-                    onClick={() => void remove(member)}
-                  >
-                    {t('plates.takeOff')}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )
-      )}
-      {canManage && (
-        <Button
-          className={styles.cardAction}
-          onClick={() => {
+      unread={
+        unread === null
+          ? null
+          : {
+              error: unread,
+              onRetry: () => {
+                setRound((was) => was + 1);
+              },
+            }
+      }
+      membersLabel={t('plates.onList', { list: list.name })}
+      empty={t('plates.emptyList')}
+      emptyIcon={KIND_ICONS.plate}
+      {...(canManage && {
+        add: {
+          label: t('plates.addPlate'),
+          onClick: () => {
             setAdding(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('plates.addPlate')}
-        </Button>
-      )}
-      {failures.announcer}
+          },
+        },
+        onTakeOff: async (member) => {
+          await api.removePlateListMember(list.id, member.id);
+          setRound((was) => was + 1);
+          onChanged();
+        },
+        commands: [
+          {
+            value: 'rename',
+            label: t('plates.rename'),
+            onChoose: () => {
+              setRenaming(true);
+            },
+          },
+        ],
+        remove: {
+          title: t('plates.deleteNamed', { name: list.name }),
+          body: t('plates.deleteList'),
+          onConfirm: async () => {
+            await api.deletePlateList(list.id);
+            onChanged();
+          },
+        },
+      })}
+    >
       {renaming && (
         <NameDialog
           title={t('plates.renameNamed', { name: list.name })}
@@ -366,7 +325,7 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
           }}
         />
       )}
-    </Card>
+    </ListCard>
   );
 }
 
@@ -430,11 +389,11 @@ export function PlateLists() {
         (lists.length === 0 ? (
           <EmptyState icon={KIND_ICONS.plate}>{t('plates.noLists')}</EmptyState>
         ) : (
-          <div className={styles.cards}>
+          <ListCards>
             {lists.map((list) => (
-              <ListCard key={list.id} list={list} onChanged={changed} />
+              <PlateListCard key={list.id} list={list} onChanged={changed} />
             ))}
-          </div>
+          </ListCards>
         ))}
       {making && (
         <NameDialog
