@@ -25,13 +25,26 @@ public sealed record AccessToken(
     DateTimeOffset? Expires,
     DateTimeOffset? LastUsed)
 {
+    /// <summary>The id of the token that was made to take this one's place; null while none was.</summary>
+    public string? ReplacedBy { get; init; }
+
     /// <summary>The token as access control decides on it.</summary>
     public ApiToken ToApiToken() => new(Id, CreatedBy, Rights, Cameras is null ? null : CameraScope.NoneExcept(Cameras));
 
     internal bool HasExpired(DateTimeOffset now) => Expires is { } expires && now >= expires;
 }
 
-/// <summary>Why <see cref="AccessTokens.Create"/> made no token.</summary>
+/// <summary>A token made to take another's place.</summary>
+/// <param name="Token">The new token.</param>
+/// <param name="Key">Its key, known here alone.</param>
+/// <param name="Old">The token it replaces, as it was before.</param>
+public sealed record TokenReplacement(AccessToken Token, string Key, AccessToken Old)
+{
+    /// <summary>Without the key: a record's own text would tell it.</summary>
+    public override string ToString() => $"{Token.Id} in place of {Old.Id}";
+}
+
+/// <summary>Why <see cref="AccessTokens.Create"/> or <see cref="AccessTokens.Replace"/> made no token.</summary>
 public enum TokenNotMade
 {
     /// <summary>A token that is not revoked has the name.</summary>
@@ -39,6 +52,9 @@ public enum TokenNotMade
 
     /// <summary>Whoever makes it is not an active administrator, or no longer one.</summary>
     MakerIsNoAdmin,
+
+    /// <summary>The token to replace does not exist, or was revoked.</summary>
+    NothingToReplace,
 }
 
 /// <summary>
@@ -60,6 +76,9 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
 
     /// <summary>Raised after tokens were revoked, once that is committed: what a token holds open is to be looked at again.</summary>
     public event Action? Ended;
+
+    /// <summary>Raised after a token that goes on was given another end, or was replaced, once that is committed.</summary>
+    public event Action? EndMoved;
 
     /// <summary>Every token that is not revoked, expired ones too, oldest first.</summary>
     public IReadOnlyList<AccessToken> List()
@@ -131,6 +150,14 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
             return null;
         });
         return why is null ? (token, key) : null;
+    }
+
+    public TokenReplacement? Replace(string oldId, string name, TokenRights rights, IReadOnlyList<string>? cameras, DateTimeOffset? expires, bool stopNow, string by, string byName, out TokenNotMade? why)
+    {
+        why = null;
+        _ = (oldId, name, rights, cameras, expires, stopNow, by, byName);
+        EndMoved?.Invoke();
+        return null;
     }
 
     /// <summary>

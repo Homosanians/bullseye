@@ -612,4 +612,179 @@ public sealed class AccessTokensTests : IDisposable
 
         Assert.Equal([(false, true), (false, false)], live);
     }
+
+    private TokenReplacement Replace(
+        AccessToken old, bool stopNow = false, string? name = null, TokenRights rights = BothOfTheMode, IReadOnlyList<string>? cameras = null, DateTimeOffset? expires = null) =>
+        _tokens.Replace(old.Id, name ?? old.Name, rights, cameras, expires, stopNow, Ann.Id, "Ann", out TokenNotMade? why) ?? throw new InvalidOperationException($"No token: {why}.");
+
+    private AccessToken Listed(string id) => Assert.Single(_tokens.List(), token => token.Id == id);
+
+    [Fact]
+    public void The_old_token_works_for_24_hours_beside_the_new_one()
+    {
+        (AccessToken old, string oldKey) = Make();
+        int ended = 0;
+        _tokens.Ended += () => ended++;
+
+        TokenReplacement made = Replace(old, rights: TokenRights.Read, cameras: ["gate"], expires: Start.AddDays(30));
+
+        Assert.NotEqual((old.Id, oldKey), (made.Token.Id, made.Key));
+        Assert.Equal((TokenRights.Read, Start.AddDays(30)), (made.Token.Rights, made.Token.Expires));
+        Assert.Equal(["gate"], made.Token.Cameras!);
+        Assert.Equal(old.Id, made.Old.Id);
+        Assert.Equal((BothOfTheMode, Start.AddHours(24), made.Token.Id), (Listed(old.Id).Rights, Listed(old.Id).Expires, Listed(old.Id).ReplacedBy));
+        Assert.Null(Listed(made.Token.Id).ReplacedBy);
+
+        _time.Advance(TimeSpan.FromHours(24) - TimeSpan.FromTicks(1));
+        Assert.NotNull(_tokens.Verify(oldKey));
+        Assert.NotNull(_tokens.Verify(made.Key));
+        _time.Advance(TimeSpan.FromTicks(1));
+        Assert.Null(_tokens.Verify(oldKey));
+        Assert.NotNull(_tokens.Verify(made.Key));
+
+        // Nothing was revoked, so nothing held open is to be looked at again.
+        Assert.Equal(0, ended);
+    }
+
+    [Fact]
+    public void Stopping_now_refuses_the_old_token_at_once()
+    {
+        (AccessToken old, string oldKey) = Make();
+        var liveThen = new List<bool>();
+        _tokens.Ended += () => liveThen.Add(_tokens.IsLive(old.Id));
+
+        TokenReplacement made = Replace(old, stopNow: true);
+
+        Assert.Null(_tokens.Verify(oldKey));
+        Assert.NotNull(_tokens.Verify(made.Key));
+        Assert.Equal(made.Token.Id, Assert.Single(_tokens.List()).Id);
+        Assert.Equal([false], liveThen);
+        Assert.Equal("Door keypad|" + made.Token.Id, Scalar($"SELECT name || '|' || replaced_by FROM access_tokens WHERE id = '{old.Id}' AND revoked IS NOT NULL;"));
+    }
+
+    [Fact]
+    public void Replacing_never_gives_the_old_token_more_time()
+    {
+        (AccessToken ending, string endingKey) = Make("Ending", expires: Start.AddHours(3));
+        (AccessToken expired, string expiredKey) = Make("Expired", expires: Start.AddHours(1));
+        _time.Advance(TimeSpan.FromHours(2));
+
+        Replace(ending);
+        Replace(expired);
+
+        Assert.Equal(Start.AddHours(3), Listed(ending.Id).Expires);
+        Assert.Equal(Start.AddHours(1), Listed(expired.Id).Expires);
+        Assert.NotNull(_tokens.Verify(endingKey));
+        Assert.Null(_tokens.Verify(expiredKey));
+    }
+
+    [Theory]
+    [InlineData("INSERT")]
+    [InlineData("UPDATE")]
+    public void A_replacement_that_fails_leaves_the_old_token_as_it_was(string broken)
+    {
+        (AccessToken old, string oldKey) = Make(expires: Start.AddDays(30));
+        Make("Gantry tablet");
+        int ended = 0;
+        _tokens.Ended += () => ended++;
+
+        Assert.Null(_tokens.Replace(old.Id, "gantry TABLET", BothOfTheMode, null, null, true, Ann.Id, "Ann", out TokenNotMade? why));
+        Assert.Equal(TokenNotMade.NameTaken, why);
+        Assert.Throws<ArgumentException>(() => _tokens.Replace(old.Id, old.Name, TokenRights.Images, null, null, true, Ann.Id, "Ann", out _));
+        Assert.Throws<ArgumentException>(() => _tokens.Replace(old.Id, old.Name, BothOfTheMode, null, Start, true, Ann.Id, "Ann", out _));
+
+        // The disk gives out at either of the two writes: the other is undone with it.
+        Run($"CREATE TRIGGER broken BEFORE {broken} ON access_tokens BEGIN SELECT RAISE(ABORT, 'broken'); END;");
+        Assert.Throws<SqliteException>(() => Replace(old));
+        Assert.Throws<SqliteException>(() => Replace(old, stopNow: true));
+
+        Assert.Equal(("Door keypad", Start.AddDays(30), null), (Listed(old.Id).Name, Listed(old.Id).Expires, Listed(old.Id).ReplacedBy));
+        Assert.NotNull(_tokens.Verify(oldKey));
+        Assert.Equal(2, _tokens.List().Count);
+        Assert.Equal(0, ended);
+    }
+
+    [Fact]
+    public void The_new_token_takes_the_name_and_the_old_one_is_marked_old()
+    {
+        (AccessToken first, _) = Make();
+
+        TokenReplacement second = Replace(first);
+        Assert.Equal(("Door keypad", "Door keypad (old)"), (second.Token.Name, Listed(first.Id).Name));
+        Assert.Equal("Door keypad", second.Old.Name);
+
+        // Again within the day: the first one still has its mark.
+        TokenReplacement third = Replace(second.Token);
+        Assert.Equal(("Door keypad", "Door keypad (old 2)", "Door keypad (old)"), (third.Token.Name, Listed(second.Token.Id).Name, Listed(first.Id).Name));
+
+        // One marked already is not marked twice, and gives way to a new token that takes its name.
+        TokenReplacement fourth = Replace(Listed(first.Id));
+        Assert.Equal(("Door keypad (old)", "Door keypad (old 3)"), (fourth.Token.Name, Listed(first.Id).Name));
+    }
+
+    [Fact]
+    public void The_mark_of_an_old_token_is_never_cut()
+    {
+        (AccessToken longest, _) = Make(new string('a', AccessTokens.MaxNameLength));
+        (AccessToken spaced, _) = Make(new string('b', 53) + " " + new string('c', 6));
+        (AccessToken pair, _) = Make(new string('d', 53) + "\U0001F511" + "eeeee");
+
+        Replace(longest);
+        Replace(spaced);
+        Replace(pair);
+
+        Assert.Equal(new string('a', 54) + " (old)", Listed(longest.Id).Name);
+        Assert.Equal(new string('b', 53) + " (old)", Listed(spaced.Id).Name);
+        Assert.Equal(new string('d', 53) + " (old)", Listed(pair.Id).Name);
+    }
+
+    [Fact]
+    public void An_expired_token_can_be_replaced_and_a_revoked_or_unknown_one_cannot()
+    {
+        (AccessToken expired, _) = Make("Expired", expires: Start.AddHours(1));
+        (AccessToken revoked, _) = Make("Revoked");
+        _tokens.Revoke(revoked.Id);
+        _time.Advance(TimeSpan.FromHours(2));
+
+        Assert.NotNull(Replace(expired).Key);
+        foreach (string id in new[] { revoked.Id, "no-such-token" })
+        {
+            Assert.Null(_tokens.Replace(id, "New", BothOfTheMode, null, null, true, Ann.Id, "Ann", out TokenNotMade? why));
+            Assert.Equal(TokenNotMade.NothingToReplace, why);
+        }
+
+        Assert.DoesNotContain(_tokens.List(), token => token.Name == "New");
+    }
+
+    [Fact]
+    public void The_new_token_is_the_one_who_replaces_its_and_they_have_to_be_an_administrator()
+    {
+        UserRecord ada = Admin("Ada");
+        UserRecord ben = Admin("Ben");
+        (AccessToken old, string oldKey) = Make(by: ada.Id, byName: "Ada");
+
+        Assert.NotNull(_tokens.Replace(old.Id, old.Name, BothOfTheMode, null, null, false, ben.Id, "Ben", out _));
+        AccessToken made = Assert.Single(_tokens.List(), token => token.Name == old.Name);
+        Assert.Equal((ben.Id, "Ben"), (made.CreatedBy, made.CreatedByName));
+        Assert.Equal((ada.Id, "Ada"), (Listed(old.Id).CreatedBy, Listed(old.Id).CreatedByName));
+
+        _accounts.UpdateUser(ada.Id, new UserChange(Disabled: true));
+        Assert.Null(_tokens.Replace(old.Id, "Mine", BothOfTheMode, null, null, true, ada.Id, "Ada", out TokenNotMade? why));
+        Assert.Equal(TokenNotMade.MakerIsNoAdmin, why);
+        Assert.NotNull(_tokens.Verify(oldKey));
+    }
+
+    [Fact]
+    public void A_moved_end_is_told_once_it_is_written()
+    {
+        (AccessToken made, _) = Make();
+        var ends = new List<DateTimeOffset?>();
+        _tokens.EndMoved += () => ends.Add(Listed(made.Id).Expires);
+
+        _tokens.Extend(made.Id, Start.AddDays(5));
+        Assert.Null(_tokens.Extend("no-such-token", Start.AddDays(5)));
+        Replace(made);
+
+        Assert.Equal([Start.AddDays(5), Start.AddHours(24)], ends);
+    }
 }
