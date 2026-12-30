@@ -1927,6 +1927,7 @@ public static class ControlApp
         TimeApi.Map(api);
         UpdatesApi.Map(api);
         ModesApi.Map(api);
+        AccessTokensApi.Map(api);
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Faces.FacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());

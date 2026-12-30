@@ -270,7 +270,7 @@ public static class ModesApi
                     return Problems.Missing("The token");
                 }
 
-                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the mode token {revoked.Name}.");
+                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the access token {revoked.Name}.");
                 return Results.NoContent();
             })
             .WithName("RevokeModeToken")
@@ -302,7 +302,7 @@ public static class ModesApi
                 : Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
 
-        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the mode token {made.Token.Name}.");
+        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the access token {made.Token.Name}.");
 
         // The one answer that holds the secret: kept by no cache on the way.
         context.Response.Headers.CacheControl = "no-store";
