@@ -12,8 +12,9 @@ namespace Bullseye.Control.Host.Events;
 /// has is known to be of a journal that is gone. A new, empty journal in place of one that was lost is below the mark too.
 /// </summary>
 /// <remarks>
-/// The mark never falls: while the logs are refused or missing nothing is known of the journal, and it may come back. A copy taken after the
-/// last mark of a run that ended in a crash is not told.
+/// The mark never falls: while the logs are refused or missing nothing is known of the journal, and it may come back. What the mark cannot
+/// tell, writes lost with the power or both databases put back from one copy, is why the numbers also go ahead at every start
+/// (<see cref="Ahead"/>). A copy older than the last start is not covered by that: the run before went ahead from it too.
 /// </remarks>
 public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, EventStore events, TimeProvider time, ILoggerFactory loggers) : IHostedService, IDisposable
 {
@@ -31,8 +32,9 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
     private ITimer? _timer;
 
     /// <summary>
-    /// Compares the journal with the mark and raises the mark. Run once at the start, before anything writes an event: one write could
-    /// already lift an older journal to the mark and hide it.
+    /// Compares the journal with the mark, takes its numbers ahead, and raises the mark. Run once at the start, before anything writes an
+    /// event: one write could already lift an older journal to the mark and hide it. In this order: numbers taken ahead first would hide it
+    /// too, and with the mark raised last, going ahead that was itself lost leaves the journal below the mark.
     /// </summary>
     public void Settle()
     {
@@ -44,6 +46,15 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
         if (events.BecomeAnotherJournal(control.EventJournalMark()))
         {
             ControlLog.EventJournalRenamed(_logger);
+        }
+
+        try
+        {
+            events.SkipNumbers(Ahead);
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+        {
+            ControlLog.EventJournalNotAhead(_logger, error.GetType().Name);
         }
 
         Raise();

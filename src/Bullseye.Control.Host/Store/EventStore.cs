@@ -185,8 +185,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>
-    /// The journal's name and the last number it gave. The number never falls, whatever is deleted. The name tells whose numbers they are: a
-    /// new journal, and one put back from a copy (<see cref="Bullseye.Control.Host.Events.EventJournalMark"/>), has another.
+    /// The journal's name and its last number: the last one given, or left out at a start. The number never falls, whatever is
+    /// deleted. The name tells whose numbers they are: a new journal, and one put back from a copy
+    /// (<see cref="Bullseye.Control.Host.Events.EventJournalMark"/>), has another.
     /// </summary>
     public (string Journal, long Last) Changes()
     {
@@ -215,6 +216,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         command.CommandText = "UPDATE event_changes SET journal = lower(hex(randomblob(16))), last = $mark WHERE last < $mark;";
         command.Parameters.AddWithValue("$mark", mark);
         return command.ExecuteNonQuery() > 0;
+    });
+
+    /// <summary>Leaves out the next <paramref name="count"/> numbers: no change ever has them.</summary>
+    internal void SkipNumbers(long count) => database.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE event_changes SET last = last + $count;";
+        command.Parameters.AddWithValue("$count", count);
+        return command.ExecuteNonQuery();
     });
 
     /// <summary>
@@ -1050,7 +1061,7 @@ public readonly record struct KeptEvents(string CameraId, string? Source, string
 
 /// <summary>One page of the changes of events (<see cref="EventStore.ChangedAfter"/>).</summary>
 /// <param name="Items">The events in the order of their numbers, each with the number it was found by.</param>
-/// <param name="Scanned">How far the page read: the last item's number when there is more, else the last number given to any change, so
+/// <param name="Scanned">How far the page read: the last item's number when there is more, else the journal's last number, so
 /// that a reader moves past the changes its list leaves out.</param>
 /// <param name="More">Whether there are changes after this page.</param>
 public sealed record EventPage(IReadOnlyList<(BoxEvent Event, long Change)> Items, long Scanned, bool More);

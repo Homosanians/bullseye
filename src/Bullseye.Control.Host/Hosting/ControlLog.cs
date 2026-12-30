@@ -1326,4 +1326,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The last number of the event journal could not be marked in the control database ({ErrorType}); it is tried again each hour and at the next start")]
     public static partial void EventJournalNotMarked(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The numbers of the event journal could not go ahead at this start ({ErrorType}); if the last run lost writes, a program that follows the events may miss some")]
+    public static partial void EventJournalNotAhead(ILogger logger, string errorType);
 }
