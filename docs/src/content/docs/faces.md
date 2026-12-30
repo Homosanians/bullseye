@@ -349,8 +349,9 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   list deletes its filter, with who followed it; its people stay enrolled.
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told when
   someone on the list is seen; off, you are not, and everyone else still is. It saves at once.
-  Whoever made the list starts with it on. How often you are told, by which channels, and a pause
-  are in the filter.
+  Whoever made the list starts with it on. The channels and a pause are in the filter; a filter you
+  leave and follow again later starts with the usual ones. How often you are told is the list's own
+  break, below. If an administrator deletes the filter, the card says that the list notifies no one.
 - **A list's break between pushes** is under **Change break** in the card's menu: see
   [When a face list notifies](#when-a-face-list-notifies).
 - **Lists are not ranked.** A person on two lists is matched on both, and each list's filter

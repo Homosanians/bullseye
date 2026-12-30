@@ -252,6 +252,9 @@ export const english = {
       delete: 'Delete',
       takeOff: 'Remove',
       takeOffNamed: 'Remove {name} from the list',
+      filterGone: 'Its filter was deleted, so this list notifies no one.',
+      unread: 'The list could not be read.',
+      tryAgain: 'Try again',
     },
     urgency: {
       label: 'Urgency',

@@ -219,6 +219,7 @@ function PlateListCard({ list, onChanged }: { list: PlateList; onChanged: () => 
   const api = useApi();
   const { canManage } = usePlatesAccess();
   const [members, setMembers] = useState<PlateListMember[] | null>(null);
+  const [unread, setUnread] = useState<unknown>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [round, setRound] = useState(0);
@@ -227,10 +228,12 @@ function PlateListCard({ list, onChanged }: { list: PlateList; onChanged: () => 
     let alive = true;
     api.listPlateListMembers(list.id).then(
       (found) => {
-        if (alive) setMembers(found);
+        if (!alive) return;
+        setMembers(found);
+        setUnread(null);
       },
-      () => {
-        if (alive) setMembers([]);
+      (refused: unknown) => {
+        if (alive) setUnread(refused);
       },
     );
     return () => {
@@ -249,6 +252,16 @@ function PlateListCard({ list, onChanged }: { list: PlateList; onChanged: () => 
           name: member.name ?? member.texts[0] ?? '',
           detail: <span className={styles.plateTexts}>{member.texts.join(', ')}</span>,
         })) ?? null
+      }
+      unread={
+        unread === null
+          ? null
+          : {
+              error: unread,
+              onRetry: () => {
+                setRound((was) => was + 1);
+              },
+            }
       }
       membersLabel={t('plates.onList', { list: list.name })}
       empty={t('plates.emptyList')}

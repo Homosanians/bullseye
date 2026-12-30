@@ -1,5 +1,5 @@
 import { Plus, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeError } from '../screens/errors';
 import { Button } from '../components/Button';
@@ -7,6 +7,7 @@ import { Card } from '../components/Card';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
+import { LoadFailure } from '../components/LoadFailure';
 import type { ListMenuOption } from '../components/ListMenu';
 import { MenuButton } from '../components/MenuButton';
 import { useSaveFailures } from '../components/saveFailure';
@@ -14,7 +15,7 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { filterHref } from '../screens/events/eventsAddress';
 import { pausedUntilWords } from './SubscriptionFields';
-import { useFollow } from './useFollow';
+import { useFilterFollow } from './useFilterFollow';
 import styles from './ListCard.module.css';
 
 export interface ListCardMember {
@@ -36,6 +37,8 @@ export interface ListCardProps {
   note?: string | null;
   /** Null while they are read. */
   members: readonly ListCardMember[] | null;
+  /** The members could not be read: said in their place, never as an empty list. */
+  unread?: { error: unknown; onRetry: () => void } | null;
   /** Names the members for a screen reader ("On Staff"). */
   membersLabel: string;
   empty: string;
@@ -56,29 +59,24 @@ const FILTER = 'filter';
 const DELETE = 'delete';
 
 /** Notify me about the list, switched at once: my subscription to its filter. */
-function FollowSwitch({ filterId }: { filterId: string }) {
+function FollowSwitch({ follow }: { follow: ReturnType<typeof useFilterFollow> }) {
   const { t } = useTranslation('core');
-  const follow = useFollow(filterId);
   const failures = useSaveFailures();
   // The moment it was opened: the pause's words do not flicker as time passes.
   const [openedAt] = useState(() => Date.now());
   const label = t('filters.notify.me');
+  if (follow.state === 'gone') return <p className={styles.said}>{t('listCard.filterGone')}</p>;
   const locked = follow.subscription !== null && !follow.subscription.mayLeave;
-  const paused = pausedUntilWords(t, follow.subscription?.pausedUntil ?? null, openedAt);
-  const said = follow.failed
-    ? t('filters.notify.readFailed')
-    : locked
-      ? t('filters.notify.mayNotLeave')
-      : follow.on
-        ? paused
-        : null;
+  const paused = follow.on
+    ? pausedUntilWords(t, follow.subscription?.pausedUntil ?? null, openedAt)
+    : null;
   return (
     <div className={styles.follow}>
       <Switch
         label={label}
         labelPlacement="start"
         checked={follow.on}
-        disabled={!follow.loaded || follow.failed || locked}
+        disabled={follow.state !== 'read' || locked}
         saveFailure={failures.of('follow')}
         onChange={(on) => {
           if (follow.busy) return;
@@ -88,9 +86,26 @@ function FollowSwitch({ filterId }: { filterId: string }) {
           });
         }}
       />
-      {said !== null && <p className={styles.said}>{said}</p>}
+      {follow.state === 'failed' && (
+        <Unread words={t('filters.notify.readFailed')} onRetry={follow.readAgain} />
+      )}
+      {paused !== null && <p className={styles.said}>{paused}</p>}
+      {locked && <p className={styles.said}>{t('filters.notify.mayNotLeave')}</p>}
       {failures.announcer}
     </div>
+  );
+}
+
+/** A part of the card that could not be read, and the way to read it again. */
+function Unread({ words, onRetry }: { words: string; onRetry: () => void }) {
+  const { t } = useTranslation('core');
+  return (
+    <p className={styles.said}>
+      <span>{words}</span>
+      <Button variant="link" onClick={onRetry}>
+        {t('listCard.tryAgain')}
+      </Button>
+    </p>
   );
 }
 
@@ -109,6 +124,7 @@ export function ListCard({
   size,
   note = null,
   members,
+  unread = null,
   membersLabel,
   empty,
   emptyIcon,
@@ -123,9 +139,12 @@ export function ListCard({
   const [deleting, setDeleting] = useState(false);
   const [takingOff, setTakingOff] = useState<string | null>(null);
   const failures = useSaveFailures();
+  const deletion = useSaveFailures();
+  const follow = useFilterFollow(filterId);
+  const hasFilter = filterId !== null && follow.state !== 'gone';
 
   const options: ListMenuOption[] = [
-    ...(filterId === null ? [] : [{ value: FILTER, label: t('listCard.openFilter') }]),
+    ...(hasFilter ? [{ value: FILTER, label: t('listCard.openFilter') }] : []),
     ...commands.map(({ value, label }) => ({ value, label })),
     ...(remove === undefined
       ? []
@@ -133,8 +152,10 @@ export function ListCard({
   ];
   const choose = (value: string) => {
     if (value === FILTER && filterId !== null) window.location.hash = filterHref(filterId);
-    else if (value === DELETE) setAsking(true);
-    else commands.find((one) => one.value === value)?.onChoose();
+    else if (value === DELETE) {
+      deletion.succeed(DELETE);
+      setAsking(true);
+    } else commands.find((one) => one.value === value)?.onChoose();
   };
 
   async function takeOff(member: ListCardMember) {
@@ -152,19 +173,29 @@ export function ListCard({
 
   async function confirmDelete() {
     if (remove === undefined) return;
-    failures.succeed(DELETE);
+    deletion.succeed(DELETE);
     setDeleting(true);
     try {
       await remove.onConfirm();
       setAsking(false);
     } catch (refused) {
-      failures.fail(DELETE, t('listCard.delete'), describeError(refused).title);
+      deletion.fail(DELETE, t('listCard.delete'), describeError(refused).title);
+      // Cancelled while it ran: the question comes back with the reason.
+      setAsking(true);
     } finally {
       setDeleting(false);
     }
   }
 
-  const isEmpty = members !== null && members.length === 0;
+  const isEmpty = unread === null && members !== null && members.length === 0;
+  // The empty state's button leaves with it: the focus goes on to the add row, never to the page.
+  const addRow = useRef<HTMLButtonElement>(null);
+  const wasEmpty = useRef(isEmpty);
+  useEffect(() => {
+    if (wasEmpty.current && !isEmpty && document.activeElement === document.body)
+      addRow.current?.focus();
+    wasEmpty.current = isEmpty;
+  }, [isEmpty]);
   const more = t('listCard.more', { name });
   return (
     <Card
@@ -189,8 +220,12 @@ export function ListCard({
             {note !== null && <span>{note}</span>}
           </div>
         )}
-        {filterId !== null && <FollowSwitch filterId={filterId} />}
-        {members === null ? (
+        {filterId !== null && <FollowSwitch follow={follow} />}
+        {unread !== null ? (
+          <LoadFailure {...unread} inline>
+            <Unread words={t('listCard.unread')} onRetry={unread.onRetry} />
+          </LoadFailure>
+        ) : members === null ? (
           <SkeletonGroup label={name}>
             <Skeleton width="60%" />
           </SkeletonGroup>
@@ -229,7 +264,7 @@ export function ListCard({
             </ul>
             {add !== undefined && (
               <div className={styles.addRow}>
-                <Button variant="link" onClick={add.onClick}>
+                <Button variant="link" ref={addRow} onClick={add.onClick}>
                   <Icon icon={Plus} size="sm" /> {add.label}
                 </Button>
               </div>
@@ -244,13 +279,14 @@ export function ListCard({
           confirmLabel={t('listCard.delete')}
           destructive
           busy={deleting}
-          saveFailure={failures.of(DELETE)}
+          saveFailure={deletion.of(DELETE)}
           onConfirm={() => void confirmDelete()}
           onCancel={() => {
             setAsking(false);
           }}
         >
           {remove.body}
+          {deletion.announcer}
         </ConfirmDialog>
       )}
       {children}

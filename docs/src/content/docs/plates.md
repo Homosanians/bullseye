@@ -146,7 +146,9 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
   and its vehicles stay known.
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told of the
   list's matches; off, you are not, and everyone else still is. It saves at once. Whoever made the
-  list starts with it on. How often you are told, by which channels, and a pause are in the filter.
+  list starts with it on. The channels and a pause are in the filter; a filter you leave and follow
+  again later starts with the usual ones. If an administrator deletes the filter, the card says that
+  the list notifies no one.
 
 ### When a list notifies
 

@@ -3603,7 +3603,7 @@ function FeedPattern() {
         <Block
           id="empty-state"
           title="Empty state"
-          rule="A list with nothing in it (EmptyState): a muted icon, one plain line naming what is empty, built from the filter or the camera and the time it reads (Nothing from Dune yet), and at most one action that leads to something (Show all events, left out on All events). No full stop, never a loading text: a list still loading is its skeleton."
+          rule="A list with nothing in it (EmptyState): a muted icon, one plain line naming what is empty, built from the filter or the camera and the time it reads (Nothing from Dune yet), and at most one action: a link that leads to something (Show all events, left out on All events), or with an icon a button that makes the first item here (Add a person). No full stop, never a loading text: a list still loading is its skeleton."
         >
           <DoDont
             good={{

@@ -208,6 +208,7 @@ function FaceListCard({ list, onChanged }: { list: FaceList; onChanged: () => vo
   const api = useApi();
   const { canManage } = useFacesAccess();
   const [members, setMembers] = useState<FaceListMember[] | null>(null);
+  const [unread, setUnread] = useState<unknown>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [breaking, setBreaking] = useState(false);
@@ -217,10 +218,12 @@ function FaceListCard({ list, onChanged }: { list: FaceList; onChanged: () => vo
     let alive = true;
     api.listFaceListMembers(list.id).then(
       (found) => {
-        if (alive) setMembers(found);
+        if (!alive) return;
+        setMembers(found);
+        setUnread(null);
       },
-      () => {
-        if (alive) setMembers([]);
+      (refused: unknown) => {
+        if (alive) setUnread(refused);
       },
     );
     return () => {
@@ -255,6 +258,16 @@ function FaceListCard({ list, onChanged }: { list: FaceList; onChanged: () => vo
             />
           ),
         })) ?? null
+      }
+      unread={
+        unread === null
+          ? null
+          : {
+              error: unread,
+              onRetry: () => {
+                setRound((was) => was + 1);
+              },
+            }
       }
       membersLabel={t('faces.onList', { list: list.name })}
       empty={t('faces.emptyList')}
