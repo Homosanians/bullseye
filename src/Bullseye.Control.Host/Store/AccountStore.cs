@@ -1060,12 +1060,13 @@ public sealed class AccountStore
         });
         revokedTokens = revoked;
         EndedOnPurpose(ended, EndedByDeletion);
-        TellOfTokens(revoked);
         if (deleted)
         {
             UserDeleted?.Invoke(userId);
         }
 
+        // Last: what is kept of the user goes even when a listener fails to close what a token held open.
+        TellOfTokens(revoked);
         return deleted;
     }
 
@@ -1263,6 +1264,19 @@ public sealed class AccountStore
         command.Transaction = transaction;
         command.CommandText = "SELECT COUNT(*) FROM users WHERE role = 'Admin' AND status = 'active';";
         return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// True when the user exists, is an admin and is active, as the caller's transaction sees them: for a store that writes what only an
+    /// admin may, so that the check and the write are one.
+    /// </summary>
+    internal static bool IsActiveAdmin(SqliteConnection connection, SqliteTransaction transaction, string userId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM users WHERE id = $id AND role = 'Admin' AND status = 'active';";
+        command.Parameters.AddWithValue("$id", userId);
+        return command.ExecuteScalar() is not null;
     }
 
     private UserRecord? ReadOne(SqliteConnection connection, SqliteTransaction? transaction, string userId) =>

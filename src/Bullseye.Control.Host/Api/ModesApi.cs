@@ -294,9 +294,12 @@ public static class ModesApi
         }
 
         UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name, out _) is not { } made)
+        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name, out TokenNotMade? why) is not { } made)
         {
-            return Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
+            // An admin no more since the request was let in: refused as anyone who is none.
+            return why == TokenNotMade.MakerIsNoAdmin
+                ? Access.Refuse(context, context.Principal()!, AccessAction.ChangeSystemSettings, null, AccessReason.AdminOnly)
+                : Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
         }
 
         context.Record(AuditActions.SettingsChanged, $"{user.Name} made the mode token {made.Token.Name}.");

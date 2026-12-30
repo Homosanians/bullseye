@@ -36,13 +36,13 @@ public static class ModeTokenGate
     /// <summary>How long refusals from one source on one route fold into one audit row.</summary>
     private static readonly TimeSpan RefusalFold = TimeSpan.FromSeconds(60);
 
-    private static readonly object TokenKey = new();
+    private static readonly object RequestToken = new();
 
     /// <summary>The mode token the request was let in with, or null.</summary>
     public static AccessToken? ModeToken(this HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Items[TokenKey] as AccessToken;
+        return context.Items[RequestToken] as AccessToken;
     }
 
     /// <summary>
@@ -90,7 +90,7 @@ public static class ModeTokenGate
                 return;
             }
 
-            context.Items[TokenKey] = token;
+            context.Items[RequestToken] = token;
             await next(context).ConfigureAwait(false);
             return;
         }

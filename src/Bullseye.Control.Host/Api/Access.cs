@@ -236,9 +236,9 @@ public static class Access
 
     /// <summary>
     /// A refusal: the log line (with the camera id only when it is in canonical form), the measurement and the audit row, and the
-    /// 403 it answers. Every access filter refuses through here.
+    /// 403 it answers. Every access filter refuses through here, and a handler whose store found that the user may no longer do it.
     /// </summary>
-    private static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
+    internal static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
     {
         ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", reason);

@@ -101,6 +101,12 @@ public sealed class AccessTokens(ControlDatabase database, TimeProvider time)
         var token = new AccessToken(Guid.NewGuid().ToString("N"), name, rights, ids, by, byName, now, expires?.ToUniversalTime(), null);
         why = database.Write<TokenNotMade?>((connection, transaction) =>
         {
+            // First, so that someone who is no admin any more is not told which names are taken.
+            if (!AccountStore.IsActiveAdmin(connection, transaction, by))
+            {
+                return TokenNotMade.MakerIsNoAdmin;
+            }
+
             if (IsNameTaken(connection, transaction, name))
             {
                 return TokenNotMade.NameTaken;
