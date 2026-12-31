@@ -1246,8 +1246,9 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())
             {
-                // A module with identities matches its reads against its lists.
+                // A module with identities matches its reads against its lists and the identities themselves.
                 Lists = module.Identities is not null ? services.GetRequiredService<ListStore>() : null,
+                Identities = module.Identities is not null ? services.GetRequiredService<IdentityStore>() : null,
                 Places = module.Tier2!.StaticPlaces ? services.GetRequiredService<StaticPlaceStore>() : null,
             }),
         ]);

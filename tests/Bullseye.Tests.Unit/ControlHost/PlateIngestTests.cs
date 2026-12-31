@@ -442,6 +442,7 @@ public sealed class PlateIngestTests : IDisposable
     {
         Known("ZZ0000");
         string vehicle = Known("QX7-KZ93");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
         // A vehicle known by a plate with a character no camera reads comes later: the older one is the read's, as the page of reads shows it.
         Known("QX7KZ9?");
         Tier2QueuedJob job = ConfirmedCar();

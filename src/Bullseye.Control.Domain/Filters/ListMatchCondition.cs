@@ -21,8 +21,8 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
     public const string IdentitiesKey = "listIdentities";
 
     /// <summary>
-    /// The key of <c>events.data</c> set to <c>true</c> when the lists were matched by a re-index of old footage: they are recorded and
-    /// found, and push no one.
+    /// The key of <c>events.data</c> set to <c>true</c> when the lists, or the known thing it names, were matched by a re-index of old footage:
+    /// they are recorded and found, and push no one.
     /// </summary>
     public const string QuietKey = "listsQuiet";
 

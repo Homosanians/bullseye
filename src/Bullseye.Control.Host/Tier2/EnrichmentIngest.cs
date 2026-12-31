@@ -29,7 +29,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// consensus read over its surer voted one, which is kept as the raw record and drives nothing; of two consensus reads one not low wins,
 /// then the one of more frames, a tie to the later. A read whose value says it fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/> true) is
 /// low whatever its confidence. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
-/// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
+/// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>, and the known identity the text is, on a list or not, in <c>identityId</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
 /// not yet calibrated, is stored and searchable at its own confidence and named on its lists as any read, and its event says so
@@ -44,9 +44,9 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>The names of the track event's data.</summary>
     public const string TextData = Domain.Filters.TextMatchCondition.DataKey, ConfidenceData = "confidence", ListsData = Domain.Filters.ListMatchCondition.DataKey,
         EnrichmentData = Domain.Filters.TextMatchCondition.ReadKey,
-        ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = "low", ModelData = "model", ModelVersionData = "modelVersion",
+        ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = Domain.Filters.FilterEvent.LowKey, ModelData = "model", ModelVersionData = "modelVersion",
         ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey,
-        UncalibratedData = Domain.Filters.FilterEvent.UncalibratedKey;
+        UncalibratedData = Domain.Filters.FilterEvent.UncalibratedKey, IdentityData = Domain.Filters.IdentityMatchCondition.DataKey;
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -315,6 +315,7 @@ public sealed class EnrichmentIngest : ITier2Results
         }
 
         IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
+        string? known = KnownBy(text);
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
@@ -332,10 +333,17 @@ public sealed class EnrichmentIngest : ITier2Results
         if (matched.Count > 0)
         {
             data[ListIdentitiesData] = JsonSerializer.Serialize(matched.ToDictionary(match => match.ListId, match => match.IdentityId, StringComparer.Ordinal));
-            if (reindex || foundLater)
-            {
-                data[ListsQuietData] = "true";
-            }
+        }
+
+        if (known is not null)
+        {
+            // The id alone: what tells of it reads the name of the moment, so a rename is followed and a deleted one is not named.
+            data[IdentityData] = known;
+        }
+
+        if ((matched.Count > 0 || known is not null) && (reindex || foundLater))
+        {
+            data[ListsQuietData] = "true";
         }
 
         if (foundLater)
@@ -381,6 +389,12 @@ public sealed class EnrichmentIngest : ITier2Results
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, past: reindex);
         }
     }
+
+    /// <summary>The module's known identity a read's text is; null for none, and for a module without identities known by a text.</summary>
+    private string? KnownBy(string? text) =>
+        text is null || Identities is null || _module.Identities is not { } known
+            ? null
+            : ListMatcher.Known(text, Identities.MembersOf(_module.Id).Where(member => member.MemberKind == known.Member).Select(member => (member.IdentityId, member.Value)));
 
     private bool Records(string camera, string source, string kind)
     {

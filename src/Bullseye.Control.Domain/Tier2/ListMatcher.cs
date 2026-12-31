@@ -12,6 +12,18 @@ public sealed record ListMatch(string ListId, string IdentityId);
 /// </summary>
 public static class ListMatcher
 {
+    /// <summary>
+    /// The known identity a read's text is, by the same rule, on a list or not: the first of them, in the order each is first named in
+    /// <paramref name="known"/>, one of whose texts matches; null for none.
+    /// </summary>
+    public static string? Known(string? text, IEnumerable<(string IdentityId, string Text)> known)
+    {
+        ArgumentNullException.ThrowIfNull(known);
+        return string.IsNullOrEmpty(text)
+            ? null
+            : known.GroupBy(entry => entry.IdentityId, StringComparer.Ordinal).FirstOrDefault(one => one.Any(entry => EnrichmentText.Matches(entry.Text, text)))?.Key;
+    }
+
     /// <summary>The lists the read is on, each once with its first matching identity, in the order of <paramref name="entries"/>.</summary>
     public static IReadOnlyList<ListMatch> Match(string? text, IEnumerable<ListEntry> entries)
     {
