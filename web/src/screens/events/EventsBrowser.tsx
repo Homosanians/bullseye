@@ -242,7 +242,10 @@ export function EventsBrowser({
     const asked = linkedEventOf(path);
     if (asked !== null) setLink({ id: asked });
     const draft = draftOf(path, permissions.me);
-    if (draft !== null) setDrafting(draft);
+    if (draft !== null) {
+      setDrafting(draft);
+      setEditingId(null);
+    }
     if (editsFilter(path)) {
       setDrafting(null);
       setEditingId(filterIdOf(parsed.list ?? 'all'));
@@ -542,6 +545,7 @@ export function EventsBrowser({
   );
 
   const draftNew = () => {
+    setEditingId(null);
     setDrafting({ filter: newFilterDraft(permissions.me), notifyMe: false });
   };
 
