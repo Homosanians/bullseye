@@ -216,9 +216,10 @@ Each kind in `contributes.filterConditions` needs a card in the filter editor. A
   `{ "items": [{ "id": "…", "name": "…" }] }`. `route` is the page they are kept on, where a user who may
   add one is led while there is none. An id must be unique among all modules, as one filter holds the ids of
   several. They are kept with Bullseye's identities, which the module's `identities` block serves for it at
-  `read`; one with routes of its own, as face recognition, writes them there. The module must also do
+  `read`; one with routes of its own, as face recognition, writes them there, and lists the shared table
+  `identities` under `tables`. The module must also do
   `tier2` work, as that is what recognises them. A module with `identity_match` and no `byName`, or the
-  reverse, does not pass, and is off.
+  reverse, or with neither `identities` nor that table, does not pass, and is off.
   To offer **New filter** where the module shows one of them, draw `NamedFilterAction`
   (`web/src/filters/NamedFilterAction.tsx`) with its id and name.
 - **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.

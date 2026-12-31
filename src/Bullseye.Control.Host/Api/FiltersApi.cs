@@ -672,7 +672,7 @@ public static class FiltersApi
     /// notices still go, per person (rules on such filters wait until they read it per viewer).
     /// </summary>
     internal const string WhoRulesWords =
-        "A rule for everyone cannot act on a filter that asks who was seen yet: by name, or an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.";
+        "A rule for everyone cannot yet act on a filter that asks who was seen, by name or as an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.";
 
     /// <summary>The 422 of a rule on a filter that asks who was seen, at <paramref name="field"/>; null for any other filter.</summary>
     private static IResult? WhoRuleRefusal(FilterConditions? conditions, string field) =>

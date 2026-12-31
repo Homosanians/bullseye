@@ -1457,7 +1457,7 @@ export const english = {
       remove: 'Remove',
       removeNamed: 'Remove {rule}',
       asksWho:
-        'A rule for everyone cannot act on a filter that asks who was seen yet: by name, or an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.',
+        'A rule for everyone cannot yet act on a filter that asks who was seen, by name or as an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.',
     },
     jurisdiction: {
       label: 'Jurisdiction preset',
