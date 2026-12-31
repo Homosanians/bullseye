@@ -200,14 +200,18 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
   a plate you add to the vehicle counts from then on. Reads from before the vehicle was known, or from
   before this version while it was on no list, stay without its name, and the filter does not find them.
 - **The notice names the vehicle:** "Grey van, Drive", with the time, the plate and how sure the read is.
-  Only someone who may view Licence plates gets the name and the plate; anyone else the filter tells
-  gets the filter's name and the camera. A read Bullseye is not sure of tells no one.
-- **One notice at a time:** the filter's own **At most once every** is the break between notices.
+  Only someone who may view Licence plates is told. Of a shared filter that also matches in another way,
+  anyone else gets its name and the camera, never the vehicle. A read Bullseye is not sure of tells no one.
+- **Each vehicle has a break of its own,** as long as the camera's break between notices: a vehicle that
+  comes again to the same camera within it sends no second notice. What else happens on the camera does not
+  hold the vehicle's notice back, nor does another vehicle of the same filter. If you choose a time under
+  **At most once every**, it counts for the whole filter instead: at most one notice in that time.
 
 ### When a list notifies
 
-A read on a list sends a notice through the list's filter, such as "A12BC45 on Staff", with the
-camera, the time and how sure the read was, and the plate's crop as its picture.
+A read on a list sends a notice through the list's filter, such as "Grey van on Staff", with the
+camera, the time, the plate and how sure the read was, and the plate's crop as its picture. A vehicle
+without a name is told by its plate.
 
 - **Only sure reads notify.** A read below **Minimum confidence**, and any read of unknown format,
   is kept and found but never notifies.
@@ -217,7 +221,7 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
   list holds each match by its own list's break. **At most once every** in the filter's **Notify me** does
   not hold a list's matches; it holds what the filter's other conditions let through.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
-- **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
+- **Reads that can notify go first.** On a camera where a filter of a list, a plate or a name could fire, the reads run
   at once, ahead of other
   [background analysis](./modules.md#background-analysis). Even so, a notice comes a few seconds
   after the vehicle: the plate is read from the recording, about one keyframe gap later.

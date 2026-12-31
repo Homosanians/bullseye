@@ -463,6 +463,10 @@ public enum HoldReason
 /// A list match is held by neither the break nor the window: its list's own cooldown, per list, identity and camera, holds it before
 /// the coalescer is asked, so two cars of one list a minute apart are two pushes. It counts towards the hourly cap with the camera events.
 /// </para>
+/// <para>
+/// A notice about someone or something its filter names has the camera's break and the window to itself, per user, camera and the one it is
+/// about: the person or the car asked for by name is not hidden by what else moved there, nor by another one named a minute before.
+/// </para>
 /// </summary>
 public sealed class NoticeCoalescer
 {
@@ -496,8 +500,10 @@ public sealed class NoticeCoalescer
     /// camera and rule.</param>
     /// <param name="critical">True for a critical notice: always sent, carrying what was held, and leaving the break, the window and the cap as
     /// they were.</param>
+    /// <param name="about">The known person or thing the filter names and the notice is about; null for a notice of the camera's events.</param>
     public CoalesceDecision Offer(
-        string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null, bool critical = false)
+        string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null, bool critical = false,
+        string? about = null)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(trigger);
@@ -509,7 +515,7 @@ public sealed class NoticeCoalescer
             Slot? pause = null;
             if (cameraId is not null && NotificationTriggers.IsHeldByTheBreak(trigger))
             {
-                string breakKey = breakScope is null ? cameraId : cameraId + "\u0001" + breakScope;
+                string breakKey = (breakScope ?? about) is { } own ? cameraId + "\u0001" + own : cameraId;
                 if (!_breaks.TryGetValue((userId, breakKey), out pause))
                 {
                     pause = new Slot();
@@ -523,7 +529,7 @@ public sealed class NoticeCoalescer
                 }
             }
 
-            (string, string, string) key = (userId, trigger, cameraId ?? string.Empty);
+            (string, string, string) key = (userId, about is null ? trigger : trigger + "\u0001" + about, cameraId ?? string.Empty);
             if (!_slots.TryGetValue(key, out Slot? slot))
             {
                 slot = new Slot();

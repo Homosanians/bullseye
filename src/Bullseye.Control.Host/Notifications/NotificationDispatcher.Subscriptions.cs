@@ -385,7 +385,7 @@ public sealed partial class NotificationDispatcher
                     ? (TimeSpan.Zero, null)
                     : subscription.Break is { } own ? (own, filter.Id) : (_settings.Resolve(held).Settings.NotificationBreakTime, null);
                 bool critical = Urgencies.TimingLevel(subscription, subscription.Level) == NoticeLevel.Critical;
-                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical);
+                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, NamedByBoth(filter, e));
                 if (!decision.Send)
                 {
                     NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
