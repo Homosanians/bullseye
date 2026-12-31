@@ -560,6 +560,15 @@ public sealed class ReindexJobs
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : (null, null);
     }
 
+    /// <summary>The query of <see cref="Targets"/>: a camera's tracks, or every camera's, that are over and wait for no live job of the module.</summary>
+    internal const string TargetsQuery = """
+        SELECT id, camera_id, start_ms, label, weak, best_frame_at_ms FROM objects
+        WHERE source = $source AND ($camera IS NULL OR camera_id = $camera) AND start_ms >= $from AND start_ms < $to
+            AND end_ms IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = objects.id AND j.module = $module AND j.klass IN ($alert, $detection))
+        ORDER BY start_ms, id;
+        """;
+
     /// <summary>
     /// Our tracks the module reads that started in the range, each with its moments newest first: its reads' times and its best frame that
     /// fall in the range, at most the module's <see cref="ModuleTier2.Moments"/>; its start when none does. Not a track that has no end yet, nor
@@ -575,13 +584,7 @@ public sealed class ReindexJobs
         using SqliteConnection connection = _logs.Connect();
         using (SqliteCommand command = connection.CreateCommand())
         {
-            command.CommandText = """
-                SELECT id, camera_id, start_ms, label, weak, best_frame_at_ms FROM objects
-                WHERE source = $source AND ($camera IS NULL OR camera_id = $camera) AND start_ms >= $from AND start_ms < $to
-                    AND end_ms IS NOT NULL
-                    AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = objects.id AND j.module = $module AND j.klass IN ($alert, $detection))
-                ORDER BY start_ms, id;
-                """;
+            command.CommandText = TargetsQuery;
             command.Parameters.AddWithValue("$module", module);
             command.Parameters.AddWithValue("$alert", Tier2Classes.Alert);
             command.Parameters.AddWithValue("$detection", Tier2Classes.Detection);

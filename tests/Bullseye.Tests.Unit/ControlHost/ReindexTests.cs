@@ -438,6 +438,31 @@ public sealed class ReindexTests : IDisposable
         Assert.Equal(1, _reindex.Start(Camera, Module, Hour.AddMinutes(9), Hour.AddMinutes(11), Admin).Total);
     }
 
+    /// <summary>One short lookup for each track, by its own jobs: never a walk over the module's queue, which may be long.</summary>
+    [Fact]
+    public void A_tracks_live_jobs_are_looked_up_by_the_track()
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _logs.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + ReindexJobs.TargetsQuery;
+        foreach (string name in new[] { "$source", "$camera", "$from", "$to", "$module", "$alert", "$detection" })
+        {
+            command.Parameters.AddWithValue(name, "x");
+        }
+
+        var plan = new List<string>();
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        string jobs = Assert.Single(plan, step => step.StartsWith("SEARCH j ", StringComparison.Ordinal) || step.StartsWith("SCAN j", StringComparison.Ordinal));
+        Assert.Equal("SEARCH j USING INDEX tier2_jobs_by_object (object_id=?)", jobs);
+        // Pinned, as the statistics SQLite would choose by are never made.
+        Assert.Contains("INDEXED BY tier2_jobs_by_object", ReindexJobs.TargetsQuery, StringComparison.Ordinal);
+    }
+
     /// <summary>The tracks a run has jobs for.</summary>
     private List<string> ObjectsOf(ReindexRun run)
     {

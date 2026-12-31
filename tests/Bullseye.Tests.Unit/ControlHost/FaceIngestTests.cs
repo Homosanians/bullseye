@@ -277,6 +277,30 @@ public sealed class FaceIngestTests : IDisposable
         Assert.Equal(withdrawn.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal), face.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task A_corrected_name_that_a_later_look_says_again_is_told_once()
+    {
+        // The correction from Ann to Bob is quiet; a live look that says Bob again is news to whoever follows Bob, its crop no better than the best.
+        Enrol(Ann, "Ann", onList: true);
+        (string bob, _) = Enrol(Bob, "Bob", onList: true);
+        using var seen = new FaceChanges(_harness.Bus);
+        Tier2QueuedJob second = NamedThenSecondPass();
+        _faces.Accept(second, Reply(second, Crop(Bob), Crop(Bob), Crop(Bob)));
+        _jobs.Complete(second.Id);
+        BoxEvent corrected = Assert.Single(FaceEvents());
+        Assert.Equal((bob, "true"), (corrected.Data[FaceIngest.IdentityData], corrected.Data[EnrichmentIngest.ListsQuietData]));
+        Assert.True((await seen.AtLeastAsync(2))[^1].Quiet);
+
+        Tier2QueuedJob third = _jobs.Enqueue(second.ObjectId, second.CameraId, second.Module, second.Klass, second.From, second.To, second.Moments);
+        _faces.Accept(third, Reply(third, Crop(Bob) with { Quality = 0.01 }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey(EnrichmentIngest.ListsQuietData));
+        Assert.Equal(corrected.Data[EnrichmentIngest.EnrichmentData], face.Data[EnrichmentIngest.EnrichmentData]);
+        EventChange told = Assert.Single(await seen.AtLeastAsync(3), change => !change.Quiet && change.Event.Data.GetValueOrDefault(FaceIngest.IdentityData) == bob);
+        Assert.False(told.Event.Data.ContainsKey(EnrichmentIngest.ListsQuietData));
+    }
+
     /// <summary>A track whose first pass names Ann on one crop, ended, its second pass queued and claimed.</summary>
     private Tier2QueuedJob NamedThenSecondPass()
     {
