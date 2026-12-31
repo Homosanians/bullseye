@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -120,7 +121,7 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         await StreamsAsync(1, program);
 
         // It goes on from where it was, so what it missed is told to it, and it is the program that leaves it alone.
-        Assert.StartsWith("GET /api/integration/v1/events/stream?after=", _line.Asked, StringComparison.Ordinal);
+        Assert.StartsWith("GET /api/integration/v1/events/stream?after=", _line.Asked[^1], StringComparison.Ordinal);
 
         // This one is told live: it was open when the line came back. Only its start says that it is no news.
         Goes("a car that stayed");
@@ -159,6 +160,135 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task The_documented_example_leaves_a_car_that_waited_too_long_behind_work_that_hangs()
+    {
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        var never = new TaskCompletionSource();
+        int calls = 0;
+        using var stop = new CancellationTokenSource();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, (id, _) =>
+        {
+            acted.Writer.TryWrite(id);
+            return calls++ == 0 ? never.Task : Task.CompletedTask;
+        }).RunAsync(stop.Token);
+        await StreamsAsync(1, program);
+        BoxEvent hangs = Comes("the car whose work hangs");
+        Assert.Equal(hangs.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+
+        // News by a tenth of a second when it is told, and no news any more when its turn comes.
+        BoxEvent stale = Comes("a car that waits too long", start: _time.GetUtcNow() - TimeSpan.FromSeconds(59.9));
+        await ToldAsync(stale);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        BoxEvent fresh = Comes("a car that has just come");
+
+        Assert.Equal(fresh.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
+    }
+
+    [Fact]
+    public async Task The_documented_example_goes_on_after_work_that_failed()
+    {
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        using var stop = new CancellationTokenSource();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, (id, _) =>
+        {
+            acted.Writer.TryWrite(id);
+            throw new InvalidOperationException("The light does not answer.");
+        }).RunAsync(stop.Token);
+        await StreamsAsync(1, program);
+
+        foreach (string car in (string[])["the first car", "the next car"])
+        {
+            Assert.Equal(Comes(car).Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        }
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
+    }
+
+    [Fact]
+    public async Task The_documented_example_does_nothing_that_was_waiting_once_its_token_is_refused()
+    {
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, async (id, cancellation) =>
+        {
+            acted.Writer.TryWrite(id);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+        }).RunAsync(CancellationToken.None);
+        await StreamsAsync(1, program);
+        BoxEvent first = Comes("the first car");
+        Assert.Equal(first.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        await ToldAsync(Comes("a car that waits"));
+
+        AccessTokens tokens = _app.Services.GetRequiredService<AccessTokens>();
+        Assert.NotNull(tokens.Revoke(Assert.Single(tokens.List()).Id));
+
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => program.WaitAsync(Patient));
+        Assert.Contains("401", refused.Message, StringComparison.Ordinal);
+        Assert.False(acted.Reader.TryRead(out _), "It acted for a token that is refused.");
+    }
+
+    /// <summary>What no waiting mends: a name the server does not go by, a way round its proxy, an address that is not there.</summary>
+    [Theory]
+    [InlineData("400 Bad Request")]
+    [InlineData("403 Forbidden")]
+    [InlineData("404 Not Found")]
+    public async Task The_documented_example_ends_when_it_is_not_let_in_and_does_not_blame_its_token(string status)
+    {
+        _line.Answer(status);
+
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new GateLight(_line.Address, NewToken(), Gate, (_, _) => Task.CompletedTask).RunAsync(CancellationToken.None).WaitAsync(Patient));
+
+        Assert.Contains(status[..3], refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("refuses the token", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_documented_example_goes_on_from_now_when_its_cursor_is_gone()
+    {
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        using var stop = new CancellationTokenSource();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, async (id, cancellation) => await acted.Writer.WriteAsync(id, cancellation)).RunAsync(stop.Token);
+        await StreamsAsync(1, program);
+
+        // Once it has acted it has a cursor.
+        BoxEvent first = Comes("the first car");
+        Assert.Equal(first.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        _line.Cut();
+        await StreamsAsync(0, program);
+
+        // As after a copy that was put back: the server's journal is another one.
+        _app.Services.GetRequiredService<EventStore>().BecomeAnotherJournal(0);
+        _line.Mend();
+        await StreamsAsync(1, program);
+        BoxEvent next = Comes("the next car");
+
+        Assert.Equal(next.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        Assert.Equal([false, true, false], _line.Asked.Select(asked => asked.StartsWith("GET /api/integration/v1/events/stream?after=", StringComparison.Ordinal)));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
+    }
+
+    [Fact]
+    public async Task The_documented_example_waits_as_long_as_it_is_told_to()
+    {
+        // Longer than it waits of itself.
+        _line.Answer("429 Too Many Requests", "Retry-After: 8");
+        using var stop = new CancellationTokenSource();
+        long started = Stopwatch.GetTimestamp();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, (_, _) => Task.CompletedTask).RunAsync(stop.Token);
+
+        await StreamsAsync(1, program);
+
+        Assert.True(Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(7.5), "It asked again before it was to.");
+        Assert.Equal(2, _line.Asked.Count);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
+    }
+
+    [Fact]
     public async Task The_page_for_programs_holds_the_tested_example_word_for_word()
     {
         string page = Path.Combine(Repository(), "docs", "src", "content", "docs", "api.md");
@@ -190,8 +320,8 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     }
 
     // The way the server itself writes events: each is stored, and then the streams are told.
-    private BoxEvent Comes(string car, string camera = Gate, string source = AnalysisSources.ServerAnalytics) =>
-        Events.Ensure(source, CameraEventKinds.Vehicle, camera, car, EventSeverity.Info, "Seen");
+    private BoxEvent Comes(string car, string camera = Gate, string source = AnalysisSources.ServerAnalytics, DateTimeOffset? start = null) =>
+        Events.Ensure(source, CameraEventKinds.Vehicle, camera, car, EventSeverity.Info, "Seen", start);
 
     private void Changes(string car) => Events.Ensure(AnalysisSources.ServerAnalytics, CameraEventKinds.Vehicle, Gate, car, EventSeverity.Info, "Seen better");
 
@@ -213,14 +343,27 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         }
     }
 
+    /// <summary>Waits until the event has come over the line to the program.</summary>
+    private async Task ToldAsync(BoxEvent e)
+    {
+        using var patience = new CancellationTokenSource(Patient);
+        while (!_line.Told.Contains(e.Id, StringComparison.Ordinal))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), patience.Token);
+        }
+    }
+
     /// <summary>The network between the program and the server. While it is cut, whoever connects is hung up on.</summary>
     private sealed class Line : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly List<TcpClient> _ends = [];
         private readonly Lock _gate = new();
+        private readonly List<string> _asked = [];
+        private readonly StringBuilder _told = new();
         private readonly int _server;
         private bool _cut;
+        private string? _answer;
 
         public Line(int server)
         {
@@ -232,8 +375,38 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
 
         public Uri Address { get; }
 
-        /// <summary>The beginning of what was last asked over the line.</summary>
-        public string Asked { get; private set; } = string.Empty;
+        /// <summary>The beginning of each request that was made over the line.</summary>
+        public IReadOnlyList<string> Asked
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return [.. _asked];
+                }
+            }
+        }
+
+        /// <summary>All that came back over the line. The server sends its messages as they are, so an event's id can be read in it.</summary>
+        public string Told
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _told.ToString();
+                }
+            }
+        }
+
+        /// <summary>The next request is given this answer, and the server never hears of it.</summary>
+        public void Answer(string status, string header = "X-Test: 1")
+        {
+            lock (_gate)
+            {
+                _answer = $"HTTP/1.1 {status}\r\n{header}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            }
+        }
 
         public void Cut()
         {
@@ -294,15 +467,51 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
             try
             {
                 await far.ConnectAsync(IPAddress.Loopback, _server);
-                byte[] asked = new byte[4096];
-                int length = await near.GetStream().ReadAsync(asked);
-                Asked = Encoding.ASCII.GetString(asked, 0, length);
-                await far.GetStream().WriteAsync(asked.AsMemory(0, length));
-                await Task.WhenAny(near.GetStream().CopyToAsync(far.GetStream()), far.GetStream().CopyToAsync(near.GetStream()));
+                await Task.WhenAny(AskAsync(near.GetStream(), far.GetStream()), TellAsync(far.GetStream(), near.GetStream()));
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
             {
                 // Cut, or one side hung up.
+            }
+        }
+
+        // A connection may carry several requests: one that was refused leaves it open.
+        private async Task AskAsync(NetworkStream from, NetworkStream to)
+        {
+            byte[] part = new byte[4096];
+            while (await from.ReadAsync(part) is var length and > 0)
+            {
+                string text = Encoding.Latin1.GetString(part, 0, length);
+                string? answer = null;
+                if (text.StartsWith("GET /", StringComparison.Ordinal))
+                {
+                    lock (_gate)
+                    {
+                        _asked.Add(text);
+                        (answer, _answer) = (_answer, null);
+                    }
+                }
+
+                if (answer is not null)
+                {
+                    await from.WriteAsync(Encoding.ASCII.GetBytes(answer));
+                    return;
+                }
+
+                await to.WriteAsync(part.AsMemory(0, length));
+            }
+        }
+
+        private async Task TellAsync(NetworkStream from, NetworkStream to)
+        {
+            byte[] part = new byte[4096];
+            while (await from.ReadAsync(part) is var length and > 0)
+            {
+                await to.WriteAsync(part.AsMemory(0, length));
+                lock (_gate)
+                {
+                    _told.Append(Encoding.Latin1.GetString(part, 0, length));
+                }
             }
         }
     }

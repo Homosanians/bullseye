@@ -188,6 +188,74 @@ public class OpenApiDocumentTests
         Assert.Equal(["Integration"], document["tags"]!.AsArray().Select(tag => (string)tag!["name"]!));
     }
 
+    [Fact]
+    public async Task The_document_for_programs_says_which_refusals_a_route_has_and_what_is_in_them()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        // Only a route that needs a right refuses for the want of one.
+        Assert.All(Operations(document), operation => Assert.Equal(
+            RoutesTests.Routes.Single(route => route.Route == operation.Route).Needs != TokenRights.None,
+            operation.Operation["responses"]!["403"] is not null));
+
+        JsonNode problem = document["components"]!["schemas"]!["ProblemDetails"]!["properties"]!;
+        Assert.Equal("string", (string?)problem["cursor"]?["type"]);
+        Assert.Equal("string", (string?)problem["right"]?["type"]);
+        Assert.Equal(["path", "message"], problem["errors"]?["items"]?["properties"]?.AsObject().Select(field => field.Key) ?? []);
+        Assert.All(["cursor", "right", "errors"], field => Assert.False(string.IsNullOrEmpty((string?)problem[field]!["description"])));
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_names_the_headers_where_they_are_answered()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        Assert.All(Operations(document), operation =>
+        {
+            JsonObject answers = operation.Operation["responses"]!.AsObject();
+            bool picture = operation.Route.EndsWith("/image", StringComparison.Ordinal);
+            Assert.Equal(picture ? "date-time" : null, (string?)Header(answers["200"], "X-Bullseye-Picture-At")?["schema"]?["format"]);
+            Assert.Equal("integer", (string?)Header(answers["429"], "Retry-After")?["schema"]?["type"]);
+            Assert.Equal(picture ? "integer" : null, (string?)Header(answers["409"], "Retry-After")?["schema"]?["type"]);
+            Assert.Equal(picture ? "integer" : null, (string?)Header(answers["503"], "Retry-After")?["schema"]?["type"]);
+        });
+
+        static JsonNode? Header(JsonNode? answer, string name) => answer?["headers"]?[name];
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_says_what_may_be_asked()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        JsonNode mode = document["paths"]!["/api/integration/v1/mode"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!["properties"]!;
+        Assert.Equal(("string", "home, away"), ((string?)Text(mode["mode"]!["type"]), Values(mode["mode"]!)));
+        Assert.Equal(("string", "schedule, indefinite"), ((string?)Text(mode["hold"]!["type"]), Values(mode["hold"]!)));
+
+        JsonNode[] asked = [.. Operations(document).SelectMany(operation => operation.Operation["parameters"]?.AsArray() ?? []).Where(parameter => (string)parameter!["in"]! == "query").OfType<JsonNode>()];
+        Assert.Equal(["after", "at", "before", "camera", "from", "kind", "limit", "to"], asked.Select(parameter => (string)parameter["name"]!).Distinct().Order(StringComparer.Ordinal));
+        Assert.All(asked, parameter => Assert.False(string.IsNullOrEmpty((string?)parameter["description"]), $"{parameter["name"]} is not described."));
+        Assert.All(asked.Where(parameter => (string)parameter["name"]! is "from" or "to" or "at"), parameter => Assert.Equal("date-time", (string?)parameter["schema"]!["format"]));
+        JsonNode limit = asked.Single(parameter => (string)parameter["name"]! == "limit")["schema"]!;
+        Assert.Equal(("integer", "1", "100"), ((string?)Text(limit["type"]), limit["minimum"]?.ToJsonString(), limit["maximum"]?.ToJsonString()));
+
+        static JsonValue? Text(JsonNode? type) => type as JsonValue;
+        static string Values(JsonNode schema) => string.Join(", ", (schema["enum"]?.AsArray() ?? []).Select(value => (string?)value));
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_describes_the_messages_of_the_stream()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        JsonNode? message = document["components"]!["schemas"]!["IntegrationMessage"];
+        Assert.NotNull(message);
+        Assert.Equal(["type", "at", "cursor", "event", "replayed"], message["properties"]!.AsObject().Select(field => field.Key));
+        Assert.Equal(["type", "at", "cursor"], message["required"]!.AsArray().Select(field => (string)field!));
+        Assert.Contains("#/components/schemas/IntegrationEvent\"", message["properties"]!["event"]!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Contains("`IntegrationMessage`", (string?)document["paths"]!["/api/integration/v1/events/stream"]!["get"]!["description"], StringComparison.Ordinal);
+    }
+
     /// <summary>The document as an administrator downloads it, on a server that does not serve the app's own.</summary>
     private static async Task<JsonNode> DocumentForProgramsAsync()
     {
