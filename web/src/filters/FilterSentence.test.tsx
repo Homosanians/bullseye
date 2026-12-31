@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import i18n from 'i18next';
 import { afterEach, expect, test } from 'vitest';
 import type { FilterCondition } from '../api/types';
 import { FilterSentence, type FilterSentenceProps } from './FilterSentence';
@@ -20,7 +21,7 @@ function said(all: FilterCondition[] | null, props: Partial<FilterSentenceProps>
     <FilterSentence
       all={all}
       ready
-      notifies
+      notifies="on"
       cameraName={(id) => (id === 'gate' ? 'Gate' : id)}
       zoneName={(id) => (id === 'walkway' ? 'Walkway' : null)}
       thingName={(id) => NAMES.get(id) ?? null}
@@ -37,8 +38,8 @@ const VAN: FilterCondition = { kind: 'identity_match', identities: ['van'] };
 
 test('what is set comes first, then whether it notifies me', () => {
   expect(said([VAN])).toBe('Grey van, on any camera. Notifies me.');
-  expect(said([VAN], { notifies: false })).toBe('Grey van, on any camera. Does not notify me.');
-  expect(said([], { notifies: false })).toBe('Every event, on any camera. Does not notify me.');
+  expect(said([VAN], { notifies: 'off' })).toBe('Grey van, on any camera. Does not notify me.');
+  expect(said([], { notifies: 'off' })).toBe('Every event, on any camera. Does not notify me.');
 });
 
 test('people, vehicles and lists are said by name, the ones I am not shown by their number', () => {
@@ -52,11 +53,11 @@ test('people, vehicles and lists are said by name, the ones I am not shown by th
     'On Family, on any camera. Notifies me.',
   );
   expect(said([{ kind: 'list_match', lists: ['gone'] }])).toBe(
-    'On a list you are not shown, on any camera. Notifies me.',
+    'On a list you are not shown, on any camera.',
   );
   // Nothing ticked yet: it matches nothing, so no name is made up.
   expect(said([{ kind: 'identity_match', identities: [] }])).toBe(
-    'No one by name yet, on any camera. Notifies me.',
+    'No one by name yet, on any camera.',
   );
 });
 
@@ -116,4 +117,48 @@ test('while the names are read its place is kept, and what is not known is not s
   expect(said([VAN], { notifies: null })).toBe('Grey van, on any camera.');
   // Conditions this screen cannot read.
   expect(said(null)).toBe('Notifies me.');
+});
+
+test('it never says that it notifies me when nothing would come', () => {
+  expect(said([VAN], { notifies: 'noChannel' })).toBe(
+    'Grey van, on any camera. Does not notify me: no channel is on.',
+  );
+  const until = new Date(2026, 10, 7, 18, 0).toISOString();
+  expect(said([VAN], { notifies: { pausedUntil: until } })).toBe(
+    'Grey van, on any camera. Paused until 7 Nov 2026, 18:00.',
+  );
+
+  // Every name gone or hidden from me: nothing new is found, so nothing tells me.
+  const gone: FilterCondition = { kind: 'identity_match', identities: ['gone', 'hidden'] };
+  expect(said([gone])).toBe('2 you are not shown, on any camera.');
+  expect(said([VAN, { kind: 'list_match', lists: ['gone'] }])).toBe(
+    'Grey van, on a list you are not shown, on any camera.',
+  );
+  expect(said([gone], { notifies: 'off' })).toBe(
+    '2 you are not shown, on any camera. Does not notify me.',
+  );
+  // One of them is still known, or one of its groups needs none.
+  expect(said([{ kind: 'identity_match', identities: ['van', 'gone'] }])).toMatch(/Notifies me\.$/);
+  expect(said([{ kind: 'any_of', groups: [[gone], [VAN]] }])).toMatch(/Notifies me\.$/);
+  expect(said([{ kind: 'any_of', groups: [[gone], [gone]] }])).not.toMatch(/Notifies me/);
+  // Names that could not be read are not known to be gone.
+  expect(said([gone], { unread: true })).toMatch(/Notifies me\.$/);
+});
+
+test('what is left out and what is one or the other are said in the words of the language', () => {
+  const words = { not: 'filters.sentence.not', or: 'filters.sentence.or' } as const;
+  const was = { not: i18n.t(words.not, { what: '{what}' }), or: '{first} or {last}' };
+  i18n.addResource('en', 'core', words.not, 'nicht {what}');
+  i18n.addResource('en', 'core', words.or, '{first} oder {last}');
+  try {
+    expect(
+      said([
+        { kind: 'camera', include: [], leaveOut: ['gate'] },
+        { kind: 'identity_match', identities: ['van', 'person-a'] },
+      ]),
+    ).toBe('Nicht Gate, Grey van oder Person A. Notifies me.');
+  } finally {
+    i18n.addResource('en', 'core', words.not, was.not);
+    i18n.addResource('en', 'core', words.or, was.or);
+  }
 });

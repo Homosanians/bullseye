@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../api/mock';
 import type { FilterCondition, Me, ModuleInfo, SavedFilter } from '../api/types';
 import { FilterEditor, newFilterDraft } from '../filters/FilterEditor';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
+import { chooseOption } from '../test/chooseOption';
 import faces from './faces/manifest.json';
 import plates from './plates/manifest.json';
 import { MODULES_CHANGED } from './useModules';
@@ -605,4 +606,126 @@ test('what the server refuses about the lists is said on the card', async () => 
   await listBox(card, 'Face lists', 'Staff');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await within(card).findByText('Give 1 to 100 lists.')).toBeInTheDocument();
+});
+
+/** My subscription to the filter, and my channels in Settings, as the server answers them. */
+const FOLLOWED = {
+  id: 'sub-held',
+  userId: ADMIN_ME.id,
+  filterId: 'held',
+  channels: ['push'],
+  level: 'normal',
+  breakSeconds: null,
+  quietHours: null,
+  setBy: 'self',
+  setByUserId: null,
+  policy: 'may_leave',
+  pausedUntil: null as string | null,
+  mayLeave: true,
+  followsLevel: true,
+  nudge: 0,
+  urgency: 'normal' as string,
+};
+const DELIVERY = {
+  channels: { normal: ['push'], important: ['push'], critical: ['push'] } as Record<
+    string,
+    string[]
+  >,
+  quietHours: null,
+  timeZone: null,
+  boxTimeZone: 'UTC',
+  pausedUntil: null as string | null,
+  available: ['push', 'email'],
+};
+const followedBy = (
+  subscription: Partial<typeof FOLLOWED>,
+  delivery: Partial<typeof DELIVERY> | 'broken' = {},
+) => ({
+  'GET filters/held/subscription': () =>
+    json({
+      subscription: { ...FOLLOWED, ...subscription },
+      urgency: subscription.urgency ?? 'normal',
+    }),
+  'GET notifications/delivery': () =>
+    delivery === 'broken'
+      ? json({ type: 'about:blank', title: 'Broken', status: 500 }, 500)
+      : json({ ...DELIVERY, ...delivery }),
+});
+const LATER = new Date(2099, 10, 7, 18, 0).toISOString();
+
+test.each([
+  ['my channels', followedBy({}), 'Notifies me.'],
+  ['a pause of its own', followedBy({ pausedUntil: LATER }), 'Paused until 7 Nov 2099, 18:00.'],
+  ['a pause of all', followedBy({}, { pausedUntil: LATER }), 'Paused until 7 Nov 2099, 18:00.'],
+  // A critical notice goes through a pause of all, never through the filter's own.
+  [
+    'critical in a pause of all',
+    followedBy({ urgency: 'critical' }, { pausedUntil: LATER }),
+    'Notifies me.',
+  ],
+  [
+    'critical in its own pause',
+    followedBy({ urgency: 'critical', pausedUntil: LATER }),
+    'Paused until 7 Nov 2099, 18:00.',
+  ],
+  ['a pause that is over', followedBy({ pausedUntil: '2020-01-02T03:04:05Z' }), 'Notifies me.'],
+  [
+    'no channel at its level',
+    followedBy({}, { channels: { normal: [], important: ['push'], critical: ['push'] } }),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'a channel of its own that the server cannot send by',
+    followedBy({ followsLevel: false, channels: ['email'] }, { available: ['push'] }),
+    'Does not notify me: no channel is on.',
+  ],
+  // Not known is not said.
+  ['channels that could not be read', followedBy({}, 'broken'), ''],
+])('the sentence says what would come of it: %s', async (_, answers, tells) => {
+  await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers,
+  });
+  await waitFor(() => {
+    expect(sentence().textContent).toBe(`Grey van, on any camera. ${tells}`.trim());
+  });
+});
+
+test('a pause chosen in the editor is in the sentence before Save', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy({}),
+  });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Notifies me.');
+  });
+  await chooseOption('Pause', 'For 8 hours', user);
+  expect(sentence()).toHaveTextContent(/on any camera\. Paused until \d+ \w+ \d{4}, \d\d:\d\d\.$/);
+});
+
+test('a shorter time under At most once every says that each name keeps its 5 minutes', async () => {
+  const words = 'Each name tells you at most once every 5 minutes, also with a shorter time here.';
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy({ breakSeconds: 300 }),
+  });
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(notify).findByRole('combobox', { name: 'At most once every' }),
+  ).toHaveTextContent('5 min');
+  expect(within(notify).queryByText(words)).toBeNull();
+  await chooseOption('At most once every', '1 min', user);
+  expect(within(notify).getByText(words)).toBeInTheDocument();
+  cleanup();
+
+  // A filter with no name in it keeps to the time chosen.
+  await renderEditor({
+    held: [{ kind: 'label', include: ['vehicle'], leaveOut: [] }],
+    answers: followedBy({ breakSeconds: 60 }),
+  });
+  const plain = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(plain).findByRole('combobox', { name: 'At most once every' }),
+  ).toHaveTextContent('1 min');
+  expect(within(plain).queryByText(words)).toBeNull();
 });

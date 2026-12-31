@@ -91,3 +91,7 @@ export function NamedFilterAction({ id, name }: { id: string; name: string }) {
     </p>
   );
 }
+
+export function freeName(name: string, _: readonly SavedFilter[], __: string | null): string {
+  return name;
+}

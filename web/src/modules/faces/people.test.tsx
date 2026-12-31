@@ -192,12 +192,25 @@ test("the lists are changed from the card's Change and saved with Save", async (
 
 test('deleting a person asks for confirmation and names what goes', async () => {
   const api = await box();
+  await api.createFilter({
+    name: 'Person A or Person B',
+    visibility: 'private',
+    conditions: {
+      version: 1,
+      all: [{ kind: 'identity_match', identities: ['person-a', 'person-b'] }],
+    },
+  });
   const user = renderFaces(api);
   const card = await open(user, 'Person A');
 
+  await within(card).findByRole('button', { name: 'New filter for Person A' });
   await user.click(within(card).getByRole('button', { name: 'Delete' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete Person A' });
   expect(dialog).toHaveTextContent(/their 1 sample/);
+  // A filter of mine names them too.
+  expect(dialog).toHaveTextContent(
+    /Filters that name Person A stay, and find nothing new for that name\.$/,
+  );
   expect(dialog).toHaveTextContent(/every list/);
   expect(dialog).toHaveTextContent(/every sighting that named or suggested them/);
   expect(dialog).toHaveTextContent(

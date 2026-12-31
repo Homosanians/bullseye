@@ -113,16 +113,23 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
     return box.fetch(input, init);
   };
   const api = createApiClient({ fetch });
-  const view = render(
+  const sockets = fakeSockets().create;
+  const page = () => (
     <ApiContext value={api}>
       <MeContext value={options.me ?? ME}>
-        <LiveSocketContext value={fakeSockets().create}>
+        <LiveSocketContext value={sockets}>
           <Events area={area} path={path} />
         </LiveSocketContext>
       </MeContext>
-    </ApiContext>,
+    </ApiContext>
   );
-  return { ...view, box, searched, asked, coverage, user: userEvent.setup() };
+  const view = render(page());
+  /** The window takes another width, as a tablet that is turned. */
+  const turn = (width: number) => {
+    stubViewportWidth(width);
+    view.rerender(page());
+  };
+  return { ...view, turn, box, searched, asked, coverage, user: userEvent.setup() };
 }
 
 const columns = () => document.querySelector<HTMLElement>('[data-layout]');
@@ -586,6 +593,56 @@ test.each([1600, 900, 375])(
     });
   },
 );
+
+test.each([1600, 900, 375])(
+  'an address that asks for a filter that is gone says so at %i px, and opens no editor of another',
+  async (width) => {
+    renderEvents('?filter=no-such-filter&edit=1', width);
+    expect(await screen.findByText('That filter is no longer listed')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /: conditions$/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Detections stands in for it, as before.
+    await waitFor(() => {
+      expect(window.location.hash).toContain('show=detections');
+    });
+  },
+);
+
+test('a filter remembered that is gone is Detections, with no word of it', async () => {
+  window.localStorage.setItem(`bullseye.feedChoice.${ME.id}`, 'filter:no-such-filter');
+  renderEvents('', 1600);
+  await waitFor(() => {
+    expect(current()).not.toBeNull();
+  });
+  expect(screen.queryByText('That filter is no longer listed')).toBeNull();
+});
+
+test('a tablet that is turned goes on with the filter being edited, and never opens one that was closed', async () => {
+  const editor = () => screen.queryByRole('region', { name: 'Front door people: conditions' });
+  const { user, turn } = renderEvents('?filter=rule-door&edit=1', 820);
+  const dialog = await screen.findByRole('dialog', { name: 'Front door people' });
+  // Turned while it is open: the same filter is edited in the middle column.
+  turn(1180);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(editor()).toBeInTheDocument();
+  turn(820);
+  expect(await screen.findByRole('dialog', { name: 'Front door people' })).toBeInTheDocument();
+  expect(dialog).not.toBeInTheDocument();
+
+  // Closed as a dialog, it stays closed in the column.
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  turn(1180);
+  expect(screen.queryByRole('button', { name: 'Back to the results' })).toBeNull();
+
+  // Opened in the column and left there, it is no dialog after a turn.
+  await user.click(screen.getByRole('button', { name: 'Edit Front door people' }));
+  await user.click(await screen.findByRole('button', { name: 'Back to the results' }));
+  turn(820);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
 
 test('New filter by name with Notify me turned off is saved without telling me', async () => {
   const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);

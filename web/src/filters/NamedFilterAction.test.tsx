@@ -5,7 +5,8 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import type { FilterCondition, FilterSubscription, SavedFilter } from '../api/types';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
-import { NamedFilterAction } from './NamedFilterAction';
+import { NamedFilterAction, freeName } from './NamedFilterAction';
+import { NamedFiltersStay } from './NamedFiltersStay';
 
 /*
  * New filter where a person or a vehicle is shown: it opens the editor with them ticked, or the
@@ -63,6 +64,7 @@ function renderAction(
   filters: SavedFilter[] | 'broken' | 'slow',
   others: SavedFilter[] = [],
   followed: readonly string[] | 'broken' = [],
+  me = ADMIN_ME,
 ) {
   asked.length = 0;
   const api = createApiClient({
@@ -86,8 +88,9 @@ function renderAction(
   });
   render(
     <ApiContext value={api}>
-      <AsAdmin>
+      <AsAdmin me={me}>
         <NamedFilterAction id="van" name="Grey van" />
+        <NamedFiltersStay id="van" name="Grey van" />
       </AsAdmin>
     </ApiContext>,
   );
@@ -161,4 +164,63 @@ test('nothing is offered until my filters are read, and New filter when they can
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'New filter for Grey van' })).toBeInTheDocument();
   });
+});
+
+test('a second New filter for the same thing takes a free name of mine, whatever the letters', async () => {
+  const camera: FilterCondition = { kind: 'camera', include: ['gate'], leaveOut: [] };
+  const named = (name: string, extra: Partial<SavedFilter> = {}) =>
+    filter(name, [VAN, camera], { name, ...extra });
+  const nameAsked = async (filters: SavedFilter[], others: SavedFilter[] = []) => {
+    const user = renderAction(filters, others);
+    await user.click(await screen.findByRole('button', { name: 'New filter for Grey van' }));
+    cleanup();
+    return new URLSearchParams(window.location.hash.split('?')[1]).get('newFilterName');
+  };
+  expect(await nameAsked([named('grey VAN')])).toBe('Grey van 2');
+  expect(await nameAsked([named('Grey van'), named('Grey van 2'), named('Grey van 4')])).toBe(
+    'Grey van 3',
+  );
+  // A shared one, a list's own and another user's take no name of mine.
+  expect(
+    await nameAsked(
+      [
+        named('Grey van', { visibility: 'public', ownerUserId: null }),
+        named('Grey van', { visibility: 'public', ownerUserId: null, module: 'plates' }),
+      ],
+      [named('Grey van', { ownerUserId: 'someone' })],
+    ),
+  ).toBe('Grey van');
+});
+
+test('a free name of a long one is no longer than a name may be', () => {
+  const long = 'Grey van '.repeat(9).trim().slice(0, 60).trimEnd();
+  const free = freeName(long, [filter('long', [VAN], { name: long })], ADMIN_ME.id);
+  expect(free).toHaveLength(60);
+  expect(free).toMatch(/ 2$/);
+});
+
+/** What the question before a deletion says of the filters that name the thing. */
+async function staySaid(
+  filters: Parameters<typeof renderAction>[0],
+  others: SavedFilter[] = [],
+  me = ADMIN_ME,
+) {
+  renderAction(filters, others, [], me);
+  await screen.findByRole('button', { name: /filter for Grey van$/ });
+  const said = screen.queryByText(
+    'Filters that name Grey van stay, and find nothing new for that name.',
+  );
+  cleanup();
+  return said !== null;
+}
+
+test('before a deletion the filters that name the thing are said, or that there may be some', async () => {
+  const both: FilterCondition = { kind: 'identity_match', identities: ['van', 'person-a'] };
+  expect(await staySaid([filter('mine', [both])])).toBe(true);
+  expect(await staySaid([], [filter('theirs', [VAN], { ownerUserId: 'someone' })])).toBe(true);
+  // An administrator sees every filter, so none means none.
+  expect(await staySaid([filter('other', [{ kind: 'list_match', lists: ['l'] }])])).toBe(false);
+  // Someone else cannot know of other users' own filters, nor anyone of what was not read.
+  expect(await staySaid([], [], { ...ADMIN_ME, isAdmin: false })).toBe(true);
+  expect(await staySaid('broken')).toBe(true);
 });
