@@ -57,9 +57,8 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
       "Settings › Modes' EmptyState words (modes.filtersNone, ModeFiltersCard)",
     'No token yet': "Settings › Modes' EmptyState words (modes.tokensNone, ModeTokensCard)",
     'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
-    'No lists yet': "On a list's EmptyState words (filters.onList.none, ListsCard)",
-    'No people you are shown yet':
-      "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
+    'No lists yet': "On a list's EmptyState words (filters.onList.none, NamedCard)",
+    'None added yet': "By name's EmptyState words (filters.byName.none, NamedCard)",
     'No one on this list yet': "a face list card's EmptyState words (faces.emptyList, ListCard)",
     'No vehicles on this list yet':
       "a plate list card's EmptyState words (plates.emptyList, ListCard)",

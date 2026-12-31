@@ -8,7 +8,7 @@ import {
   isFact,
   keptAsIs,
   leastScoreOf,
-  listsIn,
+  namedIn,
   newFact,
   picksOf,
   timeOf,
@@ -16,7 +16,7 @@ import {
   withPicks,
   withSearch,
   withTime,
-  withoutLists,
+  withoutNamed,
 } from './filterDraft';
 
 const DOOR: FilterCondition[] = [
@@ -165,20 +165,27 @@ test('a copy goes without the lists left out, and is none at all where a conditi
   const on = (...lists: string[]): FilterCondition => ({ kind: 'list_match', lists });
   const unknown: FilterCondition = { kind: 'unknown_face' };
   const hidden = new Set(['l-hidden']);
-  expect(withoutLists(of(on('l-a', 'l-hidden')), hidden)).toEqual(of(on('l-a')));
+  expect(withoutNamed(of(on('l-a', 'l-hidden')), hidden)).toEqual(of(on('l-a')));
   // Without its lists, "the gate, on that list" would be everything at the gate.
   expect(
-    withoutLists(of({ kind: 'camera', include: ['gate'], leaveOut: [] }, on('l-hidden')), hidden),
+    withoutNamed(of({ kind: 'camera', include: ['gate'], leaveOut: [] }, on('l-hidden')), hidden),
   ).toBeNull();
   // In an OR group the branch that finds nothing goes, and the group with its last branch.
   expect(
-    withoutLists(of({ kind: 'any_of', groups: [[on('l-hidden')], [unknown]] }), hidden),
+    withoutNamed(of({ kind: 'any_of', groups: [[on('l-hidden')], [unknown]] }), hidden),
   ).toEqual(of({ kind: 'any_of', groups: [[unknown]] }));
-  expect(withoutLists(of({ kind: 'any_of', groups: [[on('l-hidden')]] }), hidden)).toBeNull();
+  expect(withoutNamed(of({ kind: 'any_of', groups: [[on('l-hidden')]] }), hidden)).toBeNull();
   // Nothing hidden, nothing changed; a card with nothing ticked yet is left for the save to refuse.
-  expect(withoutLists(of(on('l-a'), on()), hidden)).toEqual(of(on('l-a'), on()));
-  expect(listsIn(of(on('l-a'), { kind: 'any_of', groups: [[on('l-b', 'l-a')]] }).all)).toEqual([
+  expect(withoutNamed(of(on('l-a'), on()), hidden)).toEqual(of(on('l-a'), on()));
+  expect(namedIn('list_match', of(on('l-a'), { kind: 'any_of', groups: [[on('l-b', 'l-a')]] }).all)).toEqual([
     'l-a',
     'l-b',
   ]);
+  // People and things go the same way, by their ids.
+  const who = (...identities: string[]): FilterCondition => ({ kind: 'identity_match', identities });
+  expect(withoutNamed(of(on('l-a'), who('p-a', 'l-hidden')), hidden)).toEqual(
+    of(on('l-a'), who('p-a')),
+  );
+  expect(withoutNamed(of(on('l-a'), who('l-hidden')), hidden)).toBeNull();
+  expect(namedIn('identity_match', of(on('l-a'), who('p-a')).all)).toEqual(['p-a']);
 });
