@@ -521,14 +521,16 @@ public sealed class StreamTests
         await using IntegrationWorld world = await StartAsync(modules: false);
         long before = world.Events.Changes().Last;
         var socket = new BlockingSocket(sends: 1);
-        await using Served served = Serve(world, socket, before, before, TokenRights.Read);
+        // A clock for the stream alone: the other services of the host start and end timers on theirs whenever they come to it.
+        var clock = new ManualTimeProvider(world.Host.Time.GetUtcNow());
+        await using Served served = Serve(world, socket, before, before, TokenRights.Read, streamTime: clock);
         await socket.SentAsync();
         await socket.WaitingAsync();
-        await world.Host.Time.UntilAsync(time => time.ActiveTimers >= served.TimersBefore + 2);
+        await clock.UntilAsync(time => time.ActiveTimers == 1);
 
-        world.Host.Time.Advance(IntegrationStream.SendWithin - TimeSpan.FromMilliseconds(1));
+        clock.Advance(IntegrationStream.SendWithin - TimeSpan.FromMilliseconds(1));
         Assert.Null(socket.CloseCode);
-        world.Host.Time.Advance(TimeSpan.FromMilliseconds(1));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
 
         // It takes the message after all, in the moment it is given before the line is cut, and is told why it is closed.
         socket.Allow(1);
@@ -681,7 +683,7 @@ public sealed class StreamTests
     }
 
     /// <summary>A stream served to a socket of the test's own.</summary>
-    internal sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
+    internal sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -694,22 +696,25 @@ public sealed class StreamTests
 
     /// <param name="cameras">The token's cameras; null for all of them.</param>
     /// <param name="watchTime">The clock of the watch over the token, when it is not the world's.</param>
+    /// <param name="streamTime">The clock of the stream, when it is not the world's.</param>
     /// <param name="threadFree">Called when the stream first gives back the thread it was begun on.</param>
     /// <param name="aborted">Cancelled when the line is gone; the test can always end it by <see cref="Served.Aborted"/>.</param>
     internal static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null,
-        IReadOnlyList<string>? cameras = null, TimeProvider? watchTime = null, Action? threadFree = null, CancellationToken aborted = default, CancellationToken stopping = default)
+        IReadOnlyList<string>? cameras = null, TimeProvider? watchTime = null, TimeProvider? streamTime = null, Action? threadFree = null, CancellationToken aborted = default, CancellationToken stopping = default)
     {
-        int timers = world.Host.Time.ActiveTimers;
         string token = world.Token(rights, cameras, expires).Token.Id;
         var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, watchTime ?? world.Host.Time);
         var gone = CancellationTokenSource.CreateLinkedTokenSource(aborted);
         Task serving = Task.Run(() =>
         {
-            Task served = world.Host.Services.GetRequiredService<IntegrationStream>()
+            IntegrationStream stream = streamTime is null
+                ? world.Host.Services.GetRequiredService<IntegrationStream>()
+                : ActivatorUtilities.CreateInstance<IntegrationStream>(world.Host.Services, streamTime);
+            Task served = stream
                 .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, gone.Token, stopping);
             threadFree?.Invoke();
             return served;
         });
-        return new Served(serving, watch, token, gone, timers);
+        return new Served(serving, watch, token, gone);
     }
 }
