@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Control;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -191,16 +192,71 @@ public class ModuleContributionTests
         idle["contributes"]!["filterConditions"] = new JsonArray("list_match", "text_match");
         Assert.Contains(ProblemsOf(idle), problem => problem.Contains("declares byName but does not contribute the filter condition identity_match", StringComparison.Ordinal));
 
-        // With neither identities of the core's nor rows of its own among them, it knows no one to name.
-        JsonObject empty = ModuleManifestTests.Plates();
-        empty.Remove("identities");
-        empty["tables"] = new JsonArray([.. empty["tables"]!.AsArray().Where(table => (string?)table!["table"] != "identities").Select(table => table!.DeepClone())]);
-        Assert.Contains(ProblemsOf(empty), problem => problem.Contains("contributes the filter condition identity_match but declares no identities and no identities table", StringComparison.Ordinal));
-
         // Its known things are the ones the core serves for it, when the core does.
         JsonObject elsewhere = ModuleManifestTests.Plates();
         elsewhere["contributes"]!["byName"]!["read"] = "cars";
         Assert.Contains(ProblemsOf(elsewhere), problem => problem.Contains("reads its known things at cars, but its identities are served at vehicles", StringComparison.Ordinal));
+    }
+
+    /// <summary>A module that names known things, as one that Bullseye's shared ingest reads for is; <paramref name="change"/> takes a part from it.</summary>
+    private static JsonObject Naming(Action<JsonObject> change)
+    {
+        JsonObject manifest = ModuleManifestTests.Plates();
+        change(manifest);
+        return manifest;
+    }
+
+    [Fact]
+    public void A_module_that_names_known_things_can_tell_of_one_or_does_not_pass()
+    {
+        // The shared ingest names a read by the text of the module's identities, on an event of our detector's: without any of the three no
+        // filter by name could ever tell of it. The shared table alone is rows that nothing matches a read with.
+        Assert.Contains(ProblemsOf(Naming(manifest => manifest.Remove("identities"))),
+            problem => problem.Contains("contributes the filter condition identity_match but declares no identities", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(Naming(manifest => manifest["tier2"]!["text"] = false)),
+            problem => problem.Contains("contributes the filter condition identity_match but reads no text", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(Naming(manifest =>
+        {
+            manifest["eventKinds"] = new JsonArray("system.plate");
+            manifest["tier2"]!["event"] = "system.plate";
+        })), problem => problem.Contains("contributes the filter condition identity_match but its reads make no server_analytics event", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(Naming(manifest =>
+        {
+            manifest["tier2"]!.AsObject().Remove("event");
+            manifest["tier2"]!["enrichesObjectEvent"] = true;
+        })), problem => problem.Contains("contributes the filter condition identity_match but its reads make no server_analytics event", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_module_with_an_ingest_of_its_own_needs_no_text_but_a_table_of_whom_it_knows_and_an_event()
+    {
+        JsonObject Own(Action<JsonObject> change) => Naming(manifest =>
+        {
+            manifest.Remove("identities");
+            manifest["contributes"]!["filterConditions"] = new JsonArray("list_match", "identity_match");
+            manifest["tier2"]!["text"] = false;
+            manifest["tier2"]!["ownIngest"] = true;
+            change(manifest);
+        });
+
+        Assert.Empty(Load(("m.json", Own(_ => { }))).Failed);
+        Assert.Contains(ProblemsOf(Own(manifest => manifest["tables"] = new JsonArray([.. manifest["tables"]!.AsArray().Where(table => (string?)table!["table"] != "identities").Select(table => table!.DeepClone())]))),
+            problem => problem.Contains("contributes the filter condition identity_match but declares no identities and no identities table", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(Own(manifest =>
+        {
+            manifest["eventKinds"] = new JsonArray("system.plate");
+            manifest["tier2"]!["event"] = "system.plate";
+        })), problem => problem.Contains("its reads make no server_analytics event", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_module_says_it_has_an_ingest_of_its_own_where_the_host_has_one()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        IReadOnlyList<Bullseye.Control.Host.Tier2.ITier2Results> results = host.Services.GetRequiredService<IReadOnlyList<Bullseye.Control.Host.Tier2.ITier2Results>>();
+
+        Assert.Equal(results.Where(each => each is not Bullseye.Control.Host.Tier2.EnrichmentIngest).Select(each => each.ModuleId).Order(StringComparer.Ordinal),
+            host.Services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is { OwnIngest: true }).Select(module => module.Id).Order(StringComparer.Ordinal));
     }
 
     [Theory]
