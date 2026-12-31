@@ -1,10 +1,11 @@
-import { Camera, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
+import { Camera, KeyRound, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
   AUDIT_ACTIONS,
   EVENT_SEVERITIES,
+  type AccessToken,
   type AuditEntryModel,
   type AuditQuery,
   type BoxEventModel,
@@ -89,7 +90,7 @@ interface Filters {
   kinds: readonly string[];
   actions: readonly string[];
   outcomes: readonly string[];
-  /** The audit tab's one user, by id (the server's `actor`); empty is anyone, the server included. */
+  /** The audit tab's one user or access token, by id (the server's `actor`); empty is anyone, the server included. */
   actor: string;
   cameras: readonly string[];
   /** Every camera was cleared: nothing is listed until one is ticked again (ticked = shown). */
@@ -281,11 +282,13 @@ const eventGlyph = (event: BoxEventModel) =>
 function auditGlyph(entry: AuditEntryModel) {
   if (entry.actorKind === 'user') return <Glyph icon={User} word="User" />;
   if (entry.actorKind === 'share') return <Glyph icon={Link2} word="Share link" />;
+  if (entry.actorKind === 'token') return <Glyph icon={KeyRound} word="Access token" />;
   return <Glyph icon={Server} word="Server" />;
 }
 
 function actorName(entry: AuditEntryModel): string {
   if (entry.actorName) return entry.actorName;
+  if (entry.actorKind === 'token') return 'Access token';
   return entry.actorKind === 'share' ? 'Share link' : 'Server';
 }
 
@@ -462,6 +465,8 @@ function LogsView({ path }: ScreenProps) {
   // The audit tab's User filter picks from the box's users; the id goes to the server, so a name's
   // case never matters. A deleted user is not listed, and the entries do not carry ids.
   const [users, setUsers] = useState<UserSummary[]>([]);
+  // A link from Settings › API opens the lines of one access token: the tokens give its name.
+  const [tokens, setTokens] = useState<AccessToken[]>([]);
   const auditTab = tab === 'audit';
   useEffect(() => {
     if (!auditTab) return;
@@ -472,19 +477,26 @@ function LogsView({ path }: ScreenProps) {
       },
       () => undefined,
     );
+    api.listAccessTokens().then(
+      (list) => {
+        if (current) setTokens(list);
+      },
+      () => undefined,
+    );
     return () => {
       current = false;
     };
   }, [api, auditTab]);
   const userOptions = useMemo(() => {
     const named = users.map((each) => ({ value: each.id, label: each.name }));
-    // A link's user the box no longer lists still shows as chosen, by its id.
+    // A link's token shows by its name, and an actor the server no longer lists by its id.
+    const token = tokens.find((each) => each.id === filters.actor);
     const unknown =
       filters.actor === '' || users.some((each) => each.id === filters.actor)
         ? []
-        : [{ value: filters.actor, label: filters.actor }];
+        : [{ value: filters.actor, label: token?.name ?? filters.actor }];
     return [{ value: '', label: 'Anyone' }, ...named, ...unknown];
-  }, [users, filters.actor]);
+  }, [users, tokens, filters.actor]);
 
   const cameraNames = useMemo(
     () => new Map(devices.map((device) => [device.id, device.name])),
