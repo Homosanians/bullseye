@@ -4,8 +4,8 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
-import { createMockControlPlane } from '../../api/mock';
-import type { Me, UserCreated } from '../../api/types';
+import { createMockControlPlane, type MockOptions } from '../../api/mock';
+import type { AccessToken, Me, UserCreated } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
 import { Settings } from '../Settings';
@@ -24,8 +24,9 @@ afterEach(() => {
 /** The users page against the mocked box, with every request noted. */
 function renderUsers(
   intercept?: (method: string, url: string, answer: Response) => Promise<Response>,
+  options: MockOptions = {},
 ) {
-  const box = createMockControlPlane(Date.now(), {});
+  const box = createMockControlPlane(Date.now(), options);
   const requests: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
@@ -548,4 +549,129 @@ test('leaving the settings with an unsaved user panel asks first', async () => {
   expect(within(ask).getByText(/open user panel are lost/)).toBeInTheDocument();
   await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
   expect(screen.getByRole('form', { name: 'User Ann' })).toBeInTheDocument();
+});
+
+/*
+ * An administrator's access tokens go with them: for good when they are deleted or are no administrator any more, and for as long as
+ * they are disabled. Nobody ends five programs without being told.
+ */
+
+const TEAM: MockOptions = { accessTokens: 'team' };
+const NAMED = 'Door panel, Hall display, Night report and 2 more';
+
+test('deleting an administrator says which access tokens end with them', async () => {
+  renderUsers(undefined, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Cleo?' });
+  await waitFor(() => {
+    expect(ask).toHaveTextContent(
+      `5 access tokens they made are revoked for good: ${NAMED}. The programs using them are cut off.`,
+    );
+  });
+});
+
+test('disabling one says which stop until they are enabled again', async () => {
+  renderUsers(undefined, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await waitFor(() => {
+    expect(ask).toHaveTextContent(`5 access tokens they made stop working until then: ${NAMED}.`);
+  });
+});
+
+test("lowering an administrator's level asks first, naming the tokens it ends", async () => {
+  const { requests } = renderUsers(undefined, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  expect(ask).toHaveTextContent(`5 access tokens they made are revoked for good: ${NAMED}.`);
+  expect(requests.some((one) => one.startsWith('PATCH'))).toBe(false);
+
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  expect(requests.some((one) => one.startsWith('PATCH'))).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(
+    within(
+      await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' }),
+    ).getByRole('button', { name: 'Save' }),
+  );
+  await waitFor(() => {
+    expect(requests).toContain('PATCH api/v1/users/cleo');
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+test('another change to an administrator asks nothing', async () => {
+  const { requests } = renderUsers(undefined, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(
+    within(form).getByRole('textbox', { name: 'E-mail (optional)' }),
+    'cleo@example.com',
+  );
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(requests).toContain('PATCH api/v1/users/cleo');
+  });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('with no token of theirs nothing is said of tokens, and lowering the level asks nothing', async () => {
+  const { requests } = renderUsers(async (method, url, answer) => {
+    if (method !== 'GET' || !url.endsWith('/access-tokens')) return answer;
+    const { items } = (await answer.json()) as { items: AccessToken[] };
+    return Response.json({ items: items.filter((token) => token.createdById !== 'cleo') });
+  }, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await waitFor(() => {
+    expect(requests).toContain('GET api/v1/access-tokens');
+  });
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Cleo?' });
+  expect(ask).not.toHaveTextContent('token');
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(requests).toContain('PATCH api/v1/users/cleo');
+  });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('when the tokens cannot be read it says that there may be some, and lowering the level still asks', async () => {
+  const { requests } = renderUsers(
+    (method, url, answer) =>
+      method === 'GET' && url.endsWith('/access-tokens')
+        ? Promise.reject(new TypeError('down'))
+        : Promise.resolve(answer),
+    TEAM,
+  );
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Cleo?' });
+  expect(ask).toHaveTextContent('Any access tokens they made are revoked for good.');
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  expect(requests.some((one) => one.startsWith('PATCH'))).toBe(false);
+});
+
+test('one who is no administrator has made no token, and the server is not asked', async () => {
+  const { requests } = renderUsers(undefined, TEAM);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  expect(await screen.findByRole('dialog', { name: 'Delete Ann?' })).not.toHaveTextContent('token');
+  expect(requests).not.toContain('GET api/v1/access-tokens');
 });

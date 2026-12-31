@@ -242,3 +242,42 @@ test('on a phone the list keeps the name and the end, and the panel says the res
   const panel = await screen.findByRole('dialog', { name: 'Gate opener' });
   expect(factOf(panel, 'Cameras')).toBe('Gate');
 });
+
+test('a token whose maker is disabled says so in the list, and its panel names them and where they are enabled', async () => {
+  const user = userEvent.setup();
+  renderApi(undefined, listing({ makerActive: false, createdBy: 'Cleo' }));
+  expect(within(await rowOf('Home automation')).getByText('Stopped')).toBeInTheDocument();
+  const panel = await openPanel('Home automation', user);
+  expect(panel).toHaveTextContent(
+    'Every request with this token is refused while Cleo is disabled. Enable them in Users & Access',
+  );
+  expect(within(panel).getByRole('link', { name: 'Users & Access' })).toHaveAttribute(
+    'href',
+    '#/settings/users',
+  );
+});
+
+test('an active maker is not spoken of', async () => {
+  const user = userEvent.setup();
+  renderApi();
+  expect(within(await rowOf('Home automation')).queryByText('Stopped')).not.toBeInTheDocument();
+  expect(await openPanel('Home automation', user)).not.toHaveTextContent('is disabled');
+});
+
+test('an expired token of a disabled maker says that it expired: enabling them would not bring it back', async () => {
+  renderApi(
+    undefined,
+    listing({ makerActive: false, expires: new Date(Date.now() - 86_400_000).toISOString() }),
+  );
+  const row = within(await rowOf('Home automation'));
+  expect(row.getByText('Expired')).toBeInTheDocument();
+  expect(row.queryByText('Stopped')).not.toBeInTheDocument();
+});
+
+test('a refusal in the panel says that Replace gives the token more', async () => {
+  const user = userEvent.setup();
+  renderApi();
+  expect(await openPanel('Gate opener', user)).toHaveTextContent(
+    'Replace the token to give it more.',
+  );
+});

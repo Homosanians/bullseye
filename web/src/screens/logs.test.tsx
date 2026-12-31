@@ -855,3 +855,24 @@ test('While the first page of events is on its way, the log shows skeleton rows 
   await eventsTable();
   expect(screen.queryByTestId('skeleton-group')).not.toBeInTheDocument();
 });
+
+test('what an administrator did to a token is among its lines, and does not name the filter after them', async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const api = createApiClient({ fetch });
+  const { token } = await api.createAccessToken({
+    name: 'Porch light',
+    rights: ['read'],
+    cameras: null,
+    expiresInDays: null,
+  });
+  await api.revokeAccessToken(token.id);
+  renderLogs({ path: `audit?user=${token.id}`, fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  await waitFor(() => {
+    expect(bodyRows(table)).toHaveLength(2);
+  });
+  expect(table).toHaveTextContent('Admin revoked the access token Porch light.');
+  expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent(
+    'One user or access token',
+  );
+});
