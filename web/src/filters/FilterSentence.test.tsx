@@ -82,6 +82,25 @@ test('a camera or a zone chosen, or one I cannot see, is never said as any camer
   );
 });
 
+test("a camera I can't see is counted among cameras with zones of their own too", () => {
+  const gate: FilterCondition[] = [
+    { kind: 'camera', include: ['gate'], leaveOut: [] },
+    { kind: 'zone', include: [{ id: 'walkway' }], leaveOut: [] },
+  ];
+  // As the server cuts it: the camera gone from its group, and counted there.
+  const unseen: FilterCondition[] = [
+    { kind: 'camera', include: [], leaveOut: [], hidden: 1 },
+    { kind: 'zone', include: [], leaveOut: [], hidden: 1 },
+  ];
+  expect(said([{ kind: 'any_of', groups: [gate] }])).toBe(
+    'Gate, in the Walkway zone. Notifies me.',
+  );
+  expect(said([{ kind: 'any_of', groups: [gate, unseen] }])).toBe(
+    "Gate, in the Walkway zone or 1 camera you can't see. Notifies me.",
+  );
+  expect(said([{ kind: 'any_of', groups: [unseen] }])).toBe("1 camera you can't see. Notifies me.");
+});
+
 test('sources and event types are said in words, never by their codes', () => {
   const sentence = said([
     { kind: 'source', include: ['onvif_profile_m'], leaveOut: [] },

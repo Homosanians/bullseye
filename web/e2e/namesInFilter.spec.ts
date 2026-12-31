@@ -57,6 +57,12 @@ for (const [width, height] of [
     await shoot(page, `by-name-${String(width)}`);
     await editor.getByRole('switch', { name: 'Notify me' }).scrollIntoViewIfNeeded();
     await shoot(page, `by-name-notify-${String(width)}`);
+    // Turned off, the sentence is longer: it may take a second line, whose room is kept for it.
+    const tall = (await sentence.boundingBox())?.height;
+    await editor.getByRole('switch', { name: 'Notify me' }).click();
+    await expect(sentence).toHaveText('Grey van or Person A, on any camera. Does not notify me.');
+    expect((await sentence.boundingBox())?.height).toBe(tall);
+    await editor.getByRole('switch', { name: 'Notify me' }).click();
     await names
       .getByRole('group', { name: 'People' })
       .getByRole('checkbox', { name: 'Person A' })
