@@ -45,8 +45,13 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
     /// The picture at <paramref name="path"/>, cut from <paramref name="window"/> of a frame of <paramref name="cameraId"/> (the whole
     /// frame when null), as a viewer is given it: the masks laid over the part of it they reach, the file as it is when none does.
     /// </summary>
-    public async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation)
+    public Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation) =>
+        GetAsync(cameraId, path, window, encoder, cancellation);
+
+    /// <summary>The picture masked, when it is not kept yet, with <paramref name="by"/>, an encoder that gives its caller fewer places.</summary>
+    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, IStillEncoder by, CancellationToken cancellation)
     {
+        ArgumentNullException.ThrowIfNull(by);
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(path);
         string revision = masks.Revision(cameraId);
@@ -81,7 +86,7 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
             return new MaskedPicture.Unavailable();
         }
 
-        switch (await encoder.MaskAsync(jpeg, address, cancellation).ConfigureAwait(false))
+        switch (await by.MaskAsync(jpeg, address, cancellation).ConfigureAwait(false))
         {
             case StillEncoding.Jpeg made when masks.Revision(cameraId) == revision:
                 Keep(key, made.Bytes);

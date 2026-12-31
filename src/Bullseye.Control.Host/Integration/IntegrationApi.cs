@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.WebSockets;
 using Bullseye.Control.Domain.Access;
@@ -255,18 +256,37 @@ public static class IntegrationApi
         return (told, place, true);
     }
 
-    private static IResult OneEvent(string id, HttpContext context, EventStore store, EventSubjects subjects)
+    private static IResult OneEvent(string id, HttpContext context, EventStore store, EventSubjects subjects) =>
+        TryFindEvent(id, context, store, subjects, out _, out IntegrationEvent? told, out IResult? refusal) ? Results.Ok(told) : refusal;
+
+    /// <summary>
+    /// The event and what the request's token is told of it; or the 404 when there is no such event, or it is not the token's to know of, word
+    /// for word the same.
+    /// </summary>
+    internal static bool TryFindEvent(string id, HttpContext context, EventStore store, EventSubjects subjects,
+        [NotNullWhen(true)] out BoxEvent? e, [NotNullWhen(true)] out IntegrationEvent? told, [NotNullWhen(false)] out IResult? refusal)
     {
-        IResult missing = Problems.Missing("The event");
-        if (store.FindListed(id) is not { CameraId: { } camera } e)
+        refusal = null;
+        told = null;
+        e = store.FindListed(id);
+        if (e is { CameraId: { } camera })
         {
-            return missing;
+            Principal who = context.TokenPrincipal()!;
+            told = subjects.Now().Tell(who, e);
+            if (told is not null)
+            {
+                return true;
+            }
+
+            if (!MayRead(who, camera))
+            {
+                refusal = TokenGate.RefuseHidden(context, camera, Problems.Missing("The event"));
+                return false;
+            }
         }
 
-        Principal who = context.TokenPrincipal()!;
-        return subjects.Now().Tell(who, e) is { } told ? Results.Ok(told)
-            : MayRead(who, camera) ? missing
-            : TokenGate.RefuseHidden(context, camera, missing);
+        refusal = Problems.Missing("The event");
+        return false;
     }
 
     /// <summary>
@@ -341,7 +361,7 @@ public static class IntegrationApi
     private static IReadOnlyList<string>? Reach(AccessToken token, Principal who) => token.Cameras is null ? null : [.. token.Cameras.Where(camera => MayRead(who, camera))];
 
     /// <summary>The 404 for a camera that does not exist or is not the token's to read; null for one it may ask about.</summary>
-    private static IResult? CameraRefusal(HttpContext context, Principal who, CameraStore cameras, string camera)
+    internal static IResult? CameraRefusal(HttpContext context, Principal who, CameraStore cameras, string camera)
     {
         IResult missing = Problems.Missing("The camera");
         return !CameraIds.IsCanonical(camera) || cameras.Find(camera) is null ? missing

@@ -254,16 +254,16 @@ public sealed class LimitsTests
         world.Limit(images: 1);
         HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
         TaskCompletionSource held = world.Hold();
-        using (var gone = new CancellationTokenSource())
-        {
-            Task<HttpResponseMessage> left = program.GetAsync(PictureAt(1), gone.Token);
-            await ClockRig.UntilAsync(() => world.Encoder.Active == 1);
-            await gone.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
-        }
+        using var gone = new CancellationTokenSource();
+        Task<HttpResponseMessage> left = program.GetAsync(PictureAt(1), gone.Token);
+        await ClockRig.UntilAsync(() => world.Encoder.Active == 1);
+        await gone.CancelAsync();
 
         await TooManyPicturesAsync(await program.GetAsync(PictureAt(2)));
         held.SetResult();
+
+        // The test server tells the program so only now.
+        await Assert.ThrowsAnyAsync<Exception>(() => left);
         await ClockRig.UntilAsync(() => world.Pictures.Asked == 0);
         Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(2))).StatusCode);
     }

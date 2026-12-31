@@ -76,8 +76,10 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
 
     public ProgramPictures Pictures => Host.Services.GetRequiredService<ProgramPictures>();
 
-    /// <summary>From now on a picture is made when the test says so.</summary>
-    public TaskCompletionSource Hold() => Encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>From now on a picture is made when the test says so, or when it is over: the host would wait for it.</summary>
+    public TaskCompletionSource Hold() => _held = Encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private TaskCompletionSource? _held;
 
     public void AddCamera(string id, string name) => Host.Services.GetRequiredService<CameraStore>().Add(
         new CameraRecord(id, name, "CameraSim", "Model " + Serial, Address, new Uri($"http://{Address}/onvif/device_service"), null, null, Host.Time.GetUtcNow()),
@@ -196,5 +198,9 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
 
     public static string CursorOf(JsonElement answer) => answer.GetProperty("cursor").GetString()!;
 
-    public ValueTask DisposeAsync() => Host.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        _held?.TrySetResult();
+        return Host.DisposeAsync();
+    }
 }

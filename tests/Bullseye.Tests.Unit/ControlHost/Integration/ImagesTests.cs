@@ -26,20 +26,27 @@ namespace Bullseye.Tests.Unit.ControlHost.Integration;
 public sealed class ImagesTests
 {
     /// <summary>The bytes that stand for a best frame, and for a crop of a plate or a face. Neither is a picture of anything.</summary>
-    private static readonly byte[] BestFrame = [0xFF, 0xD8, 0xBE, 0x57, 0xFF, 0xD9], Crop = [0xFF, 0xD8, 0xC0, 0x9E, 0xFF, 0xD9];
+    private static readonly byte[] BestFrameBytes = [0xFF, 0xD8, 0xBE, 0x57, 0xFF, 0xD9], CropBytes = [0xFF, 0xD8, 0xC0, 0x9E, 0xFF, 0xD9];
 
-    /// <summary>Keeps an object with a best frame, taken 7.25 seconds after it began.</summary>
+    private static readonly string BestFrame = Convert.ToHexString(BestFrameBytes), Recorded = Convert.ToHexString(FakeStillEncoder.Picture);
+
+    /// <summary>Keeps an object that began with the event, made from it unless <paramref name="made"/> is false, and with a best frame, unless told not to.</summary>
     /// <returns>The object's id and when its best frame was taken.</returns>
-    private static (string Id, DateTimeOffset At) Object(IntegrationWorld world, BoxEvent e, string? id = null, string? camera = null, bool named = false)
+    private static (string Id, DateTimeOffset At) Object(IntegrationWorld world, BoxEvent e, string? camera = null, bool made = true, bool frame = true)
     {
-        id ??= GlobalIds.Prefix(e.StartUtc) + $"{e.StartUtc.ToUnixTimeMilliseconds():x20}";
         camera ??= e.CameraId!;
+        string id = IdOf(e);
         DateTimeOffset at = e.StartUtc.AddSeconds(7.25);
-        string reference = world.Host.Services.GetRequiredService<BestFrameStore>().Write(camera, id, e.StartUtc, BestFrame);
+        string? reference = frame ? world.Host.Services.GetRequiredService<BestFrameStore>().Write(camera, id, e.StartUtc, BestFrameBytes) : null;
         Assert.NotNull(world.Host.Services.GetRequiredService<ObjectStore>().UpsertDetector(new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, "vehicle", null, e.StartUtc, null, null, 0.8, "site:s:1",
-            named ? null : e.Id, null, e.StartUtc, BestFrameAt: at, BestFrameRef: reference, Stream: "sub", Model: "m", ModelVersion: "1")));
+            made ? e.Id : null, null, e.StartUtc, BestFrameAt: frame ? at : null, BestFrameRef: reference, Stream: "sub", Model: "m", ModelVersion: "1")));
         return (id, at);
     }
+
+    private static string IdOf(BoxEvent e) => GlobalIds.Prefix(e.StartUtc) + $"{e.StartUtc.ToUnixTimeMilliseconds():x20}";
+
+    /// <summary>The event, naming the object that <see cref="Object"/> keeps for it, as a read of a plate or a face names the one it was read from.</summary>
+    private static BoxEvent Naming(BoxEvent e) => e with { Data = new Dictionary<string, string>(e.Data) { [EnrichmentIngest.ObjectData] = IdOf(e) } };
 
     private static void Mask(IntegrationWorld world, string camera) => Assert.True(world.Host.Services.GetRequiredService<ZoneStore>().Replace(
         camera, [new Zone("p1", "Window", ZoneKind.PrivacyMask, [new ZonePoint(0.1, 0.1), new ZonePoint(0.4, 0.1), new ZonePoint(0.4, 0.5)], [], null, null, "series-2")]));
@@ -64,7 +71,7 @@ public sealed class ImagesTests
         };
     }
 
-    private static async Task<(byte[] Jpeg, DateTimeOffset At)> PictureAsync(HttpClient program, string path)
+    private static async Task<(string Jpeg, DateTimeOffset At)> PictureAsync(HttpClient program, string path)
     {
         using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{path} -> {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
@@ -72,7 +79,7 @@ public sealed class ImagesTests
         Assert.Equal("private, no-cache", response.Headers.NonValidated["Cache-Control"].ToString());
         string at = Assert.Single(response.Headers.GetValues(IntegrationPictures.TakenAtHeader));
         Assert.EndsWith("Z", at, StringComparison.Ordinal);
-        return (await response.Content.ReadAsByteArrayAsync(), DateTimeOffset.Parse(at, CultureInfo.InvariantCulture));
+        return (Convert.ToHexString(await response.Content.ReadAsByteArrayAsync()), DateTimeOffset.Parse(at, CultureInfo.InvariantCulture));
     }
 
     private static async Task<(HttpStatusCode Status, string? Type, int? RetryAfter)> RefusedAsync(HttpClient program, string path)
@@ -105,16 +112,16 @@ public sealed class ImagesTests
         BoxEvent lost = world.Put(world.Event(2));
         (string id, _) = Object(world, lost);
         File.Delete(world.Host.Services.GetRequiredService<BestFrameStore>().PathOf(world.Host.Services.GetRequiredService<ObjectStore>().Find(id)!.BestFrameRef!)!);
-        BoxEvent strange = world.Put(world.Event(3, data: [(EnrichmentIngest.ObjectData, "object-elsewhere")]));
-        Object(world, strange, "object-elsewhere", Two, named: true);
+        BoxEvent strange = world.Put(Naming(world.Event(3)));
+        Object(world, strange, Two, made: false);
 
         // The time is the keyframe's, not the one that was asked for.
-        Assert.Equal((FakeStillEncoder.Picture, world.Start.AddMinutes(1)), await PictureAsync(program, $"events/{none.Id}/image"));
+        Assert.Equal((Recorded, world.Start.AddMinutes(1)), await PictureAsync(program, $"events/{none.Id}/image"));
         Assert.All(world.Host.Media.StillRequests, asked => Assert.Equal(none.StartUtc.ToUnixTimeMilliseconds(), asked.AtMs));
-        Assert.Equal((FakeStillEncoder.Picture, lost.StartUtc), await PictureAsync(program, $"events/{lost.Id}/image"));
+        Assert.Equal((Recorded, lost.StartUtc), await PictureAsync(program, $"events/{lost.Id}/image"));
 
         // The frame of another camera's object is never the picture of this one's event.
-        Assert.Equal((FakeStillEncoder.Picture, strange.StartUtc), await PictureAsync(program, $"events/{strange.Id}/image"));
+        Assert.Equal((Recorded, strange.StartUtc), await PictureAsync(program, $"events/{strange.Id}/image"));
     }
 
     [Fact]
@@ -122,23 +129,24 @@ public sealed class ImagesTests
     {
         await using IntegrationWorld world = await StartWithPicturesAsync();
         HttpClient program = world.Program(TokenRightRules.All);
-        BoxEvent plate = world.Put(world.Plate(1));
-        BoxEvent face = world.Put(world.NamedFace(2));
+        BoxEvent plate = world.Put(Naming(world.Plate(1)));
+        BoxEvent face = world.Put(Naming(world.NamedFace(2)));
         EnrichmentCropStore crops = world.Host.Services.GetRequiredService<EnrichmentCropStore>();
         EnrichmentStore reads = world.Host.Services.GetRequiredService<EnrichmentStore>();
-        foreach ((BoxEvent e, string module, string kind, string of) in new[] { (plate, "plates", "plate", "object-of-the-plate"), (face, "faces", "face", "object-of-the-face") })
+        foreach ((BoxEvent e, string module, string kind) in new[] { (plate, "plates", "plate"), (face, "faces", "face") })
         {
+            (string of, _) = Object(world, e, made: false, frame: false);
             string id = reads.NewId();
-            string crop = crops.Write(module, One, e.StartUtc, id, Crop, Crop);
+            string crop = crops.Write(module, One, e.StartUtc, id, CropBytes, CropBytes);
             Assert.True(reads.Add(new Enrichment(id, of, module, kind, "recorded", "m", "v1", "{}", 0.9, null, crop, e.StartUtc, e.StartUtc, null)));
         }
 
         // Only a crop is kept of either: the recording is shown.
-        Assert.Equal((FakeStillEncoder.Picture, plate.StartUtc), await PictureAsync(program, $"events/{plate.Id}/image"));
-        Assert.Equal((FakeStillEncoder.Picture, face.StartUtc), await PictureAsync(program, $"events/{face.Id}/image"));
+        Assert.Equal((Recorded, plate.StartUtc), await PictureAsync(program, $"events/{plate.Id}/image"));
+        Assert.Equal((Recorded, face.StartUtc), await PictureAsync(program, $"events/{face.Id}/image"));
 
         // The object the plate was read from has a best frame, and that is all of what the camera saw.
-        (_, DateTimeOffset at) = Object(world, plate, "object-of-the-plate", named: true);
+        (_, DateTimeOffset at) = Object(world, plate, made: false);
         Assert.Equal((BestFrame, at), await PictureAsync(program, $"events/{plate.Id}/image"));
     }
 
@@ -154,8 +162,8 @@ public sealed class ImagesTests
         Object(world, framed);
         Object(world, open);
 
-        (byte[] jpeg, _) = await PictureAsync(program, $"events/{framed.Id}/image");
-        Assert.Equal([.. BestFrame, .. FakeStillEncoder.MaskedMark], jpeg);
+        (string jpeg, _) = await PictureAsync(program, $"events/{framed.Id}/image");
+        Assert.Equal(BestFrame + Convert.ToHexString(FakeStillEncoder.MaskedMark), jpeg);
         await PictureAsync(program, $"events/{recorded.Id}/image");
         await PictureAsync(program, $"cameras/{One}/image");
         await PictureAsync(program, $"cameras/{One}/image?at=2026-10-01T08:00:00Z");
@@ -170,7 +178,7 @@ public sealed class ImagesTests
         Mask(world, One);
         BoxEvent failing = world.Put(world.Event(4));
         Object(world, failing);
-        Assert.Equal(FakeStillEncoder.Picture, (await PictureAsync(program, $"events/{failing.Id}/image")).Jpeg);
+        Assert.Equal(Recorded, (await PictureAsync(program, $"events/{failing.Id}/image")).Jpeg);
         Assert.NotNull(world.Encoder.Masks[^1]);
     }
 
@@ -217,12 +225,12 @@ public sealed class ImagesTests
         Footage(world, start);
 
         // The last keyframe of the closed minute; the one that is being written is not touched.
-        Assert.Equal((FakeStillEncoder.Picture, DateTimeOffset.FromUnixTimeMilliseconds(start + 59_000)), await PictureAsync(program, $"cameras/{One}/image"));
+        Assert.Equal((Recorded, DateTimeOffset.FromUnixTimeMilliseconds(start + 59_000)), await PictureAsync(program, $"cameras/{One}/image"));
         Assert.All(world.Host.Media.StillRequests, asked => Assert.Equal(start + 59_999, asked.AtMs));
         Assert.Equal([640], world.Encoder.Widths);
 
         DateTimeOffset then = new(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);
-        Assert.Equal((FakeStillEncoder.Picture, then), await PictureAsync(program, $"cameras/{One}/image?at=2026-10-01T10:00:00.700%2B02:00"));
+        Assert.Equal((Recorded, then), await PictureAsync(program, $"cameras/{One}/image?at=2026-10-01T10:00:00.700%2B02:00"));
     }
 
     [Fact]
