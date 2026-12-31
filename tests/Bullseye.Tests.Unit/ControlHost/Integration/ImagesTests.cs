@@ -82,10 +82,10 @@ public sealed class ImagesTests
         return (Convert.ToHexString(await response.Content.ReadAsByteArrayAsync()), DateTimeOffset.Parse(at, CultureInfo.InvariantCulture));
     }
 
-    private static async Task<(HttpStatusCode Status, string? Type, int? RetryAfter)> RefusedAsync(HttpClient program, string path)
+    private static async Task<(HttpStatusCode Status, string? Type, long? RetryAfter)> RefusedAsync(HttpClient program, string path)
     {
         using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
-        int? retryAfter = response.Headers.TryGetValues("Retry-After", out IEnumerable<string>? values) ? int.Parse(values.Single(), NumberStyles.None, CultureInfo.InvariantCulture) : null;
+        long? retryAfter = response.Headers.TryGetValues("Retry-After", out IEnumerable<string>? values) ? long.Parse(values.Single(), NumberStyles.None, CultureInfo.InvariantCulture) : null;
         Assert.False(response.Headers.Contains(IntegrationPictures.TakenAtHeader));
         (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(response);
         return (status, problem.GetProperty("type").GetString(), retryAfter);
@@ -269,6 +269,11 @@ public sealed class ImagesTests
         // Written and not found out about yet: asked again in a moment, never at once.
         world.Host.Time.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal((HttpStatusCode.Conflict, Problems.StillNotYet, 1), await RefusedAsync(program, $"events/{e.Id}/image"));
+
+        // A time that is yet to come is waited for, however far off it is.
+        (HttpStatusCode status, _, long? wait) = await RefusedAsync(program, $"cameras/{One}/image?at=9999-12-31T23:59:59Z");
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.True(wait > 60);
     }
 
     [Fact]
