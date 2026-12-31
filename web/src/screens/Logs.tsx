@@ -536,11 +536,11 @@ function LogsView({ path }: ScreenProps) {
     (entry) => auditKept(entry, filters, cameraName),
   );
   // Whose lines are listed: a user or, by a link from Settings › API, an access token. One that is gone is in no list any more,
-  // and its lines, all of that one, still give its name.
+  // and the lines of what it did itself still give its name; those of what was done to it are an administrator's.
   const namedInLines =
     filters.actor === '' || audit.state.status !== 'ready'
       ? undefined
-      : audit.state.rows.find((entry) => entry.actorName)?.actorName;
+      : audit.state.rows.find((entry) => entry.actorKind === 'token' && entry.actorName)?.actorName;
   const actorOptions = useMemo(() => {
     const named = users.map((each) => ({ value: each.id, label: each.name }));
     const token = tokens.find((each) => each.id === filters.actor);

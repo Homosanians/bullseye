@@ -5,6 +5,7 @@ import type { AccessToken } from '../../../api/types';
 import { ActionLinks } from '../../../components/ActionLinks';
 import { Button } from '../../../components/Button';
 import buttonStyles from '../../../components/Button.module.css';
+import { Callout } from '../../../components/Callout';
 import { ConfirmAction } from '../../../components/ConfirmDialog';
 import { cx } from '../../../components/cx';
 import { useSaveFailures } from '../../../components/saveFailure';
@@ -12,6 +13,7 @@ import { KeyValueList, SidePanel } from '../../../components/SidePanel';
 import { formatDate } from '../../../time/boxTime';
 import { areaHref } from '../../areas';
 import { describeError } from '../../errors';
+import settingsStyles from '../settings.module.css';
 import styles from './api.module.css';
 import { ExtendDialog } from './ExtendDialog';
 import { camerasWhole, dayWords, lastUsedWhole, rightsWhole, rightWords } from './tokenWords';
@@ -49,6 +51,14 @@ export function TokenPanel({
   return (
     <SidePanel title={token.name} mode={docks ? 'docked' : 'modal'} onClose={onClose}>
       <div className={styles.withLinks}>
+        {!token.makerActive && (
+          <Callout tone="warning">
+            {t('accessTokens.makerDisabled', { name: token.createdBy })}{' '}
+            <a href={`${areaHref('settings')}/users`} className={settingsStyles.link}>
+              {t('accessTokens.users')}
+            </a>
+          </Callout>
+        )}
         <KeyValueList
           items={[
             { key: 'may', label: t('accessTokens.itMay'), value: rightsWhole(t, token.rights) },
@@ -78,6 +88,7 @@ export function TokenPanel({
                       right: rightWords(t, token.refused.right),
                       day: dayWords(t, token.refused.at, now),
                     }),
+                    detail: t('accessTokens.refusedRepair'),
                   },
                 ]),
             {

@@ -26,7 +26,7 @@ import { draftOf, draftOfLink, NEW_DRAFT, type TokenDraft } from './api/tokenDra
 import { TokenForm } from './api/TokenForm';
 import { TokenKeyDialog } from './api/TokenKeyDialog';
 import { TokenPanel } from './api/TokenPanel';
-import { camerasShort, dayTitle, expiryNotice, rightsShort } from './api/tokenWords';
+import { camerasShort, dayTitle, rightsShort, tokenNotice } from './api/tokenWords';
 
 /** Where programs call, as this page itself was reached: a server behind a path keeps its path. */
 const integrationAddress = () => new URL('api/integration/v1', document.baseURI).href;
@@ -211,7 +211,7 @@ export function ApiSection({
       header: t('accessTokens.expires'),
       width: phone ? 128 : 160,
       render: (token) => {
-        const notice = expiryNotice(t, token.expires, now);
+        const notice = tokenNotice(t, token, now);
         return (
           <CellStack
             value={token.expires === null ? t('accessTokens.never') : formatDate(token.expires)}

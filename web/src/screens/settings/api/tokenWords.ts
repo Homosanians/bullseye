@@ -72,7 +72,7 @@ function dayOf(at: number): number {
 }
 
 /** What a token near its end or past it says beside the date; null for one with time left. */
-export function expiryNotice(
+function expiryNotice(
   t: TFunction,
   expires: string | null,
   now: number,
@@ -85,6 +85,18 @@ export function expiryNotice(
     words: t('accessTokens.expiresIn', { days: dayOf(end) - dayOf(now) }),
     tone: 'warning',
   };
+}
+
+/** What the list says of a token that does not work, or not for long: that it expired, that its maker is disabled, or that its end is near. */
+export function tokenNotice(
+  t: TFunction,
+  token: Pick<AccessToken, 'expires' | 'makerActive'>,
+  now: number,
+): { words: string; tone: 'warning' | 'danger' } | null {
+  const end = expiryNotice(t, token.expires, now);
+  // An expired one stays expired when its maker is enabled again.
+  if (token.makerActive || end?.tone === 'danger') return end;
+  return { words: t('accessTokens.stopped'), tone: 'danger' };
 }
 
 /** The day of a moment that has been: `today`, `yesterday`, or its date. */
