@@ -26,6 +26,7 @@ public sealed class StreamCatchUpTests
     [Theory]
     [InlineData(HangsUp, null)]
     [InlineData(Stops, 1001)]
+    [InlineData(Revoked, 4401)]
     [InlineData(MakerDisabled, 4401)]
     public async Task A_catch_up_that_sends_nothing_reads_no_further_page_once_its_program_its_token_or_the_server_is_gone(string how, int? code)
     {
@@ -36,16 +37,20 @@ public sealed class StreamCatchUpTests
         accounts.CreateUser(new NewUser("Bea", null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, "a-long-enough-password"));
         using var over = new CancellationTokenSource();
         using CancellationTokenRegistration disabling = how == MakerDisabled ? over.Token.Register(() => accounts.UpdateUser(maker, new UserChange(Disabled: true))) : default;
+        using var ready = new ManualResetEventSlim();
         var looks = new Looks(world.Host.Time, look =>
         {
             if (look == 3)
             {
+                ready.Wait(Soon);
                 over.Cancel();
             }
         });
         var socket = new BlockingSocket();
         await using Served served = Serve(world, socket, before, last, TokenRights.Read, cameras: [One], watchTime: looks,
             aborted: how == HangsUp ? over.Token : default, stopping: how == Stops ? over.Token : default);
+        using CancellationTokenRegistration revoking = how == Revoked ? over.Token.Register(() => world.Tokens.Revoke(served.TokenId)) : default;
+        ready.Set();
 
         await served.Serving.WaitAsync(Soon);
 

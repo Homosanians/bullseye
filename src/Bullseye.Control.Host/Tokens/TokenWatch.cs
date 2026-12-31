@@ -56,7 +56,10 @@ public sealed class TokenWatch : IDisposable
     /// <summary>Why it ended: <see cref="Expired"/> or <see cref="Revoked"/>; null while it has not.</summary>
     public string? Reason => Volatile.Read(ref _reason);
 
-    /// <summary>What the last look found, at most <see cref="Interval"/> ago while the store answers; null before the first.</summary>
+    /// <summary>
+    /// What the last look found, at most <see cref="Interval"/> ago while the store answers; null before the first, and once the token is refused.
+    /// <see cref="Reason"/> says why by then, though <see cref="Ended"/> may be cancelled a moment later.
+    /// </summary>
     public Principal? Current => Volatile.Read(ref _current);
 
     /// <summary>
@@ -74,12 +77,19 @@ public sealed class TokenWatch : IDisposable
             AccessToken? kept = _tokens.FindKept(_tokenId);
             expired = kept is not null && kept.HasExpired(_time.GetUtcNow());
             who = kept is null || expired ? null : TokenGate.PrincipalOf(kept, _accounts);
+            if (who is null)
+            {
+                // Before anybody can see that there is nobody: who then ends the stream finds out why. The first reason stands, for it is what
+                // ended it.
+                Interlocked.CompareExchange(ref _reason, expired ? Expired : Revoked, null);
+            }
+
             Volatile.Write(ref _current, who);
         }
 
         if (who is null)
         {
-            End(expired ? Expired : Revoked);
+            End();
         }
 
         return who;
@@ -117,10 +127,9 @@ public sealed class TokenWatch : IDisposable
         }
     }
 
-    private void End(string reason)
+    /// <summary>Outside the lock: whoever listens may do anything, and look again too.</summary>
+    private void End()
     {
-        // The first reason stands: it is what ended the stream.
-        Interlocked.CompareExchange(ref _reason, reason, null);
         try
         {
             _ended.Cancel();
