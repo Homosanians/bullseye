@@ -622,7 +622,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
   // The catalog's 114 box-wide settings (with the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis replay's three, the event lead-in, face recognition's six with its global high margin, the version check's three, automatic updates' three, the three weaker-detection settings and autotrack's eight that are not per camera only, the four retention caps, less the decoder the mock does not list, and less the retired `events.counted` and the retired analysis budget's four), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(128);
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(131);
   expect(paths(global)).not.toContain('events.counted');
   // Face calibration's high margin is box-wide only, as in the server's catalogue.
   expect(paths(global)).toContain('faces.high_margin');
@@ -690,6 +690,9 @@ test('each scope lists only what may be set there, and a camera inherits until i
     'logs.event_days',
     'sessions.idle_limit',
     'sessions.longest',
+    'api.requests_per_minute',
+    'api.images_at_once',
+    'api.streams_per_token',
     'clock.ntp_server',
     'time.zone',
     'time.clock_format',
@@ -1053,6 +1056,9 @@ test('the health, network, log and time settings keep the server levels and refu
     ['logs.event_days', 6],
     ['sessions.idle_limit', 3599],
     ['sessions.longest', 31_536_001],
+    ['api.requests_per_minute', 9],
+    ['api.images_at_once', 9],
+    ['api.streams_per_token', 33],
     ['network.public_url', 'http://x.example'],
     ['network.public_url', 'https://user:pw@x.example'],
     ['clock.ntp_server', 'x.example:123'],

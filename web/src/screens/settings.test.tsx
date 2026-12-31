@@ -129,6 +129,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Notifications',
     'Modes',
     'Users & Access',
+    'API',
     'Network',
     'Modules',
     'System',

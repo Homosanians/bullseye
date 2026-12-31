@@ -695,8 +695,12 @@ describe('the index covers every row', () => {
       const page = listed === '#/settings/modules' ? '#/settings/modules/plates' : listed;
       go(page);
       if (INDEXED.has(listed)) {
+        // A page whose every row is in its closed Advanced card (API) is drawn once that card is.
         await waitFor(() => {
-          expect(document.querySelector('[data-setting-row]')).not.toBeNull();
+          expect(
+            document.querySelector('[data-setting-row]') ??
+              screen.queryByRole('button', { name: 'Advanced' }),
+          ).not.toBeNull();
         });
       } else {
         await screen.findByRole('heading', { level: 2 });
