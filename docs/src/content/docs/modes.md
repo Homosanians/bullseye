@@ -231,8 +231,9 @@ A home automation, a script or any other outside system can switch the mode with
 [access token](./api.md#make-a-token): for example to Away when everyone has left, and back to the
 schedule when someone comes home.
 
-**Make a token** under **Settings › API**, with **Switch the mode** ticked and the rest not. Such a token
-reads the mode and switches it, and nothing else. A token made earlier under **Settings › Modes** is one of
+**Make a token** under **Settings › API**: tick **Switch the mode** (**See the mode** goes with it) and untick
+**Read cameras and events**, which the form begins with. Such a token reads the mode and switches it, and
+nothing else. A token made earlier under **Settings › Modes** is one of
 these: it goes on working and stands in the same list.
 
 | Method and path | What |
