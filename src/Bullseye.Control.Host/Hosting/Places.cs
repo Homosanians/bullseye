@@ -20,7 +20,7 @@ public sealed class Places(int count, TimeSpan patience, TimeProvider time) : ID
 
     private async Task<bool> WaitAsync(CancellationToken cancellation)
     {
-        // Without a limit there is no timer: a clock that is not the system's would be given one of 49 days.
+        // Without a limit there is nothing to time, so no timer is started.
         using CancellationTokenSource over = patience == Timeout.InfiniteTimeSpan ? new() : new(patience, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellation, over.Token);
         Interlocked.Increment(ref _waiting);
