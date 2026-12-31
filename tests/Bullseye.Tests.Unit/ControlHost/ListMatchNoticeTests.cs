@@ -312,10 +312,14 @@ public sealed class ListMatchNoticeTests
     /// <summary>A filter that names the grey van, or has it in an "or" with the camera "Drive", followed by <paramref name="user"/>.</summary>
     private static void FollowsTheVan(Box box, string user, bool orTheCamera = false, string? and = null)
     {
-        IServiceProvider services = box.Walk.Host.Services;
         FilterCondition van = new IdentityMatchCondition(and is null ? [box.Vehicle] : [box.Vehicle, and]);
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, orTheCamera ? "Drive or our cars" : "Our cars",
-            new FilterConditions([orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [van]]) : van]));
+        Follow(box, user, orTheCamera ? "Drive or our cars" : "Our cars", orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [van]]) : van);
+    }
+
+    private static void Follow(Box box, string user, string name, FilterCondition condition)
+    {
+        IServiceProvider services = box.Walk.Host.Services;
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, name, new FilterConditions([condition]));
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
             GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random), user, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
         {
@@ -424,6 +428,45 @@ public sealed class ListMatchNoticeTests
         await NamedReadAsync(box with { Vehicle = truck.Id });
 
         Assert.Equal(["Grey van, Drive", "Red truck, Drive"], Pushes(box).Select(push => push.Title));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_filter_the_cameras_break_holds_never_hides_a_named_vehicle(bool vanFirst)
+    {
+        await using Box box = await StartAsync();
+        // It passes the read by its camera, and names no one the read is of.
+        var other = new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [new IdentityMatchCondition(["someone-else"])]]);
+        Action[] follow = [() => Follow(box, box.Usera, "Drive or someone else", other), () => FollowsTheVan(box, box.Usera)];
+        foreach (Action one in vanFirst ? follow.Reverse() : follow)
+        {
+            box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(1));
+            one();
+        }
+
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await NamedReadAsync(box);
+
+        Assert.Equal((2, "Grey van, Drive"), (Pushes(box).Count, Pushes(box)[^1].Title));
+    }
+
+    [Fact]
+    public async Task To_who_may_not_view_plates_a_named_vehicle_is_held_by_the_cameras_break_as_any_read_is()
+    {
+        // Were it sent sooner, its time alone would say that someone known was seen.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        services.GetRequiredService<AccountStore>().UpdateUser(box.Usera, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["plates"] = FeatureLevel.None }));
+        FollowsTheVan(box, box.Usera, orTheCamera: true);
+
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        Assert.Single(Pushes(box));
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await NamedReadAsync(box);
+
+        Assert.Single(Pushes(box));
     }
 
     [Theory]
