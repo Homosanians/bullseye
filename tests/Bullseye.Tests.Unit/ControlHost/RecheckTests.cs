@@ -925,7 +925,7 @@ public sealed class RecheckTests : IDisposable
     [InlineData(FeedShow.All)]
     public async Task A_recheck_answered_three_days_after_its_moment_is_in_that_days_feed(FeedShow show)
     {
-        // PR 460 review: a past day's feed bounds the id key by its time (FeedStore.IdTimeSlack). A recheck's event and object are made
+        // PR 460 review: a past day's feed bounds the id key by its time (EventIds.TimeSlack). A recheck's event and object are made
         // long after their start; their ids still begin with the start, so the day's feed has them.
         QueuedSpan();
         _logs.Time.Advance(TimeSpan.FromDays(3));

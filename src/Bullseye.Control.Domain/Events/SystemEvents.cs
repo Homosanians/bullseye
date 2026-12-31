@@ -282,10 +282,24 @@ public static class EventIds
         return Prefix(start) + Convert.ToHexStringLower(bytes);
     }
 
+    /// <summary>
+    /// How far an id's time may be from the start of what it is the id of. Nothing has an index on its start, so a time that is asked for is
+    /// also a range of the ids, this much wider on either side, and the start stays the exact test. Ids are made from the start (of events,
+    /// objects and alert rows alike), so the margin is spare; an hour of rows costs little to read past.
+    /// </summary>
+    public static readonly TimeSpan TimeSlack = TimeSpan.FromHours(1);
+
+    /// <summary>What started at <paramref name="from"/> or later has no id below this. Good for any time that can be written.</summary>
+    public static string NoneBelow(DateTimeOffset from) => Prefix(from.ToUnixTimeMilliseconds() - (long)TimeSlack.TotalMilliseconds);
+
+    /// <summary>
+    /// What started before <paramref name="to"/> has an id below this. Good for any time that can be written, and never as low as the ids of
+    /// what started before 1970: those begin with zeros alone, whenever it was.
+    /// </summary>
+    public static string AllBelow(DateTimeOffset to) => Prefix(Math.Max(1, to.ToUnixTimeMilliseconds() + (long)TimeSlack.TotalMilliseconds));
+
     /// <summary>The first 12 characters of an id of an event that started at <paramref name="start"/>: every id of that millisecond or later sorts at or after it.</summary>
-    public static string Prefix(DateTimeOffset start)
-    {
-        long ms = Math.Max(0, start.ToUnixTimeMilliseconds()) & 0xFFFF_FFFF_FFFFL;
-        return string.Create(CultureInfo.InvariantCulture, $"{ms:x12}");
-    }
+    public static string Prefix(DateTimeOffset start) => Prefix(start.ToUnixTimeMilliseconds());
+
+    private static string Prefix(long ms) => string.Create(CultureInfo.InvariantCulture, $"{Math.Max(0, ms) & 0xFFFF_FFFF_FFFFL:x12}");
 }

@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -9,7 +10,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>
 /// PR 460 review: the feed on a past day asks with <c>to</c> (and, scrolling up, <c>from</c>). Neither events nor objects nor alert rows
 /// have an index on their start, so the time is also a range of the id key (an id begins with its start), with
-/// <see cref="FeedStore.IdTimeSlack"/> either side; <c>start_ms</c> stays the exact test. Without it, SQLite walks the key from the newest row
+/// <see cref="EventIds.TimeSlack"/> either side; <c>start_ms</c> stays the exact test. Without it, SQLite walks the key from the newest row
 /// down and reads every row since that day, again for every newer span.
 /// </summary>
 public sealed class FeedTimeBoundTests(ITestOutputHelper output) : IDisposable
@@ -89,7 +90,7 @@ public sealed class FeedTimeBoundTests(ITestOutputHelper output) : IDisposable
     [InlineData(FeedShow.Alerts)]
     public void A_row_whose_id_was_made_a_little_after_or_before_its_start_is_still_read_by_its_start(FeedShow show)
     {
-        long slack = (long)FeedStore.IdTimeSlack.TotalMilliseconds;
+        long slack = (long)EventIds.TimeSlack.TotalMilliseconds;
         // Started a minute before `to`, its ids made just short of the slack after `to`: in.
         Add(1, To - 60_000, To + slack - 1000);
         // Started a minute after `from`, its ids made just short of the slack before `from`: in.

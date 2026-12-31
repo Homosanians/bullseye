@@ -483,11 +483,11 @@ public sealed class ReplayApiTests
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionWake = [DetectorWake.CameraEvents] });
         DateTimeOffset from = host.Time.GetUtcNow().AddHours(-1);
         DateTimeOffset seen = from.AddSeconds(2);
-        host.Events.Insert(new BoxEvent("ev-1", CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info, seen, seen.AddSeconds(3), "Motion", new Dictionary<string, string>()));
+        host.Events.Insert(new BoxEvent(EventIds.Prefix(seen) + "0000000000000001", CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info, seen, seen.AddSeconds(3), "Motion", new Dictionary<string, string>()));
 
         // Begun before the span, by less than events.max_duration, and still open in it.
         DateTimeOffset early = from.AddMinutes(-2);
-        host.Events.Insert(new BoxEvent("ev-0", CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info, early, from.AddSeconds(1), "Motion", new Dictionary<string, string>()));
+        host.Events.Insert(new BoxEvent(EventIds.Prefix(early) + "0000000000000000", CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info, early, from.AddSeconds(1), "Motion", new Dictionary<string, string>()));
 
         JsonElement onSub = await StartedAsync(host, new { from, to = from.AddSeconds(30) });
         ReplayRequest sub = Ai(host).Replays[^1];

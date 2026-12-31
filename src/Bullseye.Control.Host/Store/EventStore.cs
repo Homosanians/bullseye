@@ -51,7 +51,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     private IReadOnlyList<(string Source, string Kind, string? CameraId)>? _kinds;
     private DateTimeOffset _kindsAt;
 
-    private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
+    internal const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
     private const int ColumnCount = 9;
 
     /// <summary>
@@ -451,118 +451,19 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         return kinds;
     }
 
-    /// <summary>Events newest first, by id.</summary>
+    /// <summary>Events newest first, by id. How they are read is <see cref="EventLists"/>.</summary>
     public IReadOnlyList<BoxEvent> List(EventQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
         using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = ListCommand(connection, query);
-        return Read(command);
+        return EventLists.Read(connection, query);
     }
 
     /// <summary>The query plan of <see cref="List"/>, a line for each step (a test's look).</summary>
     internal IReadOnlyList<string> ListPlan(EventQuery query)
     {
         using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = ListCommand(connection, query);
-        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
-        var steps = new List<string>();
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            steps.Add(reader.GetString(3));
-        }
-
-        return steps;
-    }
-
-    private static SqliteCommand ListCommand(SqliteConnection connection, EventQuery query)
-    {
-        SqliteCommand command = connection.CreateCommand();
-        // The event log shows only what passes the camera's threshold, as before weak detections were kept.
-        List<string> where = ["weak = 0"];
-        if (query.From is { } from)
-        {
-            where.Add("start_ms >= $from");
-            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
-        }
-
-        if (query.To is { } to)
-        {
-            where.Add("start_ms < $to");
-            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-        }
-
-        if (query.Source is not null)
-        {
-            where.Add("source = $source");
-            command.Parameters.AddWithValue("$source", query.Source);
-        }
-
-        if (query.Kind is not null)
-        {
-            where.Add("kind = $kind");
-            command.Parameters.AddWithValue("$kind", query.Kind);
-        }
-
-        if (query.CameraId is not null)
-        {
-            where.Add("camera_id = $camera");
-            command.Parameters.AddWithValue("$camera", query.CameraId);
-        }
-
-        if (query.OfACamera)
-        {
-            where.Add("camera_id IS NOT NULL");
-        }
-
-        if (query.AnyCameraOf is { Count: > 0 } cameras)
-        {
-            List<string> names = [];
-            for (int i = 0; i < cameras.Count; i++)
-            {
-                string name = "$camera" + i.ToString(CultureInfo.InvariantCulture);
-                names.Add(name);
-                command.Parameters.AddWithValue(name, cameras[i]);
-            }
-
-            where.Add("camera_id IN (" + string.Join(", ", names) + ")");
-        }
-
-        if (query.AnySeverityOf is { Count: > 0 } severities)
-        {
-            List<string> names = [];
-            foreach (Domain.Events.EventSeverity severity in severities.Distinct())
-            {
-                string name = "$severity" + names.Count.ToString(CultureInfo.InvariantCulture);
-                names.Add(name);
-                command.Parameters.AddWithValue(name, SeverityName(severity));
-            }
-
-            where.Add("severity IN (" + string.Join(", ", names) + ")");
-        }
-
-        if (query.BeforeId is not null)
-        {
-            where.Add("id < $before");
-            command.Parameters.AddWithValue("$before", query.BeforeId);
-        }
-
-        // The one filter beyond the lanes: leave-out lists, and "In zone" and labels through the event's objects.
-        if (query.Filter is { } filter && new FilterSql(command, "$f").Where(filter, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } filtered)
-        {
-            where.Add(filtered);
-        }
-
-        if (RetiredEventKinds.NotRetired("source", "kind") is { Length: > 0 } notRetired)
-        {
-            where.Add(notRetired);
-        }
-
-        string clause = where.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", where) + ' ';
-        command.CommandText = $"SELECT {Columns} FROM events {clause}ORDER BY id DESC LIMIT $limit;";
-        command.Parameters.AddWithValue("$limit", Math.Max(0, query.Limit));
-        return command;
+        return EventLists.Plan(connection, query);
     }
 
     /// <summary>
@@ -1068,7 +969,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         command.Parameters.AddWithValue("$updated", time.GetUtcNow().ToUnixTimeMilliseconds());
     }
 
-    private static List<BoxEvent> Read(SqliteCommand command)
+    internal static List<BoxEvent> Read(SqliteCommand command)
     {
         List<BoxEvent> events = [];
         using SqliteDataReader reader = command.ExecuteReader();
