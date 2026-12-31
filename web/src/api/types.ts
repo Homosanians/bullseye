@@ -142,7 +142,7 @@ export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 /** 429: too many failed sign-ins; `Retry-After` says when to try again. */
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
-/** A mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
+/** An access token not valid, revoked, expired, or sent where none is taken (401). The app never sends one. */
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 403: a working access token without the right the address asks for, whose name is in `right`. */
 export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-missing';

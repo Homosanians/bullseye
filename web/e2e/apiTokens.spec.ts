@@ -113,7 +113,6 @@ test('a token says why its program was refused, and its panel fits', async ({ pa
     .click();
   const panel = panelOf(page, 'Gate opener');
   await expect(panel.getByText('See the mode, yesterday')).toBeVisible();
-  await expect(panel.getByText('Expires in 9 days')).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   await panel.getByRole('link', { name: 'Activity' }).click();

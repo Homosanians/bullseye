@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../api/context';
 import type { AccessToken } from '../../../api/types';
 import { ActionLinks } from '../../../components/ActionLinks';
-import { Badge } from '../../../components/Badge';
 import { Button } from '../../../components/Button';
 import buttonStyles from '../../../components/Button.module.css';
 import { ConfirmAction } from '../../../components/ConfirmDialog';
@@ -16,14 +15,7 @@ import { describeError } from '../../errors';
 import settingsStyles from '../settings.module.css';
 import styles from './api.module.css';
 import { ExtendDialog } from './ExtendDialog';
-import {
-  camerasWhole,
-  dayWords,
-  expiryNotice,
-  lastUsedWhole,
-  rightsWhole,
-  rightWords,
-} from './tokenWords';
+import { camerasWhole, dayWords, lastUsedWhole, rightsWhole, rightWords } from './tokenWords';
 
 const REVOKE_FAILURE = 'revoke';
 
@@ -53,7 +45,6 @@ export function TokenPanel({
   const api = useApi();
   const failures = useSaveFailures();
   const [extending, setExtending] = useState(false);
-  const notice = expiryNotice(t, token.expires, now);
   const link = cx(buttonStyles.button, buttonStyles.link, settingsStyles.touchLink);
 
   return (
@@ -71,11 +62,6 @@ export function TokenPanel({
               key: 'expires',
               label: t('accessTokens.expires'),
               value: token.expires === null ? t('accessTokens.never') : formatDate(token.expires),
-              detail: notice && (
-                <Badge variant="subtle" tone={notice.tone}>
-                  {notice.words}
-                </Badge>
-              ),
             },
             {
               key: 'used',
