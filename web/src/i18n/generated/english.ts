@@ -315,7 +315,7 @@ export const english = {
       newFilterFor: 'New filter for {name}',
       openFilter: 'Open filter',
       openFilterFor: 'Open filter for {name}',
-      namedStay: 'Filters that name {name} stay, and find nothing new for that name.',
+      namedStay: 'Any filter that names {name} stays, and finds nothing new for that name.',
     },
     listCard: {
       more: 'More for {name}',
