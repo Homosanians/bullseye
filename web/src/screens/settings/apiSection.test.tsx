@@ -1,14 +1,14 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
-import { ApiContext } from '../../api/context';
-import { createMockControlPlane, type MockOptions } from '../../api/mock';
-import type { AccessToken } from '../../api/types';
-import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import {
+  listingOne as listing,
+  openTokenPanel as openPanel,
+  renderApi,
+  tokenRow as rowOf,
+  tokenTable as table,
+} from '../../test/apiSettings';
 import { formatDate, setBoxFormat } from '../../time/boxTime';
-import { Settings } from '../Settings';
 
 /*
  * Settings › API against the mocked server: the access tokens as a list, one token's panel, and what a program needs to begin.
@@ -16,71 +16,10 @@ import { Settings } from '../Settings';
 
 const DAY_MS = 86_400_000;
 
-function subscribe(onChange: () => void) {
-  window.addEventListener('hashchange', onChange);
-  return () => {
-    window.removeEventListener('hashchange', onChange);
-  };
-}
-
-function Routed() {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
-  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
-}
-
-function renderApi(
-  options: MockOptions = { accessTokens: 'demo' },
-  over?: (fetch: Fetch) => Fetch,
-) {
-  const box = createMockControlPlane(Date.now(), options);
-  const sent: { method: string; url: string; body: string }[] = [];
-  const answering = over?.(box.fetch) ?? box.fetch;
-  const api: ApiClient = createApiClient({
-    fetch: (input, init) => {
-      sent.push({
-        method: init?.method ?? 'GET',
-        url: input,
-        body: typeof init?.body === 'string' ? init.body : '',
-      });
-      return answering(input, init);
-    },
-  });
-  render(
-    <ApiContext value={api}>
-      <AsAdmin me={options.as === undefined ? ADMIN_ME : { ...ADMIN_ME, isAdmin: false }}>
-        <Routed />
-      </AsAdmin>
-    </ApiContext>,
-  );
-  return { box, api, sent };
-}
-
-const table = () => screen.findByRole('table', { name: 'Access tokens' });
-const rowOf = async (name: string) => {
-  const cell = within(await table()).getByRole('button', { name: new RegExp(`^${name}`) });
-  return cell.closest('tr') as HTMLElement;
-};
-/** The panel of a token: docked beside the list, or a dialog over it where the page is narrow. */
-const panelOf = (name: string) => screen.findByRole('complementary', { name });
-async function openPanel(name: string, user = userEvent.setup()) {
-  await user.click(within(await rowOf(name)).getByRole('button', { name: new RegExp(`^${name}`) }));
-  return panelOf(name);
-}
 /** The value of a fact of the panel, or null when the panel does not say it. */
 const factOf = (panel: HTMLElement, label: string) =>
   within(panel).queryByText(label, { selector: 'dt' })?.parentElement?.querySelector('dd')
     ?.textContent ?? null;
-
-/** Answers the list of tokens with one, changed as a test needs it. */
-const listing =
-  (change: Partial<AccessToken>) =>
-  (fetch: Fetch): Fetch =>
-  async (input, init) => {
-    const answer = await fetch(input, init);
-    if (!/\/access-tokens$/.test(input) || (init?.method ?? 'GET') !== 'GET') return answer;
-    const { items } = (await answer.json()) as { items: AccessToken[] };
-    return Response.json({ items: items.slice(0, 1).map((token) => ({ ...token, ...change })) });
-  };
 
 beforeEach(() => {
   window.location.hash = '#/settings/api';
