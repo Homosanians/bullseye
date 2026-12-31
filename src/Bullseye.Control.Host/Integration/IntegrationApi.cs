@@ -144,7 +144,7 @@ public static class IntegrationApi
     {
         AccessToken token = context.Token()!;
 
-        // Cameras are chosen for reading alone. The store has none for a token that may not, which is its word for all of them.
+        // The store keeps null for a token without the right to read, and here null would say all cameras.
         IReadOnlyList<string>? cameras = token.Rights.HasFlag(TokenRights.Read) ? token.Cameras : [];
         return Results.Ok(new IntegrationTokenModel(token.Name, TokenRightRules.NamesOf(token.Rights), cameras is null, cameras, token.Expires, Version));
     }
