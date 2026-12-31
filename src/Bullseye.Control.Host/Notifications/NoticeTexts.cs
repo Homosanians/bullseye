@@ -82,7 +82,7 @@ public static class NoticeTexts
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.ModeChanged => ("Mode changed", e.Message, "#/live", e.StartUtc),
             NotificationTriggers.UpdateEnded => (UpdateEndedTitle(e), e.Message, "#/settings/system", e.StartUtc),
-            NotificationTriggers.AccessTokenExpiring => ("An access token expires soon", e.Message, "#/system", e.StartUtc),
+            NotificationTriggers.AccessTokenExpiring => ("An access token expires soon", e.Message, "#/settings/api", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
             _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(trigger, e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
