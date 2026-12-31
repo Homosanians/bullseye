@@ -171,6 +171,21 @@ for (const [width, height] of [
   });
 }
 
+test('an editor opened from an address and left does not come back as a dialog in a narrower window', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./#/events?filter=rule-gate&edit=1');
+  const editor = page.getByRole('region', { name: /: conditions$/ });
+  await expect(editor).toBeVisible();
+  await page.getByRole('button', { name: 'Back to the results' }).click();
+  await expect(editor).toBeHidden();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  // The narrower page's own picker is drawn, and nothing over it.
+  await expect(page.getByRole('button', { name: /^Saved filter/ })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('a phone makes a filter from the picker, within reach of the thumb', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./?modules=faces,plates#/events');
