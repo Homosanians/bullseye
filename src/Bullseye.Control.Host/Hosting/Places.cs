@@ -23,10 +23,13 @@ public sealed class Places(int count, TimeSpan patience, TimeProvider time) : ID
         // Without a limit there is nothing to time, so no timer is started.
         using CancellationTokenSource over = patience == Timeout.InfiniteTimeSpan ? new() : new(patience, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellation, over.Token);
+
+        // Counted once it stands in the line: whoever reads the count may rely on that. When the call itself throws, nobody waits.
+        Task place = _places.WaitAsync(either.Token);
         Interlocked.Increment(ref _waiting);
         try
         {
-            await _places.WaitAsync(either.Token).ConfigureAwait(false);
+            await place.ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
