@@ -286,7 +286,7 @@
           }
         },
         "filterConditions": {
-          "description": "Filter condition kinds the module adds (list_match for a module with identities and lists): offered, and accepted in a filter that is written, only while a module that adds it is on.",
+          "description": "Filter condition kinds the module adds (list_match for a module with identities and lists, identity_match for one that names whom or what it reads): offered, and accepted in a filter that is written, only while a module that adds it is on.",
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
@@ -300,6 +300,17 @@
             "label": { "description": "The heading over the group.", "type": "string", "minLength": 1, "maxLength": 64 },
             "order": { "type": "integer", "minimum": 201, "maximum": 299 },
             "route": { "description": "The page the module's lists are on: a filter of the group leads there to be renamed or deleted.", "type": "string", "pattern": "^/[a-z0-9_/-]+$", "maxLength": 64 }
+          }
+        },
+        "byName": {
+          "description": "What the module knows by name (people, vehicles), for its row in the filter condition By name. A module that adds identity_match must declare it. The module answers GET {its API prefix}/{read} with { items: [{ id, name }] }, only what the reader may see.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "read", "route"],
+          "properties": {
+            "label": { "description": "The row's title, in the plural.", "type": "string", "minLength": 1, "maxLength": 64 },
+            "read": { "description": "The route of the module's own API that answers them; with identities, that block's route.", "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64 },
+            "route": { "description": "The page they are added on, where someone who may add one is led while there is none.", "type": "string", "pattern": "^/[a-z0-9_/-]+$", "maxLength": 64 }
           }
         }
       }

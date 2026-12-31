@@ -79,6 +79,7 @@
       }
     ],
     "filterConditions": ["list_match", "identity_match", "text_match"],
-    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" }
+    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" },
+    "byName": { "label": "Vehicles", "read": "vehicles", "route": "/plates/vehicles" }
   }
 }

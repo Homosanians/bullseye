@@ -295,6 +295,7 @@ public sealed partial class ModuleRegistry
     {
         FilterConditions = contributes.TryGetProperty("filterConditions", out _) ? Texts(contributes, "filterConditions") : [],
         FilterGroup = contributes.TryGetProperty("filterGroup", out JsonElement group) ? new ModuleFilterGroup(Text(group, "label"), group.GetProperty("order").GetInt32(), Text(group, "route")) : null,
+        ByName = contributes.TryGetProperty("byName", out JsonElement known) ? new ModuleByName(Text(known, "label"), Text(known, "read"), Text(known, "route")) : null,
     };
 
     private static ModuleUserAccess UserAccess(JsonElement access)

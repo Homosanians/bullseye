@@ -92,6 +92,7 @@
       }
     ],
     "filterConditions": ["list_match", "identity_match", "unknown_face"],
-    "filterGroup": { "label": "Face lists", "order": 210, "route": "/faces/lists" }
+    "filterGroup": { "label": "Face lists", "order": 210, "route": "/faces/lists" },
+    "byName": { "label": "People", "read": "identities", "route": "/faces" }
   }
 }

@@ -17,7 +17,7 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// The filter condition kinds a module may contribute: a condition of one of these is offered, and accepted in a filter that
     /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists; <c>text_match</c>
     /// its tier-2 reads with text; <c>attribute</c> its tier-2 reads of an object's look; <c>describes</c> a text model
-    /// to read a sentence with; <c>identity_match</c> and <c>unknown_face</c> its tier-2 reads of faces.
+    /// to read a sentence with; <c>identity_match</c> its tier-2 reads that name whom or what they are of, and <c>unknown_face</c> those that name no one.
     /// </summary>
     public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -38,7 +38,10 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// <summary>The group the filters made for the module's lists sit in (schema 2); null for a module that declares none.</summary>
     public ModuleFilterGroup? FilterGroup { get; init; }
 
-    public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0 && FilterGroup is null;
+    /// <summary>What the module knows by name (schema 2), for its row in the filter condition <c>identity_match</c>; null for a module that knows none.</summary>
+    public ModuleByName? ByName { get; init; }
+
+    public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0 && FilterGroup is null && ByName is null;
 }
 
 /// <summary>
@@ -46,6 +49,12 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
 /// a module can name no group but its own.
 /// </summary>
 public sealed record ModuleFilterGroup(string Label, int Order, string Route);
+
+/// <summary>
+/// What a module knows by name: what they are called ("People", "Vehicles"), the route of its own API that answers them (<c>GET {prefix}/{Read}</c>,
+/// only those the reader may see) and the page they are kept on.
+/// </summary>
+public sealed record ModuleByName(string Label, string Read, string Route);
 
 /// <summary>
 /// Some of a module's own settings, put at one <see cref="SettingsTarget"/>: <paramref name="Title"/> is the card's heading on a
@@ -159,6 +168,21 @@ public static class ModuleContributionRules
             yield return $"{who} contributes the filter condition {Filters.ListMatchCondition.Name} but declares no filterGroup, so its lists' filters have no group.";
         }
 
+        bool names = manifest.Contributes.FilterConditions.Contains(Filters.IdentityMatchCondition.Name, StringComparer.Ordinal);
+        if (names && manifest.Contributes.ByName is null)
+        {
+            yield return $"{who} contributes the filter condition {Filters.IdentityMatchCondition.Name} but declares no byName, so what it knows has no name in the filter editor.";
+        }
+        else if (!names && manifest.Contributes.ByName is not null)
+        {
+            yield return $"{who} declares byName but does not contribute the filter condition {Filters.IdentityMatchCondition.Name}, so its row is never drawn.";
+        }
+
+        if (manifest is { Contributes.ByName: { } known, Identities: { } served } && !string.Equals(known.Read, served.Route, StringComparison.Ordinal))
+        {
+            yield return $"{who} reads its known things at {known.Read}, but its identities are served at {served.Route}.";
+        }
+
         foreach (string kind in manifest.Contributes.FilterConditions)
         {
             if (!ModuleContributions.FilterConditionKinds.Contains(kind))
@@ -177,7 +201,7 @@ public static class ModuleContributionRules
             }
             else if (kind is Filters.IdentityMatchCondition.Name or Filters.UnknownFaceCondition.Name && manifest.Tier2 is null)
             {
-                yield return $"{who} contributes the filter condition {kind} but declares no tier-2 work, so it reads no faces.";
+                yield return $"{who} contributes the filter condition {kind} but declares no tier-2 work, so it reads no one.";
             }
             else if (kind == Filters.AttributeCondition.Name && manifest.Tier2 is null)
             {
