@@ -2,9 +2,10 @@ namespace Bullseye.Control.Host.Stills;
 
 /// <summary>
 /// A share of the picture making for callers that may not take all of it: <paramref name="count"/> places. A place is held from before the
-/// recorder is read until the picture is encoded, so a caller without one takes nothing from the recorder's reads or the encoder. A caller
-/// waits for a place as long as a picture waits for the encoder (<see cref="FfmpegStillEncoder.WaitForPlace"/>). With a place it then stands
-/// in the encoder's own line like everybody, and may wait there as long again when other callers have the encoder. Threads: any.
+/// slice is read from the recorder until the picture is encoded, so a caller without one reads no slice and takes nothing from the encoder.
+/// Where the keyframe is, is looked up before, and that may still take a read of the recorder. A caller waits for a place as long as a
+/// picture waits for the encoder (<see cref="FfmpegStillEncoder.WaitForPlace"/>). With a place it then stands in the encoder's own line like
+/// everybody, and may wait there as long again when other callers have the encoder. Threads: any.
 /// </summary>
 public sealed class StillPlaces(int count, TimeProvider time) : IDisposable
 {

@@ -258,7 +258,7 @@ public sealed class LimitsTests
         Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(20))).StatusCode);
         Assert.Equal(ProgramPictures.PlacesToMake + 1, SlicesRead());
 
-        // Where the keyframe is, is asked for every picture, a ready one too: the recorder's index answers that.
+        // The slices alone. Where the keyframe is, is asked for every picture, without a place too, and that may take a read of its own.
         int SlicesRead() => world.Host.Media.StillRequests.ToArray().Count(request => !request.Head);
     }
 

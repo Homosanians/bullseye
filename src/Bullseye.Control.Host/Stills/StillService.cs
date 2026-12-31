@@ -254,8 +254,9 @@ public sealed class StillService : IStillReadiness
         }
         finally
         {
-            held?.Dispose();
+            // The flight first: at shutdown the places may be gone, and giving one back then throws.
             _flights.TryRemove(key, out _);
+            held?.Dispose();
         }
     }
 
