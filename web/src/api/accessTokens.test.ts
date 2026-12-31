@@ -21,6 +21,8 @@ const TOKEN = {
   rights: ['read', 'images'],
   cameras: null,
   createdBy: 'Admin',
+  createdById: 'you',
+  makerActive: true,
   created: '2026-12-01T10:00:00Z',
   expires: null,
   lastUsed: null,
@@ -182,4 +184,45 @@ test('the demo has a token of each kind, and the lines of what they did', async 
   expect(lines.every((line) => line.actorKind === 'token' && line.actorName === opener?.name)).toBe(
     true,
   );
+});
+
+test.each(['createdById', 'makerActive'])('a token without %s is no answer to go by', async (missing) => {
+  const { api } = recording(200, {
+    items: [Object.fromEntries(Object.entries(TOKEN).filter(([key]) => key !== missing))],
+  });
+  await expect(api.listAccessTokens()).rejects.toThrow();
+});
+
+test('the mocked server ends the tokens of an administrator as the server does', async () => {
+  const { api } = mocked({ accessTokens: 'team' });
+  const ofCleo = async () =>
+    (await api.listAccessTokens()).filter((token) => token.createdById === 'cleo');
+  expect((await ofCleo()).map((token) => token.makerActive)).toEqual([true, true, true, true, true]);
+
+  await api.updateUser('cleo', { disabled: true });
+  expect((await ofCleo()).every((token) => !token.makerActive)).toBe(true);
+  await api.updateUser('cleo', { disabled: false });
+  expect((await ofCleo()).every((token) => token.makerActive)).toBe(true);
+  await api.updateUser('cleo', { level: 'viewOnly' });
+  expect(await ofCleo()).toEqual([]);
+  expect((await api.listAccessTokens()).length).toBeGreaterThan(0);
+});
+
+test("the mocked audit log finds a token's own lines and what was done to it, by its id", async () => {
+  const { api } = mocked({ accessTokens: 'demo' });
+  const { token } = await api.createAccessToken({ ...REQUEST, name: 'Porch light' });
+  await api.extendAccessToken(token.id, 30);
+  await api.revokeAccessToken(token.id);
+  const said = async (actor: string) =>
+    (await api.listAudit({ actor })).map((entry) => entry.description);
+
+  expect(await said(token.id)).toEqual([
+    'Admin revoked the access token Porch light.',
+    'Admin changed when the access token Porch light stops: in 30 days.',
+    'Admin made the access token Porch light: read events, see pictures and recordings, on all cameras, with no end.',
+  ]);
+  const gate = (await api.listAccessTokens()).find((each) => each.name === 'Gate opener');
+  expect(await said(gate?.id ?? '')).toEqual([
+    'Gate opener was refused GET api/integration/v1/mode: it may not see the mode.',
+  ]);
 });
