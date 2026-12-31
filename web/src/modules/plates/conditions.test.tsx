@@ -21,7 +21,7 @@ async function renderEditor(filter: SavedFilter) {
   });
   const written: { conditions?: { all: FilterCondition[] } }[] = [];
   const fetch: Fetch = (input, init) => {
-    if (/^(POST|PUT)$/.test(init?.method ?? '') && /filters(\/[^/]+)?$/.test(input))
+    if (/^(POST \S*filters|PUT \S*filters\/[^/]+)$/.test(`${init?.method ?? 'GET'} ${input}`))
       written.push(JSON.parse(init?.body as string) as (typeof written)[number]);
     return box.fetch(input, init);
   };

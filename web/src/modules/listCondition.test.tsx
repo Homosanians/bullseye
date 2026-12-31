@@ -65,14 +65,14 @@ async function renderEditor({
     const route = `${init?.method ?? 'GET'} ${input.replace(/^.*api\/v1\//, '').replace(/\?.*$/, '')}`;
     const answer = answers[route];
     if (answer !== undefined) return answer();
-    if (/^(POST|PUT) filters(\/[^/]+)?$/.test(route) && typeof init?.body === 'string') {
+    if (/^(POST filters|PUT filters\/[^/]+)$/.test(route) && typeof init?.body === 'string') {
       const { conditions } = JSON.parse(init.body) as { conditions?: { all: FilterCondition[] } };
       if (conditions !== undefined) written.push(conditions.all);
     }
+    if (foreign && route === 'GET badges/lists')
+      return json({ items: [{ id: 'badge-night', name: 'Night shift', anything: 1 }] });
     const response = await box.fetch(input, init);
     if (!foreign) return response;
-    if (route === 'GET badges/lists')
-      return json({ items: [{ id: 'badge-night', name: 'Night shift', anything: 1 }] });
     if (route === 'GET modules') {
       const modules = (await response.json()) as ModuleInfo[];
       const like = modules.find((one) => one.id === 'plates') as ModuleInfo;
@@ -130,15 +130,17 @@ async function add(user: ReturnType<typeof userEvent.setup>, name: string) {
   return screen.findByRole('region', { name });
 }
 
-const groupOf = (card: HTMLElement, name: string) => within(card).findByRole('group', { name });
+/** A list's box in its module's group, once the lists are read (their skeleton is a group too). */
+const listBox = (card: HTMLElement, group: string, name: string) =>
+  waitFor(() =>
+    within(within(card).getByRole('group', { name: group })).getByRole('checkbox', { name }),
+  );
 
 test('the lists of every module are offered under its own words, and one filter takes both', async () => {
   const { user, written, onSavedAs } = await renderEditor();
   const card = await add(user, 'On a list');
-  const people = await groupOf(card, 'Face lists');
-  const cars = await groupOf(card, 'Plate lists');
-  await user.click(await within(people).findByRole('checkbox', { name: 'Staff' }));
-  await user.click(await within(cars).findByRole('checkbox', { name: 'Staff' }));
+  await user.click(await listBox(card, 'Face lists', 'Staff'));
+  await user.click(await listBox(card, 'Plate lists', 'Staff'));
 
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
@@ -153,11 +155,7 @@ test('the lists of every module are offered under its own words, and one filter 
 test('a module this app does not know brings its lists by its manifest alone', async () => {
   const { user } = await renderEditor({ foreign: true });
   const card = await add(user, 'On a list');
-  expect(
-    await within(await groupOf(card, 'Badge lists')).findByRole('checkbox', {
-      name: 'Night shift',
-    }),
-  ).toBeInTheDocument();
+  expect(await listBox(card, 'Badge lists', 'Night shift')).toBeInTheDocument();
 });
 
 test('a list hidden from me or deleted is counted, said and kept by a change', async () => {
@@ -194,8 +192,7 @@ test('lists that could not be read are never called deleted, and are read again 
 
   broken = false;
   await user.click(within(card).getByRole('button', { name: 'Try again' }));
-  const people = await groupOf(card, 'Face lists');
-  expect(await within(people).findByRole('checkbox', { name: 'Staff' })).toBeChecked();
+  expect(await listBox(card, 'Face lists', 'Staff')).toBeChecked();
 });
 
 test('with no list yet the card leads to where they are made, and asks before a draft is lost', async () => {
@@ -216,12 +213,12 @@ test('with no list yet the card leads to where they are made, and asks before a 
 test("a list's own filter shows its list and lets no one untick or remove it", async () => {
   await renderEditor({ held: [{ kind: 'list_match', lists: ['list-staff'] }], ofModule: 'plates' });
   const card = await screen.findByRole('region', { name: 'On a list' });
-  const list = await within(await groupOf(card, 'Plate lists')).findByRole('checkbox', {
-    name: 'Staff',
-  });
+  const list = await listBox(card, 'Plate lists', 'Staff');
   expect(list).toBeChecked();
   expect(list).toBeDisabled();
   expect(within(card).queryByRole('button', { name: 'Remove On a list' })).toBeNull();
+  // Nothing to pick, so another module's lists are not drawn.
+  expect(within(card).queryByRole('group', { name: 'Face lists' })).toBeNull();
 });
 
 test('what the server refuses about the lists is said on the card', async () => {
@@ -240,7 +237,7 @@ test('what the server refuses about the lists is said on the card', async () => 
     },
   });
   const card = await add(user, 'On a list');
-  await groupOf(card, 'Face lists');
+  await listBox(card, 'Face lists', 'Staff');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await within(card).findByText('Give 1 to 100 lists.')).toBeInTheDocument();
 });

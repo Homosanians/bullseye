@@ -293,8 +293,9 @@ export function FilterEditor({
   const [round, setRound] = useState(0);
   // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
   const [created, setCreated] = useState<SavedFilter | null>(null);
-  // "Draw zones…" asked for while there is a draft: the camera it would go to.
-  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
+  // it opens, in words, and the way there.
+  const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -445,6 +446,12 @@ export function FilterEditor({
     then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
+  };
+
+  /** Goes to another page, after a question while the filter has changes. */
+  const leave = (words: string, go: () => void) => {
+    if (dirty) setLeaving({ words, go });
+    else go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -681,8 +688,9 @@ export function FilterEditor({
         <CameraPlaces
           key={`places-${savedKey}-${String(round)}`}
           onDrawZones={(cameraId) => {
-            if (dirty) setLeavingFor(cameraId);
-            else drawZonesOn(cameraId);
+            leave(t('filters.leave.zones'), () => {
+              drawZonesOn(cameraId);
+            });
           }}
           cameras={cameras}
           zones={zonesByCamera}
@@ -731,6 +739,9 @@ export function FilterEditor({
     </Section>
   );
 
+  // The list a module's filter was made with is its reason to be: it is shown, never taken off.
+  const ownList =
+    ofModule === null ? -1 : all.findIndex((condition) => condition.kind === 'list_match');
   const scheduleAt = all.findIndex((condition) => condition.kind === 'time');
   const what = (
     <Section title="What">
@@ -817,17 +828,27 @@ export function FilterEditor({
           const spec = drawnKinds.get(condition.kind);
           if (spec === undefined) return null;
           const { Card } = spec;
+          const own = index === ownList;
           return (
             <Card
               key={`module-${String(index)}`}
               condition={condition}
-              writable={writable}
+              writable={writable && !own}
               onChange={(next) => {
                 set(all.map((one, at) => (at === index ? next : one)));
               }}
-              action={removeButton(kindName(condition.kind), () => {
-                removeCondition(index);
-              })}
+              onLeave={(route) => {
+                leave(t('filters.leave.page'), () => {
+                  window.location.hash = `#${route}`;
+                });
+              }}
+              action={
+                own
+                  ? undefined
+                  : removeButton(kindName(condition.kind), () => {
+                      removeCondition(index);
+                    })
+              }
               error={fieldErrors.get(index)}
             />
           );
@@ -1095,23 +1116,23 @@ export function FilterEditor({
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </Modal>
       )}
-      {leavingFor !== null && (
+      {leaving !== null && (
         <ConfirmDialog
           title="Leave the filter?"
           confirmLabel="Discard changes"
           cancelLabel="Keep editing"
           destructive
           onCancel={() => {
-            setLeavingFor(null);
+            setLeaving(null);
           }}
           onConfirm={() => {
-            const camera = leavingFor;
-            setLeavingFor(null);
+            const { go } = leaving;
+            setLeaving(null);
             discard();
-            drawZonesOn(camera);
+            go();
           }}
         >
-          Drawing zones opens the camera's page. The changes to this filter are not saved.
+          {leaving.words}
         </ConfirmDialog>
       )}
       {savingAs && (

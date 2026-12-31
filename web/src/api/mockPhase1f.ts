@@ -755,6 +755,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return ok(200, { items, next: null });
     },
 
+    // The modules here answer at their own routes; this is the route of one the mock does not have.
+    'GET {module}/lists': () => notFound('The module was not found'),
+
     'GET plates/lists': () => refuseRead() ?? ok(200, { items: [...lists.values()].map(asList) }),
 
     'POST plates/lists': (request) => {

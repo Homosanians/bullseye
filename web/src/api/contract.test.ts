@@ -55,6 +55,22 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/order',
 ];
 
+/** Routes this app builds from a module's manifest: each module that declares them serves them under its own prefix. */
+const BY_MANIFEST = 'GET {module}/lists';
+
+test('every module whose lists a filter may name serves them under its own prefix', () => {
+  const manifests = Object.values(
+    import.meta.glob<{
+      api: { prefix: string };
+      contributes?: { filterConditions?: string[] };
+    }>('../modules/*/manifest.json', { eager: true, import: 'default' }),
+  ).filter((manifest) => manifest.contributes?.filterConditions?.includes('list_match'));
+  expect(manifests.length).toBeGreaterThan(1);
+  const served = serverRoutes();
+  for (const manifest of manifests)
+    expect(served).toContain(`GET ${manifest.api.prefix.replace(/^\/api\/v1\//, '')}/lists`);
+});
+
 test('the face sightings take the query the client sends', () => {
   expect(queryOf('faces/sightings')).toEqual([
     'camera',
@@ -84,7 +100,10 @@ test('every route the server has is one this app knows', () => {
 test('every route this app calls is one the server has', () => {
   const served = serverRoutes();
   expect(
-    known.filter((route) => !served.includes(route) && !NOT_YET_SERVED.includes(route)),
+    known.filter(
+      (route) =>
+        route !== BY_MANIFEST && !served.includes(route) && !NOT_YET_SERVED.includes(route),
+    ),
   ).toEqual([]);
 });
 

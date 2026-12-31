@@ -173,6 +173,20 @@ export const english = {
         'Too many attempts. Try again in about {minutes, plural, one {# minute} other {# minutes}}.',
     },
     filters: {
+      leave: {
+        zones: "Drawing zones opens the camera's page. The changes to this filter are not saved.",
+        page: 'This opens another page. The changes to this filter are not saved.',
+      },
+      onList: {
+        title: 'On a list',
+        info: 'A match of any of the lists ticked. Everyone the filter notifies is told only of the lists they may view.',
+        none: 'No lists yet',
+        open: 'Open {lists}',
+        unread: 'The lists could not be read.',
+        tryAgain: 'Try again',
+        hidden:
+          '{count, plural, one {# list you are not shown is kept} other {# lists you are not shown are kept}}: deleted, not yours to view, or of a module that is off. A deleted list matches nothing.',
+      },
       ofModule: {
         note: 'Made by {module} for its list. Rename or delete it there.',
         open: 'Open {module}',
@@ -256,7 +270,8 @@ export const english = {
       delete: 'Delete',
       takeOff: 'Remove',
       takeOffNamed: 'Remove {name} from the list',
-      filterGone: 'Its filter was deleted, so this list notifies no one.',
+      filterGone:
+        'Its filter was deleted, so this list notifies no one. It comes back when Bullseye restarts.',
       unread: 'The list could not be read.',
       tryAgain: 'Try again',
     },
@@ -1077,6 +1092,9 @@ export const english = {
         'Keyframes are far apart on {cameras}, so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
       list: 'List',
       anyList: 'A read on any of these',
+      conditionText: 'Read text',
+      conditionTextInfo:
+        'Matches the whole plate, never a part of it. Without ? or *, a plate one character off matches too. Similar characters, such as 0 and O, count as one. ? stands for one character and * for any run.',
       filterHint:
         'Finds the plate, plates holding it from three characters, and with Show near matches plates one character off it from four. Similar characters, such as 0 and O, count as one. ? stands for one character and * for any run. A filter saved from here matches whole plates only.',
       format: 'Format',
@@ -1885,7 +1903,7 @@ export const english = {
       anyPerson: 'A face that named any of them',
       onlyUnknown: 'Only unknown faces',
       conditionPersonInfo:
-        'A face that named any of the people ticked, with the word that named them. A suggestion never counts. Each reader of the filter finds faces only on the cameras whose recordings they may watch, and a notice never names the person.',
+        'A face that named any of the people ticked, with the word that named them. A suggestion never counts. Each reader of the filter finds faces only on the cameras whose recordings they may watch, and a notice names the person only to someone who may see that face.',
       conditionUnknown: 'Unknown face',
       conditionUnknownInfo:
         'A face that named no one, a suggestion too. Each reader of the filter finds faces only on the cameras whose recordings they may watch.',

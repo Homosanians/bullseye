@@ -3287,6 +3287,8 @@ export interface ApiRoutes {
   /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
   'GET plates/reads': Route<undefined, PlateReadsPage>;
   'GET plates/lists': Route<undefined, PlateListsResponse>;
+  /** The lists of any module that declares `list_match`, by its API prefix: what the filter editor offers. */
+  'GET {module}/lists': Route<undefined, ModuleListsResponse>;
   /** Admin. 201; 422 `PROBLEM_VALIDATION`; 409 `PROBLEM_MODULE_OFF` while plates are off. */
   'POST plates/lists': Route<SavePlateListRequest, PlateList>;
   'PUT plates/lists/{id}': Route<SavePlateListRequest, PlateList>;
@@ -4619,6 +4621,7 @@ export const PHASE_1F_ROUTES = [
   'GET tier2/backlog',
   'GET plates/reads',
   'GET plates/lists',
+  'GET {module}/lists',
   'POST plates/lists',
   'PUT plates/lists/{id}',
   'DELETE plates/lists/{id}',
@@ -5745,6 +5748,16 @@ export interface PlateList {
 
 export interface SavePlateListRequest {
   name: string;
+}
+
+/** What every module's list has, whatever else its own API says of it. */
+export interface ModuleList {
+  id: string;
+  name: string;
+}
+
+export interface ModuleListsResponse {
+  items: ModuleList[];
 }
 
 export interface PlateListsResponse {

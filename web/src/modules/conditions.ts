@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import type { ExplainCondition, FilterCondition, ModuleInfo } from '../api/types';
 import { filterConditionsOn } from './contributions';
+import { LIST_CONDITION } from './listCondition';
 import { isModuleOn } from './useModules';
 import { useViewedModules } from './ModuleSearchFilters';
 
@@ -17,12 +18,17 @@ import { useViewedModules } from './ModuleSearchFilters';
  * (the namespace is its id): a kind's name, a condition in a line, its part of the filter's
  * sentence and its row in "Why is this here?". The words stand while the module is off too, so a
  * filter that keeps the condition still says it in words, never in a code.
+ *
+ * A kind several modules offer alike is drawn once, by the core (`SHARED`): a module only declares
+ * it. `contributionsGuard.test.ts` fails for a declared kind that has no card at all.
  */
 
 /** What a module's card is given: the condition, its change and removal, and the box's refusal of it. */
 export interface ConditionCardProps {
   condition: FilterCondition;
   onChange: (next: FilterCondition) => void;
+  /** Goes to another page of the app ("/plates/lists"): the editor asks first when the filter has changes. */
+  onLeave: (route: string) => void;
   /** Its title line's action, the editor's Remove; absent on a filter I may not change. */
   action?: ReactNode;
   writable: boolean;
@@ -69,6 +75,9 @@ const FILES: ReadonlyMap<string, ConditionsModule> = new Map(
   ),
 );
 
+/** The kinds drawn by the core for every module that declares them. */
+const SHARED: Readonly<Record<string, ConditionSpec>> = { list_match: LIST_CONDITION };
+
 /** A kind a module that is on draws: its module and its spec. */
 export interface PlacedCondition {
   module: string;
@@ -78,7 +87,8 @@ export interface PlacedCondition {
 
 /**
  * The kinds the modules that are on draw in the filter editor, each once, the modules by id: a
- * kind the module's manifest lists and its folder draws. None while every module is off.
+ * kind the module's manifest lists and its folder, or the core for several modules, draws. None
+ * while every module is off.
  */
 export function conditionsOn(
   modules: readonly ModuleInfo[],
@@ -89,7 +99,7 @@ export function conditionsOn(
   for (const module of modules
     .filter((one) => isModuleOn(modules, one.id))
     .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    const drawn = files.get(module.id)?.CONDITIONS ?? {};
+    const drawn = { ...files.get(module.id)?.CONDITIONS, ...SHARED };
     for (const kind of module.contributes.filterConditions ?? []) {
       if (offered.has(kind) && Object.hasOwn(drawn, kind) && !placed.has(kind))
         placed.set(kind, { module: module.id, kind, spec: drawn[kind] as ConditionSpec });

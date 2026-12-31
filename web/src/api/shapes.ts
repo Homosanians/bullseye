@@ -215,6 +215,7 @@ import {
   type PlateListMembersResponse,
   type PlateListRef,
   type PlateListsResponse,
+  type ModuleListsResponse,
   PLATE_READ_MATCHES,
   type PlateRead,
   type PlateReadMatch,
@@ -2761,6 +2762,14 @@ export function isPlateList(value: unknown): value is PlateList {
     isString(value.name) &&
     isNumber(value.memberCount) &&
     isNullable(isString)(value.ruleId)
+  );
+}
+
+export function isModuleListsResponse(value: unknown): value is ModuleListsResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every((list) => isRecord(list) && isString(list.id) && isString(list.name))
   );
 }
 

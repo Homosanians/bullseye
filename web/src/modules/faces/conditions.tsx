@@ -15,8 +15,9 @@ import { useFacesAccess } from './access';
  * everywhere), found by file (`modules/conditions.ts`) and offered only while faces
  * are on and the user views them. Person is `identity_match`, people by id (a renamed person stays
  * asked); Unknown face is `unknown_face`. Each reader of the filter finds faces only on cameras
- * whose recordings they may watch, and a notice never carries a name: Bullseye decides it per
- * reader, so nothing here hides or narrows. Saved by the editor's one Save.
+ * whose recordings they may watch, and a notice names the person only to a recipient who may see
+ * that face: Bullseye decides it per reader, so nothing here hides or narrows. Saved by the
+ * editor's one Save.
  */
 
 /** The people the user is shown, read once per card; none without the faces feature. */
