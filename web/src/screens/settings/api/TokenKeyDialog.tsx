@@ -9,8 +9,11 @@ import { CopyButton } from '../../../components/CopyButton';
 import { FactList, FactRow } from '../../../components/FactRow';
 import { Group, Groups } from '../../../components/Grouping';
 import { Modal, ModalActions } from '../../../components/Modal';
+import { SettingNote } from '../../../components/SettingRow';
 import { Status } from '../../../components/Status';
+import settingsStyles from '../settings.module.css';
 import styles from './api.module.css';
+import { CERTIFICATE_DOCS_URL } from './docs';
 import { dayWords, rightWords } from './tokenWords';
 
 const ASK_EVERY_MS = 2000;
@@ -82,9 +85,10 @@ export function TokenKeyDialog({
   /** Where programs call. */
   address: string;
   now: number;
-  /** Somebody has the key: it was copied, or its program has called. */
+  /** Somebody has the key: it is on the clipboard, or its program has called. */
   safe: boolean;
-  onCopied: () => void;
+  /** The key is on the clipboard; false when the command took its place there. */
+  onCopied: (key: boolean) => void;
   /** The tokens as they were read when its program had called, let in or refused. */
   onSeen: (tokens: AccessToken[]) => void;
   onClose: () => void;
@@ -101,12 +105,14 @@ export function TokenKeyDialog({
           day: dayWords(t, refused.at, now),
         });
   const [asking, setAsking] = useState(false);
+  // Answered: it must not stand there again when the key is off the clipboard later.
+  if (asking && safe) setAsking(false);
   const close = () => {
     if (safe) onClose();
     else setAsking(true);
   };
-  // A command, the same in every language.
-  const command = `curl -H "Authorization: Bearer TOKEN" ${address}/me`;
+  // A command, the same in every language. In Windows PowerShell plain `curl` is another program, which takes none of this.
+  const command = `${/Windows/.test(navigator.userAgent) ? 'curl.exe' : 'curl'} -H "Authorization: Bearer TOKEN" ${address}/me`;
   return (
     <>
       <Modal title={t('accessTokens.keyTitle', { name: created.token.name })} onClose={close}>
@@ -122,7 +128,9 @@ export function TokenKeyDialog({
                 text={created.key}
                 target={key}
                 aria-label={t('accessTokens.copyKey')}
-                onCopied={onCopied}
+                onCopied={() => {
+                  onCopied(true);
+                }}
               />
             </div>
           </Group>
@@ -131,8 +139,28 @@ export function TokenKeyDialog({
               <code ref={line} className={styles.code} translate="no">
                 {command}
               </code>
-              <CopyButton text={command} target={line} aria-label={t('accessTokens.copyCommand')} />
+              <CopyButton
+                text={command}
+                target={line}
+                aria-label={t('accessTokens.copyCommand')}
+                onCopied={() => {
+                  onCopied(false);
+                }}
+              />
             </div>
+            {address.startsWith('https:') && (
+              <SettingNote>
+                {t('accessTokens.certificate')}{' '}
+                <a
+                  className={settingsStyles.link}
+                  href={CERTIFICATE_DOCS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('accessTokens.certificateHow')}
+                </a>
+              </SettingNote>
+            )}
           </Group>
           <FactList label={t('accessTokens.firstUse')}>
             {refusal !== null && (
@@ -162,6 +190,7 @@ export function TokenKeyDialog({
               />
             )}
           </FactList>
+          {refusal !== null && <SettingNote>{t('accessTokens.refusedRepair')}</SettingNote>}
         </Groups>
         <Status className="sr-only">
           {used

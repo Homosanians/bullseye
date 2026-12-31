@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -149,14 +149,19 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [usersDirty, setUsersDirty] = useState(false);
   /** An access token's panel stands beside the page. */
   const [apiDocked, setApiDocked] = useState(false);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
   /** An access token is being made, or its key stands on the page and nobody has it yet. */
   const [keyHeld, setKeyHeld] = useState(false);
+  const holdKey = useCallback((held: boolean) => {
+    setKeyHeld(held);
+    // Answered by the key itself: the question must not be there when the next token is made.
+    if (!held) setLeaving((was) => (was?.what === 'key' ? null : was));
+  }, []);
   /** Where the person said to go without the key. The other questions are still asked on the way. */
   const letKeyGo = useRef<string | null>(null);
   const [tableDirty, setTableDirty] = useState(0);
   /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
-  const [leaving, setLeaving] = useState<Leaving | null>(null);
   // The section list is a page of its own below 820 px (`SETTINGS_MENU_PAGE_QUERY`).
   const phone = useMediaQuery(SETTINGS_MENU_PAGE_QUERY);
   // A camera's panel docks only where the page keeps 600 px beside it (breakpoints.ts).
@@ -196,15 +201,24 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       },
     );
   }
-  /** The cameras as they are now; what is known stays where they cannot be read. */
+  /** The cameras as they are now; what is known stays where they cannot be read. After a failure they are read as at first. */
   function readDevicesAgain() {
+    const failed = devicesFailure !== null;
+    if (failed) {
+      setDevices(null);
+      setDevicesFailure(null);
+    }
     api.listDevices().then(
       (answer) => {
         if (!mounted.current) return;
         setDevices(answer);
         setDevicesFailure(null);
       },
-      () => undefined,
+      (error: unknown) => {
+        if (!mounted.current || !failed) return;
+        setDevices([]);
+        setDevicesFailure(describeError(error).title);
+      },
     );
   }
   const onSaved = () => {
@@ -522,7 +536,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 devicesFailure={devicesFailure}
                 onDevicesStale={readDevicesAgain}
                 onDocked={setApiDocked}
-                onKeyHeld={setKeyHeld}
+                onKeyHeld={holdKey}
               />
             </Suspense>
             {/* Not among what comes later: a search that leads to a limit finds its row at once. */}
@@ -653,7 +667,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           )}
         </div>
       </SettingsLayout>
-      {leaving?.what === 'key' && keyHeld && (
+      {leaving?.what === 'key' && (
         <ConfirmDialog
           title={t('accessTokens.leaveTitle')}
           cancelLabel={t('accessTokens.stay')}

@@ -5,6 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
+import { english } from '../../i18n/generated/english';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
 
@@ -109,4 +110,9 @@ test('the search finds the access tokens, which are no setting', async () => {
 
   const links = await screen.findAllByRole('link', { name: /Access tokens/ });
   expect(links[0]).toHaveAttribute('href', '#/settings/api');
+});
+
+test('the help of Pictures at once says that more are refused, not that they wait', () => {
+  expect(english.core.accessTokens.picturesInfo).toContain('refused');
+  expect(english.core.accessTokens.picturesInfo).not.toContain('wait');
 });

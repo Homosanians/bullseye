@@ -1,4 +1,4 @@
-import { Camera } from 'lucide-react';
+import { Camera, Info } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
@@ -82,6 +82,7 @@ function CamerasField({
   onChange,
   devices,
   failure,
+  onRead,
 }: {
   /** The cameras the token would read; null is all. */
   chosen: string[] | null;
@@ -90,6 +91,8 @@ function CamerasField({
   onChange: (cameras: string[] | null) => void;
   devices: readonly Device[] | null;
   failure: string | null;
+  /** Reads the cameras again. */
+  onRead: () => void;
 }) {
   const { t } = useTranslation('core');
   const label = t('accessTokens.cameras');
@@ -101,7 +104,18 @@ function CamerasField({
       </SkeletonGroup>
     );
   } else if (failure !== null) {
-    list = <SettingNote>{failure}</SettingNote>;
+    list = (
+      <Callout
+        tone="danger"
+        action={
+          <Button variant="link" onClick={onRead}>
+            {t('accessTokens.tryAgain')}
+          </Button>
+        }
+      >
+        {failure}
+      </Callout>
+    );
   } else if (devices.length === 0) {
     list = (
       <EmptyState compact icon={Camera}>
@@ -148,9 +162,11 @@ function CamerasField({
 export function TokenForm({
   begin,
   replaces,
+  linked,
   now,
   devices,
   devicesFailure,
+  onReadDevices,
   onClose,
   onAsked,
   onMade,
@@ -159,10 +175,13 @@ export function TokenForm({
   begin: TokenDraft;
   /** The token whose place the new one takes; null for a token of its own. */
   replaces: AccessToken | null;
+  /** A link filled it in: whoever wrote the link chose the name and the rights. */
+  linked: boolean;
   now: number;
   /** The cameras to choose from; null while they are read. */
   devices: readonly Device[] | null;
   devicesFailure: string | null;
+  onReadDevices: () => void;
   onClose: () => void;
   /** The server is asked for a token now; `onMade` or `onFailed` follows, also when the form is closed meanwhile. */
   onAsked: () => void;
@@ -239,6 +258,7 @@ export function TokenForm({
       >
         <Groups>
           {isPlain() && <Callout tone="warning">{t('accessTokens.plainHttp')}</Callout>}
+          {linked && <SettingNote icon={Info}>{t('accessTokens.byLink')}</SettingNote>}
           <TextInput
             label={t('accessTokens.name')}
             value={draft.name}
@@ -265,6 +285,7 @@ export function TokenForm({
               }}
               devices={devices}
               failure={devicesFailure}
+              onRead={onReadDevices}
             />
           )}
           <Group label={t('accessTokens.expires')}>

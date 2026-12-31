@@ -21,14 +21,12 @@ import { formatClock, formatDate, useBoxFormat } from '../../time/boxTime';
 import { areaHref } from '../areas';
 import { useNow } from '../useNow';
 import styles from './api/api.module.css';
+import { DOCS_URL } from './api/docs';
 import { draftOf, draftOfLink, NEW_DRAFT, type TokenDraft } from './api/tokenDraft';
 import { TokenForm } from './api/TokenForm';
 import { TokenKeyDialog } from './api/TokenKeyDialog';
 import { TokenPanel } from './api/TokenPanel';
 import { camerasShort, dayTitle, expiryNotice, rightsShort } from './api/tokenWords';
-
-/** The docs' page for whoever writes the program. */
-const DOCS_URL = 'https://homosanians.github.io/bullseye/api/';
 
 /** Where programs call, as this page itself was reached: a server behind a path keeps its path. */
 const integrationAddress = () => new URL('api/integration/v1', document.baseURI).href;
@@ -68,13 +66,20 @@ interface OpenForm {
   id: string;
   begin: TokenDraft;
   replaces: AccessToken | null;
+  /** A link filled it in, not the person who reads it. */
+  linked?: boolean;
 }
 
-/** A key as the server gave it, and whether somebody has it now: it was copied, or its program has called. */
+/** A key as the server gave it, and who has it now. */
 interface MadeKey {
   created: AccessTokenCreated;
-  safe: boolean;
+  /** It is on the clipboard. */
+  copied: boolean;
+  /** Its program has called with it, let in or refused. */
+  called: boolean;
 }
+
+const isSafe = (key: MadeKey) => key.copied || key.called;
 
 /**
  * Settings › API: the access tokens programs use Bullseye with, each opening its panel, and what a program needs to begin. For
@@ -122,18 +127,16 @@ export function ApiSection({
   /** The keys just made, held here alone, each until its dialog is closed; shown one after the other. */
   const [made, setMade] = useState<MadeKey[]>([]);
   const shownKey = made[0];
-  const held = asked > 0 || made.some((key) => !key.safe);
+  const held = asked > 0 || made.some((key) => !isSafe(key));
   useEffect(() => {
     onKeyHeld(held);
     return () => {
       onKeyHeld(false);
     };
   }, [held, onKeyHeld]);
-  /** Somebody has this token's key. */
-  const setSafe = (id: string) => {
-    setMade((all) =>
-      all.map((key) => (key.created.token.id === id ? { ...key, safe: true } : key)),
-    );
+  /** Who has this token's key. */
+  const note = (id: string, who: Partial<Pick<MadeKey, 'copied' | 'called'>>) => {
+    setMade((all) => all.map((key) => (key.created.token.id === id ? { ...key, ...who } : key)));
   };
   const title = t('accessTokens.title');
 
@@ -165,7 +168,8 @@ export function ApiSection({
   const [taken, setTaken] = useState<string | null>(null);
   if (link !== taken && shownKey === undefined) {
     setTaken(link);
-    if (link !== null && linked !== null) setForm({ id: link, begin: linked, replaces: null });
+    if (link !== null && linked !== null)
+      setForm({ id: link, begin: linked, replaces: null, linked: true });
   }
   // Then it leaves the address, so that a reload or Back does not open the form again.
   const spent = link !== null && link === taken;
@@ -336,9 +340,11 @@ export function ApiSection({
           key={`form-${form.id}`}
           begin={form.begin}
           replaces={form.replaces}
+          linked={form.linked === true}
           now={now}
           devices={devices}
           devicesFailure={devicesFailure}
+          onReadDevices={onDevicesStale}
           onClose={() => {
             setForm(null);
           }}
@@ -347,7 +353,7 @@ export function ApiSection({
           }}
           onMade={(created) => {
             setAsked((count) => count - 1);
-            setMade((all) => [...all, { created, safe: false }]);
+            setMade((all) => [...all, { created, copied: false, called: false }]);
             // It is there now, whether or not the list can be read again.
             setTokens((all) => all && [...all, created.token]);
             // Only this form: it may have been closed, and another one opened since.
@@ -370,15 +376,15 @@ export function ApiSection({
           created={shownKey.created}
           address={address}
           now={now}
-          safe={shownKey.safe}
-          onCopied={() => {
-            setSafe(shownKey.created.token.id);
+          safe={isSafe(shownKey)}
+          onCopied={(copied) => {
+            note(shownKey.created.token.id, { copied });
           }}
           onSeen={(listed) => {
             latest.current += 1;
             setTokens(listed);
             setFailed(false);
-            setSafe(shownKey.created.token.id);
+            note(shownKey.created.token.id, { called: true });
           }}
           onClose={() => {
             setMade((all) => all.slice(1));

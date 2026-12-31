@@ -219,6 +219,8 @@ test('the key stands whole, once, with Copy, and is left nowhere', async () => {
   expect(command).toBe(
     `curl -H "Authorization: Bearer TOKEN" ${new URL('api/integration/v1/me', document.baseURI).href}`,
   );
+  // The key again, last: it is what must be on the clipboard when the dialog goes.
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
 
   await user.click(within(dialog).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
