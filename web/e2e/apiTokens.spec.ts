@@ -114,7 +114,9 @@ test('a token says why its program was refused, and its panel fits', async ({ pa
   await expectNoSidewaysScroll(page);
 
   await panel.getByRole('link', { name: 'Activity' }).click();
-  await expect(page.getByText('Gate opener tried to see the mode and was refused.')).toBeVisible();
+  await expect(
+    page.getByText('Gate opener was refused GET api/integration/v1/mode: it may not see the mode.'),
+  ).toBeVisible();
   await expect(page.getByText('switched the mode to Away')).toBeHidden();
 });
 
@@ -202,4 +204,37 @@ test('a double-tap on Done does not answer the question it opens', async ({ page
     page.getByRole('dialog', { name: 'Close without copying the token?' }),
   ).toBeVisible();
   await expect(key).toBeVisible();
+});
+
+test('an administrator who is disabled stops their tokens, and both screens say so', async ({
+  page,
+}) => {
+  await page.goto('./?tokens=team#/settings/users');
+  await page.getByRole('button', { name: /^Cleo/ }).click();
+  await page.getByRole('radio', { name: 'View only' }).click({ force: true });
+  await page.getByRole('button', { name: 'Save' }).click();
+  const lower = page.getByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  await expect(lower).toContainText('Door panel, Hall display, Night report and 2 more');
+  await expectNoSidewaysScroll(page);
+  await lower.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('button', { name: 'Disable' }).click();
+  const ask = page.getByRole('dialog', { name: 'Disable', exact: true });
+  await expect(ask).toContainText('5 access tokens they made stop working until then');
+  await ask.getByRole('button', { name: 'Disable' }).click();
+  await expect(ask).toBeHidden();
+
+  // The mock keeps its state for one page load, so the address changes without one.
+  await page.evaluate(() => {
+    window.location.hash = '#/settings/api';
+  });
+  await expect(table(page).getByText('Stopped')).toHaveCount(5);
+  await table(page)
+    .getByRole('button', { name: /^Door panel/ })
+    .click();
+  const panel = panelOf(page, 'Door panel');
+  await expect(panel).toContainText('is refused while Cleo is disabled');
+  await expectNoSidewaysScroll(page);
+  await panel.getByRole('link', { name: 'Users & Access' }).click();
+  await expect(page).toHaveURL(/#\/settings\/users$/);
 });
