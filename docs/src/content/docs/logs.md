@@ -47,7 +47,8 @@ Which events a camera sends, and how to switch a type off, is under
 
 **For admins only.** One row per action, with the time, who did it, the action, what it was done to,
 and the outcome: **Done** or **Refused**. Refusals from one place within a minute are one row with a
-count. It is filtered by **Action**, **Outcome** and time.
+count. It is filtered by **Action**, **Outcome**, **Who** and time. **Who** is one user, or one access token when you
+come from **Activity** of that token under **Settings › API**.
 
 What is recorded:
 
@@ -58,7 +59,7 @@ What is recorded:
 | Share links | Created, Revoked, Opened (once an hour per device), Refused |
 | Users | Created, Changed (which fields, never the values), Deleted, Sent an invitation, Accepted an invitation |
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
-| Access | Access refused (also an access token sent anywhere but the mode, one that lacks the right for what it asked, or one that is wrong or revoked) |
+| Access | Access refused (also an access token sent to an address that takes none, one that lacks the right for what it asked, or one that is wrong, expired or revoked) |
 | Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or an access token, by its name) |
 | Access tokens | Changed settings (one made, with its rights, how many cameras and how long it works; given another end; replaced; revoked) |
 | People (Face recognition) | Enrolled, Renamed, Added or removed a sample, Put on or taken off a list, Named a group of unknown faces, Merged two people, Started deleting, Deleted |

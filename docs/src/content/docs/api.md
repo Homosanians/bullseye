@@ -48,7 +48,8 @@ An administrator makes it, under **Settings › API**:
    only a hash of it (SHA-256) and cannot show it again. If it is lost, [replace the token](#replace).
 
 The dialog with the key stays open while you set up the program, and says **It works** when the program first uses the
-token. **Try it** there is a command that asks what the token may do; put the key in the place of `TOKEN`.
+token. If the program asks for something the token does not allow, it says **Refused** and what. Until you have copied the
+key, or the program has called, Bullseye asks before the dialog is closed or the page is left. **Try it** there is a command that asks what the token may do; put the key in the place of `TOKEN`.
 
 Make the token over HTTPS. Over plain HTTP anyone on the network can read the key, and the form warns you.
 
@@ -107,6 +108,7 @@ expired.
 ### Replace
 
 What a token may do, and its cameras, never change. **Replace** makes a new token in its place, with a key of its own.
+The form is filled in as the old token is. For a token that had less than a year it offers 30 days.
 The old one stops **In 24 hours**, so there is time to give the new key to the program, or **Now**. An old token that
 would expire sooner still does. While both are listed, the old one's name ends in "(old)", and Bullseye does not warn
 before it stops. If you extend the old one, it counts as replaced no more and is warned of again, but its name stays: the
