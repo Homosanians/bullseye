@@ -30,5 +30,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
+    <InternalsVisibleTo Include="Bullseye.Tests.Component" />
   </ItemGroup>
 </Project>

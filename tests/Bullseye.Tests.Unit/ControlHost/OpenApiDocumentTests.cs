@@ -1,19 +1,24 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Tests.Unit.ControlHost.Integration;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The API contract is the OpenAPI document the server generates, checked in for the web app.
-/// This test fails when the checked-in copy is stale. To update it after changing the API:
+/// The API contract is the OpenAPI document the server generates, checked in for the web app. The one for programs is checked in for the
+/// documentation site, which publishes it. A test fails when a checked-in copy is stale. To update both after changing the API:
 /// <c>BULLSEYE_UPDATE_OPENAPI=1 dotnet test tests/Bullseye.Tests.Unit --filter OpenApiDocumentTests</c>
-/// and commit <c>web/src/api/openapi.json</c>.
+/// and commit <c>web/src/api/openapi.json</c> and <c>docs/public/integration-v1.json</c>.
 /// </summary>
 public class OpenApiDocumentTests
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    private static string CheckedInPath()
+    private const string ForPrograms = "api/v1/access-tokens/openapi.json";
+
+    private static string CheckedInPath(params string[] path)
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Bullseye.slnx")))
@@ -22,7 +27,26 @@ public class OpenApiDocumentTests
         }
 
         Assert.NotNull(directory);
-        return Path.Combine(directory.FullName, "web", "src", "api", "openapi.json");
+        return Path.Combine([directory.FullName, .. path]);
+    }
+
+    /// <summary>Compares a document with its checked-in copy, or writes the copy when it is told to. Both are LF, whatever system this runs on.</summary>
+    private static async Task AssertCheckedInAsync(string document, params string[] path)
+    {
+        string generated = JsonNode.Parse(document)!.ToJsonString(Indented).ReplaceLineEndings("\n") + "\n";
+        string file = CheckedInPath(path);
+        string name = string.Join('/', path);
+
+        if (Environment.GetEnvironmentVariable("BULLSEYE_UPDATE_OPENAPI") == "1")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, generated);
+            return;
+        }
+
+        Assert.True(File.Exists(file), $"{name} is missing. Generate it: BULLSEYE_UPDATE_OPENAPI=1 dotnet test tests/Bullseye.Tests.Unit --filter OpenApiDocumentTests");
+        string checkedIn = (await File.ReadAllTextAsync(file)).ReplaceLineEndings("\n");
+        Assert.True(generated == checkedIn, $"{name} is stale. Regenerate it with BULLSEYE_UPDATE_OPENAPI=1 and commit it.");
     }
 
     [Fact]
@@ -30,18 +54,7 @@ public class OpenApiDocumentTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
-        string generated = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!.ToJsonString(Indented).ReplaceLineEndings("\n") + "\n";
-        string path = CheckedInPath();
-
-        if (Environment.GetEnvironmentVariable("BULLSEYE_UPDATE_OPENAPI") == "1")
-        {
-            await File.WriteAllTextAsync(path, generated);
-            return;
-        }
-
-        Assert.True(File.Exists(path), $"{path} is missing. Generate it: BULLSEYE_UPDATE_OPENAPI=1 dotnet test tests/Bullseye.Tests.Unit --filter OpenApiDocumentTests");
-        string checkedIn = (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n");
-        Assert.True(generated == checkedIn, "web/src/api/openapi.json is stale. Regenerate it with BULLSEYE_UPDATE_OPENAPI=1 and commit it.");
+        await AssertCheckedInAsync(await host.Client.GetStringAsync("openapi/v1.json"), "web", "src", "api", "openapi.json");
     }
 
     [Fact]
@@ -102,4 +115,63 @@ public class OpenApiDocumentTests
         Assert.NotNull(paths["/api/v1/devices/{id}"]!["patch"]!["requestBody"]);
         Assert.NotNull(paths["/api/v1/devices/{id}/login"]!["put"]!["requestBody"]);
     }
+
+    [Fact]
+    public async Task The_published_document_for_programs_is_what_the_server_generates()
+    {
+        await AssertCheckedInAsync((await DocumentForProgramsAsync()).ToJsonString(), "docs", "public", "integration-v1.json");
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_holds_their_routes_and_no_other()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        // The stream's second method is not one OpenAPI knows.
+        Assert.Equal(
+            RoutesTests.Routes.Select(route => route.Route).Where(route => !route.StartsWith("CONNECT ", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
+            Operations(document).Select(operation => operation.Route).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_says_how_a_token_is_sent_and_which_right_each_route_needs()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        KeyValuePair<string, JsonNode?> scheme = Assert.Single(document["components"]!["securitySchemes"]!.AsObject());
+        Assert.Equal(("http", "bearer"), ((string)scheme.Value!["type"]!, (string)scheme.Value["scheme"]!));
+        Assert.Equal([scheme.Key], document["security"]!.AsArray().Select(needed => Assert.Single(needed!.AsObject()).Key));
+        Assert.All(Operations(document), operation =>
+        {
+            TokenRights needs = RoutesTests.Routes.Single(route => route.Route == operation.Route).Needs;
+            Assert.EndsWith(
+                needs == TokenRights.None ? "Any token may ask." : $"Needs the right `{TokenRightRules.WireName(needs)}`.",
+                (string?)operation.Operation["description"],
+                StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_describes_its_times_and_the_body_it_takes()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        JsonNode start = document["components"]!["schemas"]!["IntegrationEvent"]!["properties"]!["start"]!;
+        Assert.Equal(("string", "date-time"), ((string)start["type"]!, (string)start["format"]!));
+        Assert.NotNull(document["paths"]!["/api/integration/v1/mode"]!["put"]!["requestBody"]);
+    }
+
+    /// <summary>The document as an administrator downloads it, on a server that does not serve the app's own.</summary>
+    private static async Task<JsonNode> DocumentForProgramsAsync()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options => options with { ExposeOpenApi = false });
+        await host.SignInAsync();
+        using HttpResponseMessage answer = await host.Client.GetAsync(ForPrograms);
+        Assert.Equal((HttpStatusCode.OK, "application/json"), (answer.StatusCode, answer.Content.Headers.ContentType?.MediaType));
+        return JsonNode.Parse(await answer.Content.ReadAsStringAsync())!;
+    }
+
+    private static IEnumerable<(string Route, JsonObject Operation)> Operations(JsonNode document) =>
+        document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation =>
+            ($"{operation.Key.ToUpperInvariant()} {path.Key.TrimStart('/')}", operation.Value!.AsObject())));
 }
