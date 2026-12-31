@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cx } from './cx';
 import styles from './Modal.module.css';
+import { useOpeningPress } from './openingPress';
 import { useFocusTrap } from './useFocusTrap';
 
 export interface ModalProps {
@@ -70,6 +71,7 @@ export function Modal({
       }
     }, 300);
   };
+  const isOpeningPress = useOpeningPress();
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(scrim, dialog, {
@@ -91,8 +93,7 @@ export function Modal({
       className={styles.scrim}
       data-testid="scrim"
       onMouseDown={(event) => {
-        // The second half of a double-click on what opened the dialog lands here: it was not meant for the dialog.
-        if (event.target === event.currentTarget && event.detail < 2) onClose();
+        if (event.target === event.currentTarget && !isOpeningPress(event)) onClose();
       }}
     >
       <div

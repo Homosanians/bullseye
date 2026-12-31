@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
+import { useOpeningPress } from './openingPress';
 import type { SaveFailure } from './saveFailure';
 
 export interface ConfirmDialogProps {
@@ -30,7 +31,8 @@ export interface ConfirmDialogProps {
 
 /**
  * Asks before an action. Cancel is first and takes the focus, so Enter right after opening does
- * not confirm by mistake; Escape cancels.
+ * not confirm by mistake; Escape cancels. The second half of a double-tap on what asked does not confirm either: on a phone the
+ * confirm button may rise right under the finger.
  */
 export function ConfirmDialog({
   title,
@@ -44,6 +46,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const isOpeningPress = useOpeningPress();
   const off = typeof confirmDisabledReason === 'string';
   const confirm = (
     <Button
@@ -53,7 +56,9 @@ export function ConfirmDialog({
       saveFailure={saveFailure}
       disabled={off}
       {...(off ? { 'aria-description': confirmDisabledReason } : {})}
-      onClick={onConfirm}
+      onClick={(event) => {
+        if (!isOpeningPress(event)) onConfirm();
+      }}
     >
       {confirmLabel}
     </Button>
