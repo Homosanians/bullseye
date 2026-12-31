@@ -560,12 +560,15 @@ public sealed class ReindexJobs
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : (null, null);
     }
 
-    /// <summary>The query of <see cref="Targets"/>: a camera's tracks, or every camera's, that are over and wait for no live job of the module.</summary>
+    /// <summary>
+    /// The query of <see cref="Targets"/>: a camera's tracks, or every camera's, that are over and wait for no live job of the module.
+    /// The index of the lookup is named, as Bullseye never runs ANALYZE: by another it would walk the module's queue for each track.
+    /// </summary>
     internal const string TargetsQuery = """
         SELECT id, camera_id, start_ms, label, weak, best_frame_at_ms FROM objects
         WHERE source = $source AND ($camera IS NULL OR camera_id = $camera) AND start_ms >= $from AND start_ms < $to
             AND end_ms IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = objects.id AND j.module = $module AND j.klass IN ($alert, $detection))
+            AND NOT EXISTS (SELECT 1 FROM tier2_jobs j INDEXED BY tier2_jobs_by_object WHERE j.object_id = objects.id AND j.module = $module AND j.klass IN ($alert, $detection))
         ORDER BY start_ms, id;
         """;
 
