@@ -2158,7 +2158,7 @@ public static class FiltersApi
         FilterRefusal.BuiltIn => BuiltIn(),
         FilterRefusal.OfModule => Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleFilter, "This filter belongs to a module's list",
             "Rename or delete the list instead, on the module's own screen; its filter goes along. What the filter matches and who it tells can be changed here."),
-        FilterRefusal.KeepsItsList => Problems.Invalid(new FieldError("conditions", "This filter is a list's own: it keeps that list and takes no other beside it. Make a filter of your own for several lists.")),
+        FilterRefusal.KeepsItsList => Problems.Invalid(new FieldError("conditions", "This filter is a list's own: it keeps that list and takes no other. Make a filter of your own for several lists.")),
         FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
         _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
     };

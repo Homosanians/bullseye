@@ -222,10 +222,19 @@ public static class ModuleGate
     {
         ArgumentNullException.ThrowIfNull(listId);
         ArgumentNullException.ThrowIfNull(registry);
-        IEnumerable<string> modules = lists?.Get(listId)?.Module is { } owner
+        return ModulesOfList(listId, registry, lists).Select(module => ListFeatureNotViewed(who, module, registry)).FirstOrDefault(feature => feature is not null);
+    }
+
+    /// <summary>
+    /// The modules whose rules decide who reads a list: its own, or, of a list whose module is not known (gone, or no <paramref name="lists"/>),
+    /// every module that has lists, so that deleting a list never shows its old matches to anyone new.
+    /// </summary>
+    public static IReadOnlyList<string> ModulesOfList(string listId, ModuleRegistry registry, ListStore? lists)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        return lists?.Get(listId)?.Module is { } owner
             ? [owner]
-            : registry.All.Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.ListMatchCondition.Name, StringComparer.Ordinal)).Select(module => module.Id);
-        return modules.Select(module => ListFeatureNotViewed(who, module, registry)).FirstOrDefault(feature => feature is not null);
+            : [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.ListMatchCondition.Name, StringComparer.Ordinal)).Select(module => module.Id)];
     }
 
     /// <summary>The lists the conditions name, less those the stored filter names already.</summary>

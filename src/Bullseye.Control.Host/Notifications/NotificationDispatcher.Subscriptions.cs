@@ -868,14 +868,16 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// Whether the user may read a list for a match on this camera: its module's feature (of a list that is gone, every module's that has lists)
-    /// and that module's own rule (<see cref="ListReaders"/>).
+    /// Whether the user may read a list for a match on this camera: its module's feature and that module's own rule (<see cref="ListReaders"/>);
+    /// of a list that is gone, those of every module that has lists (<see cref="Modules.ModuleGate.ModulesOfList"/>).
     /// </summary>
     private bool ReadsList(UserRecord user, string listId, string? cameraId)
     {
         var who = new Domain.Access.Principal(user.ToAccessUser());
+        IReadOnlyList<string> modules = Registry is not null ? Modules.ModuleGate.ModulesOfList(listId, Registry, Lists)
+            : Lists?.Get(listId) is { } list ? [list.Module] : [];
         return (Registry is null || Modules.ModuleGate.ListNotViewed(who, listId, Registry, Lists) is null)
-            && !(ListReaders is not null && Lists?.Get(listId) is { } list && ListReaders.Refuses(who, list.Module, cameraId));
+            && !modules.Any(module => ListReaders?.Refuses(who, module, cameraId) == true);
     }
 
     /// <summary>

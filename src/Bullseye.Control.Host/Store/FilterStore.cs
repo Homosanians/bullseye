@@ -25,8 +25,8 @@ public enum FilterRefusal
     OfModule,
 
     /// <summary>
-    /// A module's filter keeps the list it was made with, and takes no second list condition beside it (both would have to match, and a read is
-    /// of one module): otherwise the list would look followed and tell no one.
+    /// A module's filter keeps the list it was made with and takes no other, beside it or in an OR group: with another condition beside its own the
+    /// list would look followed and tell no one, and with another list in it, it would tell of that one under the first one's name.
     /// </summary>
     KeepsItsList,
 
@@ -274,9 +274,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 }
 
                 if (stored is { Module: not null, Conditions: { } held } && conditions is not null
-                    && (conditions.All.OfType<ListMatchCondition>().Skip(1).Any()
-                        || ListsOf(connection, transaction, id).Any(list => ListMatchCondition.Named(held.All).Contains(list, StringComparer.Ordinal)
-                            && !ListMatchCondition.Named(conditions.All).Contains(list, StringComparer.Ordinal))))
+                    && !KeepsToItsLists(conditions, held, ListsOf(connection, transaction, id)))
                 {
                     return (null, FilterRefusal.KeepsItsList);
                 }
@@ -317,6 +315,18 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         {
             return (null, FilterRefusal.NameTaken);
         }
+    }
+
+    /// <summary>
+    /// Whether a module's filter still names its own lists and no new one. One it names already from before (<paramref name="held"/>) may stay, so
+    /// that the rest can be changed and it can be taken off; a second list condition beside the first may not, as nothing would match both.
+    /// </summary>
+    private static bool KeepsToItsLists(FilterConditions sent, FilterConditions held, List<string> own)
+    {
+        IReadOnlyList<string> now = ListMatchCondition.Named(sent.All), before = ListMatchCondition.Named(held.All);
+        return !sent.All.OfType<ListMatchCondition>().Skip(1).Any()
+            && own.All(list => now.Contains(list, StringComparer.Ordinal) || !before.Contains(list, StringComparer.Ordinal))
+            && now.All(list => own.Contains(list, StringComparer.Ordinal) || before.Contains(list, StringComparer.Ordinal));
     }
 
     /// <summary>The lists whose own filter this is.</summary>
