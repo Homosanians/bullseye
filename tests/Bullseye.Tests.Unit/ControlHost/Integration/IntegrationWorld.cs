@@ -75,9 +75,13 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
     /// A world whose recorder holds every moment it is asked for, with a keyframe each second, and whose encoder gives
     /// <see cref="FakeStillEncoder.Picture"/>: bytes, and a picture of nothing.
     /// </summary>
-    public static async Task<IntegrationWorld> StartWithPicturesAsync()
+    public static async Task<IntegrationWorld> StartWithPicturesAsync(Action<IServiceCollection>? services = null)
     {
-        IntegrationWorld world = await StartAsync(services => services.AddSingleton<IStillEncoder>(new FakeStillEncoder()));
+        IntegrationWorld world = await StartAsync(all =>
+        {
+            all.AddSingleton<IStillEncoder>(new FakeStillEncoder());
+            services?.Invoke(all);
+        });
         world.Host.Media.Still = (_, _, at, head) => head ? StillAnswers.Place(at / 1000 * 1000) : StillAnswers.Bytes(at / 1000 * 1000);
         return world;
     }
