@@ -679,6 +679,31 @@ test.each([
     followedBy({ followsLevel: false, channels: ['email'] }, { available: ['push'] }),
     'Does not notify me: no channel is on.',
   ],
+  // Critical is a promise about the hour, not about a channel: with none on, nothing is sent.
+  [
+    'critical with no channel',
+    followedBy(
+      { urgency: 'critical' },
+      { channels: { normal: ['push'], important: ['push'], critical: [] } },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'critical made quieter, to a level with no channel',
+    followedBy(
+      { urgency: 'critical', nudge: -1 },
+      { channels: { normal: ['push'], important: [], critical: ['push'] } },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'critical by a channel of its own that the server cannot send by',
+    followedBy(
+      { urgency: 'critical', followsLevel: false, channels: ['email'] },
+      { available: ['push'] },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
   // Not known is not said.
   ['channels that could not be read', followedBy({}, 'broken'), ''],
 ])('the sentence says what would come of it: %s', async (_, answers, tells) => {
@@ -689,6 +714,21 @@ test.each([
   await waitFor(() => {
     expect(sentence().textContent).toBe(`Grey van, on any camera. ${tells}`.trim());
   });
+});
+
+test('the line under For me says no channel too, where a critical filter was made quieter', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy(
+      { urgency: 'critical', nudge: -1 },
+      { channels: { normal: ['push'], important: [], critical: ['push'] } },
+    ),
+  });
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  await user.click(await within(notify).findByRole('button', { name: 'More' }));
+  expect(
+    await within(notify).findByText('Important: no channel in your Settings, not sent'),
+  ).toBeInTheDocument();
 });
 
 test('a pause chosen in the editor is in the sentence before Save', async () => {
