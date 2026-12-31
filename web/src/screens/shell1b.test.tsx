@@ -369,3 +369,26 @@ test('the token of a share address is never sent to the server in a path or quer
   expect(requests.length).toBeGreaterThan(0);
   expect(requests.filter((request) => request.includes(token))).toEqual([]);
 });
+
+test("a program's link to a token, opened signed out, is there after the sign-in and makes nothing until Create", async () => {
+  const link = '#/settings/api?new=1&name=Porch%20light&rights=read,images';
+  const { requests } = renderShell({ signedOut: true, hash: link });
+  const user = userEvent.setup();
+  const made = () => requests.filter((one) => one === 'POST api/v1/access-tokens').length;
+
+  await user.type(await screen.findByLabelText('Username'), 'admin');
+  await user.type(screen.getByLabelText('Password'), MOCK_ADMIN_PASSWORD);
+  expect(window.location.hash).toBe(link);
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  const form = await screen.findByRole('dialog', { name: 'New token' }, { timeout: 20_000 });
+  expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('Porch light');
+  expect(within(form).getByRole('checkbox', { name: 'Images' })).toBeChecked();
+  expect(within(form).getByRole('checkbox', { name: 'Names' })).not.toBeChecked();
+  expect(window.location.hash).toBe('#/settings/api');
+  expect(made()).toBe(0);
+
+  await user.click(within(form).getByRole('button', { name: 'Create' }));
+  await screen.findByRole('dialog', { name: 'Token for Porch light' });
+  expect(made()).toBe(1);
+});
