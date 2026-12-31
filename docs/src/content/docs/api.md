@@ -93,8 +93,8 @@ or not. If a program hands pictures to a service on the internet, such as an AI 
 
 **Without `names`** every event of a face or a number plate says `"subjectWithheld": true`, recognised or not, so the
 program cannot tell a known person from a stranger. One thing can still be noticed: when someone names a face or a group
-of faces, or a person is deleted or merged with another, their events change together. A program that reads
-[every change](#read-every-change) sees that they did.
+of faces, says that a face is not that person, moves it to someone else, or deletes a person or merges two, the events
+concerned change, often several together. A program that reads [every change](#read-every-change) sees that they did.
 
 ### Cameras
 
@@ -163,17 +163,26 @@ by a program. See [Home and Away](./modes.md).
 
 | Field | What it says |
 | --- | --- |
-| `source` | Who saw it: `onvif_profile_t` (the camera's alarms), `onvif_profile_m` (the camera's own analytics), `server_motion` (motion found by Bullseye) or `server_analytics` (everything else Bullseye recognises) |
-| `kind` | What it is, such as `person`, `vehicle`, `animal`, `motion`, `face`, `plate`, `line_cross`. The same kind can come from two sources, for the same car too. Choose the source as well |
-| `start`, `end` | `end` is `null` while the event goes on |
+| `source` | Who saw it: `onvif_profile_t` (the camera's alarms), `onvif_profile_m` (the camera's own analytics), `server_motion` (motion found by Bullseye), `server_analytics` (everything else Bullseye recognises) or `system` (trouble with the camera itself) |
+| `kind` | What it is, such as `person`, `vehicle`, `animal`, `motion`, `face`, `plate`, `line_cross`, or `camera_offline`, `camera_stream_down`, `recording_gaps` from `system`. The same kind can come from two sources, for the same car too. Choose the source as well |
+| `start`, `end` | `end` is `null` while the event goes on. With the source `system` it can go [back to `null`](#trouble-with-a-camera) |
 | `label` | The kind of object, when it is known |
 | `confidence` | From 0 to 1, or `null` when there is none. The events of persons, vehicles and animals that Bullseye detects have none yet. It is also `null` when `subject` is withheld |
-| `foundLater` | `true` for something found when a recording was looked at again. It was never live |
+| `foundLater` | `true` for something found when a recording was looked at again. It was never live. `false` does not say that it was: see [Read every change](#read-every-change) |
 | `subject` | Who or what was recognised, as it is called now: `kind` is `person` or `plate`. Left out when nothing was recognised |
 | `subjectWithheld` | `true` when the token has no right to `subject`. Left out otherwise |
 
-Events of the server itself, such as a full disk, are not in this API. Detections too weak for the app to show are not
-either.
+Events that are about no camera, such as a full disk or a switch of the mode, are not in this API. Detections too weak
+for the app to show are not either.
+
+#### Trouble with a camera
+
+Bullseye also makes events of what goes wrong with a camera: it is offline, one of its streams sends no video, or parts
+of its recording are missing. Their `source` is `system`. A program that acts on what a camera sees leaves them out.
+
+`end` says when the trouble was over. When it comes back soon after, that is the same event again, and its `end` is
+`null` once more. So an `end` of such an event is not final. The list has it at once. The stream sends it only when the
+trouble has stayed away for some time.
 
 ### The list
 
@@ -261,10 +270,12 @@ The stream leaves out what was never live, and corrections of the past.
 - **What Bullseye was sure of only when it had left.** This happens at cameras that turn: with something the camera
   followed by itself, or a person who was in view when it turned away. Its event is written once it is over. In the list
   it looks like any other, with `"foundLater": false`.
-- What is found when old footage is analysed again, and a face or a number plate that was read only after an outage.
+- What is found when old footage is analysed again: `"foundLater": true`.
+- A face or a number plate that was read only after an outage. What it belongs to may have been live, but this event was
+  not. Its `foundLater` is `false` too, so **do not take `false` for live**. Only the stream says what is live.
 
-**A correction** is a name that changes afterwards: someone named the face, a later look at it said otherwise, the
-person was deleted, or two were merged. The event itself may have come live. The stream does not send it again for the
+**A correction** is a name that changes afterwards: someone named the face, said that it is not that person or moved it
+to someone else, a later look at it said otherwise, the person was deleted, or two were merged. The event itself may have come live. The stream does not send it again for the
 correction, but when it sends the event for another reason, it is as it is now, corrected.
 
 All of it is in the list. To get it too, ask `GET /events?after=<cursor>` now and then: it answers everything that
@@ -299,7 +310,7 @@ are for people and can change.
 | 401 | `mode-token-refused` | No token, or one that is wrong, revoked or expired, or whose administrator is disabled. The name is an old one. It is not only about the mode |
 | 403 | `token-right-missing` | The token lacks the right named in `right` |
 | 403 | `not-through-proxy` | The server stands behind a reverse proxy, and the request went round it. This says nothing about the token |
-| 404 | `not-found` | There is no such thing, or it belongs to a camera the token may not read. The answer is the same |
+| 404 | `not-found` | There is no such thing, or it belongs to a camera the token may not read. The answer is the same. A 404 without this `type` is not from Bullseye: some reverse proxies answer so while the server restarts. Try again after some seconds |
 | 409 | `still-not-yet` | This moment is still being recorded. Ask again when `Retry-After` says |
 | 410 | `cursor-gone` | Go on from [another cursor](#the-cursor) |
 | 413, 415 | `validation` | The body is too large, or was sent without `Content-Type: application/json` |
@@ -350,7 +361,8 @@ vehicle, and only while it is news. Bullseye's own tests run it as it stands her
 
 When the work for one vehicle fails, or takes more than 10 seconds, the program says so and goes on with the next. When
 the server does not let it in (400, 401, 403 or 404) it ends with an error, and does nothing more of what still waits.
-Then someone has to look: asking again would not help.
+Then someone has to look: asking again would not help. One case is different: if your server stands behind a reverse
+proxy that answers 404 while the server restarts, take `NotFound` out of that list, and the program tries again instead.
 
 Start it with the server's address, the token, the camera's id and what to do:
 

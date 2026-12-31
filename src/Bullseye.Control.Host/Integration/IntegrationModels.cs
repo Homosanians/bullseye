@@ -22,10 +22,14 @@ public sealed record IntegrationCamera(string Id, string Name, bool Online, bool
 public sealed record IntegrationCameras(IReadOnlyList<IntegrationCamera> Items);
 
 /// <summary>An event of a camera.</summary>
-/// <param name="End">When it ended; null while it goes on.</param>
+/// <param name="Source">
+/// Who saw it: <c>onvif_profile_t</c>, <c>onvif_profile_m</c>, <c>server_motion</c>, <c>server_analytics</c>, or <c>system</c> for trouble with
+/// the camera itself, such as <c>camera_offline</c>.
+/// </param>
+/// <param name="End">When it ended; null while it goes on. Of a <c>system</c> event it can go back to null: the trouble has returned.</param>
 /// <param name="Label">What kind of object it is about; null when that is not known, or is what <paramref name="Subject"/> tells.</param>
 /// <param name="Confidence">From 0 to 1; null when none was given, or it would tell something of a withheld subject.</param>
-/// <param name="FoundLater">Found when a recording was looked at again: it was never live.</param>
+/// <param name="FoundLater">Found when a recording was looked at again: it was never live. False does not say that it was live.</param>
 /// <param name="Subject">Who or what was recognised; left out when nothing was, or it may not be told.</param>
 /// <param name="SubjectWithheld">
 /// True when the token may not be told whom or what an event of this kind is about, recognised or not; left out otherwise.
