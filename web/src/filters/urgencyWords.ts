@@ -42,10 +42,8 @@ export function levelLine(
   if (delivery === null) return null;
   const name = levelName(t, level);
   const channels = delivery.channels[level];
-  if (channels.length === 0 && !guaranteed) return t('urgency.line.none', { level: name });
-  const words = (channels.length === 0 ? delivery.channels.critical : channels)
-    .map((one) => channelName(t, one))
-    .join(', ');
+  if (channels.length === 0) return t('urgency.line.none', { level: name });
+  const words = channels.map((one) => channelName(t, one)).join(', ');
   if (level === 'critical' || guaranteed)
     return t('urgency.line.critical', { level: name, channels: words });
 

@@ -93,7 +93,8 @@ export type Telling = 'on' | 'off' | 'noChannel' | { pausedUntil: string };
 
 /**
  * What would come to me once `draft` is saved, by my channels and my pause in Settings too, as the
- * server decides it: a critical notice goes through the pause of all, never through the filter's own.
+ * server decides it: a critical notice goes through the pause of all, never through the filter's own,
+ * and like any other it needs a channel.
  */
 export function tellingOf(
   {
@@ -115,7 +116,7 @@ export function tellingOf(
   const channels = (draft.custom ? draft.channels : delivery.channels[level]).filter((one) =>
     delivery.available.includes(one),
   );
-  if (channels.length === 0 && !critical) return 'noChannel';
+  if (channels.length === 0) return 'noChannel';
   const pauses = [
     subscriptionDraftOf(draft, pausedUntil, now).pausedUntil ?? null,
     critical ? null : delivery.pausedUntil,
