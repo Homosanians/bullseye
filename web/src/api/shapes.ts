@@ -12,8 +12,6 @@ import {
   type AccessRight,
   type AccessToken,
   type AccessTokenCreated,
-  type ModeToken,
-  type ModeTokenCreated,
   type SuggestedSetupResult,
   MODEL_LINK_STATES,
   MODEL_STATES,
@@ -3625,30 +3623,6 @@ export function isModeSettingsView(value: unknown): value is ModeSettingsView {
   const values = value.values;
   return MODE_SETTING_PATHS.every(
     (path) => values[path] === undefined || typeof values[path] === 'boolean',
-  );
-}
-
-/** A mode token as listed: no secret is expected, and none is read. */
-export function isModeToken(value: unknown): value is ModeToken {
-  return (
-    isRecord(value) &&
-    isString(value.id) &&
-    isString(value.name) &&
-    isString(value.createdBy) &&
-    isIso(value.created) &&
-    isNullable(isIso)(value.lastUsed)
-  );
-}
-
-/** `GET modes/tokens`. */
-export function isModeTokens(value: unknown): value is { items: ModeToken[] } {
-  return isRecord(value) && Array.isArray(value.items) && value.items.every(isModeToken);
-}
-
-/** `POST modes/tokens`: the token and its secret. */
-export function isModeTokenCreated(value: unknown): value is ModeTokenCreated {
-  return (
-    isRecord(value) && isModeToken(value.token) && isString(value.secret) && value.secret.length > 0
   );
 }
 

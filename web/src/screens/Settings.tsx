@@ -35,7 +35,6 @@ import { groupsFor, SECTIONS } from './settings/sectionList';
 import { ModulesSection } from './settings/ModulesSection';
 import { ModeAutotrackCard } from './settings/ModeAutotrackCard';
 import { ModeFiltersCard } from './settings/ModeFiltersCard';
-import { ModeTokensCard } from './settings/ModeTokensCard';
 import { ModesSection } from './settings/ModesSection';
 import { NetworkSection } from './settings/NetworkSection';
 import { globalPaths, sectionPaths, settingPlaces } from './settings/sectionPaths';
@@ -481,7 +480,6 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               <>
                 <ModeAutotrackCard />
                 <ModeFiltersCard />
-                <ModeTokensCard />
               </>
             }
           />

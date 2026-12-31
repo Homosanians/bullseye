@@ -4398,23 +4398,6 @@ export interface ModeSettingsView {
   values: ModeSettingValues;
 }
 
-/** A mode token as it is listed: never its secret. `lastUsed` is null before it ever read or switched the mode. */
-export interface ModeToken {
-  id: string;
-  name: string;
-  /** The name of the admin who made it, as it was then. */
-  createdBy: string;
-  created: string;
-  lastUsed: string | null;
-}
-/** `POST modes/tokens`: the token just made and its secret, the one answer that holds it. */
-export interface ModeTokenCreated {
-  token: ModeToken;
-  secret: string;
-}
-/** The longest name of a mode token, in characters. */
-export const MODE_TOKEN_NAME_MAX = 60;
-
 /**
  * `POST modes/suggested`: where the perimeter is, as the filter editor's places: cameras on their
  * whole picture, and cameras in some of their zones (camera id → zone ids). One at least.
@@ -4430,7 +4413,7 @@ export interface SuggestedSetupResult {
 }
 
 export interface ApiRoutes {
-  /** Any signed-in user, or a mode token. */
+  /** Any signed-in user, or an access token that may see the mode. */
   'GET modes': Route<undefined, ModesView>;
   /** Admins (403). 404 for a mode that is not there. */
   'GET settings/modes/{modeId}': Route<undefined, ModeSettingsView>;
@@ -4442,12 +4425,6 @@ export interface ApiRoutes {
   'DELETE modes/active': Route<undefined, ModesView>;
   /** Admins (403). 168 known mode ids, or null for no schedule; 422 at `hours`. */
   'PUT modes/schedule': Route<{ hours: string[] | null }, ModesView>;
-  /** Admins (403). The mode tokens, oldest first, without their secrets. */
-  'GET modes/tokens': Route<undefined, { items: ModeToken[] }>;
-  /** Admins (403). Makes a token (201) and answers its secret, once. 422 at `name`: empty, too long, or taken. */
-  'POST modes/tokens': Route<{ name: string }, ModeTokenCreated>;
-  /** Admins (403). Revokes a token (204): it is refused from the next request on, and no longer listed. 404 for none. */
-  'DELETE modes/tokens/{tokenId}': Route<undefined, undefined>;
   /**
    * Admins (403). Set up as suggested: makes what is missing of Perimeter at night and Any person,
    * subscribes the caller, and sets automatic autotrack per mode where unset. 422 when nothing is
@@ -4464,9 +4441,6 @@ export const MODES_ROUTES = [
   'PUT modes/schedule',
   'GET settings/modes/{modeId}',
   'PUT settings/modes/{modeId}',
-  'GET modes/tokens',
-  'POST modes/tokens',
-  'DELETE modes/tokens/{tokenId}',
   'POST modes/suggested',
 ] as const satisfies readonly RouteKey[];
 

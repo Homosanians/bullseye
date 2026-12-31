@@ -33,8 +33,6 @@ import {
   isBoxTime,
   isModesView,
   isModeSettingsView,
-  isModeTokens,
-  isModeTokenCreated,
   isAccessToken,
   isAccessTokenCreated,
   isAccessTokens,
@@ -184,8 +182,6 @@ import type {
   AccessTokenDays,
   AccessTokenRequest,
   OldTokenStops,
-  ModeToken,
-  ModeTokenCreated,
   SuggestedSetupPick,
   SuggestedSetupResult,
   CameraClock,
@@ -817,12 +813,6 @@ export interface ApiClient {
   getModeSettings(modeId: string): Promise<ModeSettingsView>;
   /** Admins: replaces a mode's own values; a path left out is no longer set in the mode. */
   saveModeSettings(modeId: string, values: ModeSettingValues): Promise<ModeSettingsView>;
-  /** Admins: the mode tokens, without their secrets. */
-  listModeTokens(): Promise<ModeToken[]>;
-  /** Admins: makes a mode token; the answer holds its secret, the one time it is shown. */
-  createModeToken(name: string): Promise<ModeTokenCreated>;
-  /** Admins: revokes a mode token; it is refused from the next request on. */
-  revokeModeToken(tokenId: string): Promise<void>;
   /** Admins: the access tokens, without their keys. */
   listAccessTokens(): Promise<AccessToken[]>;
   /** Admins: makes an access token; the answer holds its key, the one time it is shown. */
@@ -1336,9 +1326,6 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT modes/schedule': isModesView,
   'GET settings/modes/{modeId}': isModeSettingsView,
   'PUT settings/modes/{modeId}': isModeSettingsView,
-  'GET modes/tokens': isModeTokens,
-  'POST modes/tokens': isModeTokenCreated,
-  'DELETE modes/tokens/{tokenId}': null,
   'POST modes/suggested': isSuggestedSetupResult,
   'GET access-tokens': isAccessTokens,
   'POST access-tokens': isAccessTokenCreated,
@@ -2243,15 +2230,6 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     saveModeSettings(modeId, values) {
       return call('PUT settings/modes/{modeId}', modeId, { values });
-    },
-    async listModeTokens() {
-      return (await call('GET modes/tokens', null, undefined)).items;
-    },
-    createModeToken(name) {
-      return call('POST modes/tokens', null, { name });
-    },
-    async revokeModeToken(tokenId) {
-      await call('DELETE modes/tokens/{tokenId}', tokenId, undefined);
     },
     async listAccessTokens() {
       return (await call('GET access-tokens', null, undefined)).items;

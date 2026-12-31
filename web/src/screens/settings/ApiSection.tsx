@@ -35,11 +35,10 @@ const DOCS_URL = 'https://homosanians.github.io/bullseye/api/';
 const integrationAddress = () => new URL('api/integration/v1', document.baseURI).href;
 
 /** What a program needs to begin, beside its token: where to call, and how the calls look. */
-function ForPrograms() {
+function ForPrograms({ base }: { base: string }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const address = useRef<HTMLElement>(null);
-  const base = integrationAddress();
   const link = cx(buttonStyles.button, buttonStyles.link, settingsStyles.touchLink);
   return (
     <SettingGroup title={t('accessTokens.forPrograms')}>
@@ -81,6 +80,7 @@ export function ApiSection({
   devices,
   devicesFailure,
   onDocked,
+  address = integrationAddress(),
 }: {
   /** What the address asks for after its `?`: a program's link opens the form filled in. */
   query: string;
@@ -89,6 +89,8 @@ export function ApiSection({
   devicesFailure: string | null;
   /** Whether a panel stands beside the page now: the whole page then leaves its width free. */
   onDocked: (docked: boolean) => void;
+  /** Where programs call. */
+  address?: string;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
@@ -273,7 +275,7 @@ export function ApiSection({
           />
         )}
       </SettingGroup>
-      <ForPrograms />
+      <ForPrograms base={address} />
       {open && (
         <TokenPanel
           key={open.id}
@@ -320,7 +322,7 @@ export function ApiSection({
       {made && (
         <TokenKeyDialog
           created={made}
-          address={integrationAddress()}
+          address={address}
           onUsed={(listed) => {
             latest.current += 1;
             setTokens(listed);
