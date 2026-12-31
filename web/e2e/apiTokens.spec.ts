@@ -86,10 +86,8 @@ test('a token is made, copied, used, replaced and revoked', async ({ page, conte
   await expect(replace.getByRole('radio', { name: 'In 24 hours' })).toBeChecked();
   await expectNoSidewaysScroll(page);
   await replace.getByRole('button', { name: 'Replace' }).click();
-  await page
-    .getByRole('dialog', { name: 'Token for Porch light' })
-    .getByRole('button', { name: 'Done' })
-    .click();
+  await key.getByRole('button', { name: 'Copy token' }).click();
+  await key.getByRole('button', { name: 'Done' }).click();
   await expect(table(page).getByText('Porch light (old)')).toBeVisible();
   await expect(table(page).getByText('Expires in 1 day')).toBeVisible();
 
@@ -133,4 +131,53 @@ test("a program's link fills the form in, makes nothing, and is used once", asyn
   await page.reload();
   await expect(page.getByRole('button', { name: 'New token' })).toBeVisible();
   await expect(form).toBeHidden();
+});
+
+test('a key nobody copied is kept through a double-click, Escape, Done and Back', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/users');
+  await expect(page.getByRole('button', { name: 'Add user' })).toBeVisible();
+  await openApi(page);
+  await page.getByRole('button', { name: 'New token' }).click();
+  const form = page.getByRole('dialog', { name: 'New token' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('Porch light');
+  // The second half lands where the button was, on the new dialog or beside it.
+  await form.getByRole('button', { name: 'Create' }).dblclick();
+  const key = page.getByRole('dialog', { name: 'Token for Porch light' });
+  await expect(key).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+
+  const question = page.getByRole('dialog', { name: 'Close without copying the token?' });
+  await page.keyboard.press('Escape');
+  await expect(question.getByRole('button', { name: 'Keep open' })).toBeFocused();
+  await expectNoSidewaysScroll(page);
+  await expectReach(page, question, ['Keep open', 'Close without it']);
+  await page.keyboard.press('Enter');
+  await expect(question).toBeHidden();
+  await key.getByRole('button', { name: 'Done' }).click();
+  await question.getByRole('button', { name: 'Keep open' }).click();
+
+  await page.goBack();
+  const leaving = page.getByRole('dialog', { name: 'Leave without the token?' });
+  await leaving.getByRole('button', { name: 'Stay' }).click();
+  await expect(page).toHaveURL(/#\/settings\/api$/);
+  await expect(key).toBeVisible();
+
+  await key.getByRole('button', { name: 'Done' }).click();
+  await question.getByRole('button', { name: 'Close without it' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(table(page).getByText('Porch light')).toBeVisible();
+});
+
+test('a program that is refused is said in the dialog that waits for it', async ({ page }) => {
+  await openApi(page, '?tokenRefused=1000');
+  await page.getByRole('button', { name: 'New token' }).click();
+  const form = page.getByRole('dialog', { name: 'New token' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('Porch light');
+  await form.getByRole('button', { name: 'Create' }).click();
+  const key = page.getByRole('dialog', { name: 'Token for Porch light' });
+  await expect(key.getByText('See the mode, today', { exact: true })).toBeVisible();
+  await expect(key.getByText('Waiting for its first use')).toBeHidden();
+  await expectNoSidewaysScroll(page);
 });
