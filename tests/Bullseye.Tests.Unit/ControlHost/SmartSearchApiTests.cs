@@ -682,6 +682,26 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task A_filter_keeping_a_list_of_a_module_that_is_off_still_takes_a_new_description()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate");
+        await using (host)
+        {
+            await host.SignInAsync();
+            // Faces are off, and the list stays in the filter: the sentence is new and the worker is there to read it.
+            string staff = host.Services.GetRequiredService<ListStore>().Create("faces", "Staff")!.Id;
+            (Filter? held, _) = host.Services.GetRequiredService<FilterStore>().AddPublic("admin", "Staff with a dog",
+                new FilterConditions([new ListMatchCondition([staff]), new DescribesCondition("a man with a dog", StrengthWords.Good)]));
+            JsonElement conditions = JsonDocument.Parse(new FilterConditions(
+                [new ListMatchCondition([staff]), new DescribesCondition("a woman with a pram", StrengthWords.Good)]).ToJson()).RootElement;
+
+            using HttpResponseMessage saved = await host.Client.PutAsJsonAsync($"api/v1/filters/{held!.Id}", new { name = "Staff with a dog", conditions });
+
+            Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
     public async Task A_describes_filter_without_a_text_model_is_refused_for_the_model_never_the_worker()
     {
         // A fresh install: the worker answers, but no text model is installed or sent to it.

@@ -179,6 +179,22 @@ public sealed class ModuleFiltersTests
     }
 
     [Fact]
+    public async Task A_lists_own_filter_takes_no_second_list_beside_its_own()
+    {
+        // Both would have to match, and a read is of one module: with a face list beside it, the plate list would tell no one.
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        string faces = host.Services.GetRequiredService<ListStore>().Create("faces", "Staff")!.Id;
+        object two = new { version = 1, all = new object[] { new { kind = "list_match", lists = new[] { list } }, new { kind = "list_match", lists = new[] { faces } } } };
+
+        using HttpResponseMessage beside = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = two });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, beside.StatusCode);
+        Assert.Equal("conditions", (await FiltersApiTests.JsonOf(beside)).GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.DoesNotContain(faces, (await FilterAsync(host, filter)).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_modules_filter_still_takes_a_subscription_an_audience_and_a_rule()
     {
         await using ControlHostFixture host = await HostAsync();
