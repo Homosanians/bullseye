@@ -73,6 +73,21 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
 
+        api.MapGet("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+            .Produces<IntegrationMode>()
+            .RequireToken(AccessAction.SeeMode);
+        api.MapPut("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+            .TakesJson<IntegrationModeSwitch>()
+            .Produces<IntegrationMode>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .RequireToken(AccessAction.SwitchMode);
+        api.MapDelete("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+            .Produces<IntegrationMode>()
+            .RequireToken(AccessAction.SwitchMode);
+
         // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. In no document: OpenAPI has no CONNECT.
         api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
             .RequireToken(AccessAction.ViewEvents)

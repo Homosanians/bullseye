@@ -121,7 +121,7 @@ public sealed class ModeTokensTests
         both.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
 
         // Every route of the host, open ones and the token routes themselves included: of the app's only the three answer the token, and of
-        // those for programs only the one that needs no right. The others there know the token and name the right it lacks.
+        // those for programs only the one that needs no right and the mode. The others there know the token and name the right it lacks.
         RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
         Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
         foreach (HttpClient client in new[] { keypad, both })
@@ -136,7 +136,7 @@ public sealed class ModeTokensTests
                 }
 
                 using HttpRequestMessage request = RouteRequests.RequestFor(route, "gate");
-                if (TokenRoutes.Contains(key) && request.Method == HttpMethod.Put)
+                if ((TokenRoutes.Contains(key) || ForPrograms.ContainsKey(key)) && request.Method == HttpMethod.Put)
                 {
                     request.Content = JsonContent.Create(new { mode = "away", hold = "schedule" });
                 }
@@ -149,9 +149,10 @@ public sealed class ModeTokensTests
                 }
                 else if (ForPrograms.TryGetValue(key, out TokenRights needs))
                 {
+                    bool has = needs is TokenRights.None or TokenRights.SeeMode or TokenRights.SwitchMode;
                     (HttpStatusCode answered, JsonElement lacks) = await UsersApiTests.ReadAsync(response);
-                    Assert.Equal((key, needs == TokenRights.None ? HttpStatusCode.OK : HttpStatusCode.Forbidden), (key, answered));
-                    if (needs != TokenRights.None)
+                    Assert.Equal((key, has ? HttpStatusCode.OK : HttpStatusCode.Forbidden), (key, answered));
+                    if (!has)
                     {
                         Assert.Equal(Problems.TokenRightMissing, lacks.GetProperty("type").GetString());
                     }

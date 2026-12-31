@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Contracts.Media;
 using Bullseye.Control.Domain.Access;
@@ -28,6 +29,9 @@ public sealed class RoutesTests
         ("GET api/integration/v1/events/{id}", TokenRights.Read),
         ("GET api/integration/v1/events/stream", TokenRights.Read),
         ("CONNECT api/integration/v1/events/stream", TokenRights.Read),
+        ("GET api/integration/v1/mode", TokenRights.SeeMode),
+        ("PUT api/integration/v1/mode", TokenRights.SwitchMode),
+        ("DELETE api/integration/v1/mode", TokenRights.SwitchMode),
     ];
 
     private static RouteEndpoint[] Mapped(ControlHostFixture host) =>
@@ -51,18 +55,26 @@ public sealed class RoutesTests
         Assert.Equal(Routes.Order(), mapped.Order());
     }
 
+    /// <summary>As many rights as a token can have without this one.</summary>
+    private static TokenRights AllBut(TokenRights right) => right switch
+    {
+        TokenRights.Read => TokenRights.SeeMode | TokenRights.SwitchMode,
+        TokenRights.SeeMode => TokenRights.Read | TokenRights.Images | TokenRights.Names,
+        TokenRights.None => TokenRights.SeeMode,
+        _ => TokenRightRules.All & ~right,
+    };
+
     [Fact]
     public async Task A_token_without_the_right_is_told_which_one_it_lacks_and_one_with_any_right_may_ask_about_itself()
     {
         await using IntegrationWorld world = await StartAsync();
-        HttpClient program = world.Program(TokenRights.SeeMode);
         Assert.NotEmpty(Mapped(world.Host));
 
         foreach (RouteEndpoint route in Mapped(world.Host).Where(route => RouteRequests.MethodOf(route) != "CONNECT"))
         {
             string key = RouteRequests.KeyOf(route);
             TokenRights needs = Routes.Single(each => each.Route == key).Needs;
-            using HttpResponseMessage response = await program.SendAsync(RouteRequests.RequestFor(route, One));
+            using HttpResponseMessage response = await world.Program(AllBut(needs)).SendAsync(RouteRequests.RequestFor(route, One));
             if (needs == TokenRights.None)
             {
                 Assert.Equal((key, HttpStatusCode.OK), (key, response.StatusCode));
@@ -209,6 +221,10 @@ public sealed class RoutesTests
         Assert.All(await ListedAsync(), camera => Assert.Equal((false, false), (camera.Item3, camera.Item4)));
     }
 
+    /// <summary>All that came: the status, every header and the body.</summary>
+    private static async Task<string> WholeAsync(HttpResponseMessage response) =>
+        $"{(int)response.StatusCode} {string.Join(' ', response.Headers.Concat(response.Content.Headers).Select(header => $"{header.Key}: {string.Join(',', header.Value)}"))} {await response.Content.ReadAsStringAsync()}";
+
     /// <summary>
     /// What every route answers a program, the refusals among it: what was asked, and all that came. Of the stream it is every message from the
     /// first event kept, one that comes live and one that is refused.
@@ -219,14 +235,18 @@ public sealed class RoutesTests
         string[] paths =
         [
             "me", "cameras", "events", $"events?after={beginning}", "events?after=nonsense", "events?limit=0", $"events?camera={One}", $"events?camera={Two}", "events?camera=cam-9",
-            "events?kind=face", "events?kind=plate", "events/no-such-event", .. eventIds.Select(id => $"events/{id}"),
+            "events?kind=face", "events?kind=plate", "events/no-such-event", "mode", .. eventIds.Select(id => $"events/{id}"),
         ];
         var answers = new List<(string, string)>();
         foreach (string path in paths)
         {
             using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
-            answers.Add((path, $"{(int)response.StatusCode} {string.Join(' ', response.Headers.Select(header => $"{header.Key}: {string.Join(',', header.Value)}"))} {await response.Content.ReadAsStringAsync()}"));
+            answers.Add((path, await WholeAsync(response)));
         }
+
+        answers.Add(("a switch", await WholeAsync(await program.PutAsJsonAsync($"{Root}/mode", new { mode = "away" }))));
+        answers.Add(("a switch to nothing", await WholeAsync(await program.PutAsJsonAsync($"{Root}/mode", new { mode = "holiday" }))));
+        answers.Add(("back to the schedule", await WholeAsync(await program.DeleteAsync($"{Root}/mode"))));
 
         using ProgramStream stream = await ProgramStream.OpenAsync(world, key, beginning);
         await stream.ToLiveAsync();

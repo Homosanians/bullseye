@@ -66,3 +66,15 @@ public sealed record IntegrationMessage(
 /// <param name="More">There is a next page. Of a very long run of changes a page can be empty and have a next one all the same.</param>
 /// <param name="Oldest">When the oldest event began that is kept and the token may see; null when there is none.</param>
 public sealed record IntegrationEvents(IReadOnlyList<IntegrationEvent> Items, string Cursor, bool More, DateTimeOffset? Oldest);
+
+/// <summary>Whether the house is on Home or Away. Who switched it is not told.</summary>
+/// <param name="Mode"><c>home</c> or <c>away</c>.</param>
+/// <param name="Until">When the schedule next changes the mode, or ends what was switched by hand; null when nothing but a switch by hand will.</param>
+/// <param name="Manual">True when it was switched by hand, false when it is what the schedule says.</param>
+public sealed record IntegrationMode(string Mode, DateTimeOffset? Until, bool Manual);
+
+/// <summary>A switch by hand.</summary>
+/// <param name="Mode"><c>home</c> or <c>away</c>.</param>
+/// <param name="Hold"><c>schedule</c>, the default: until the schedule next changes the mode. <c>indefinite</c>: until it is switched again.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record IntegrationModeSwitch(string? Mode, string? Hold);
