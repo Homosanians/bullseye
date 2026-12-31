@@ -641,7 +641,10 @@ public static class ModuleListsApi
                     break;
                 }
 
-                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(), crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
+                // Whose it is, as the read's event says it (ListMatcher).
+                string? id = ListMatcher.Known(row.Text, matched.SelectMany(each => each.Texts.Select(entry => (each.Identity.Id, entry))));
+                Known? whose = matched.FirstOrDefault(each => each.Identity.Id == id);
+                items.Add(ReadModel(module, row, onLists, whose, crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
                 (lastTier, lastAt, lastId) = (row.Tier, row.At.ToUnixTimeMilliseconds(), row.Id);
             }
 

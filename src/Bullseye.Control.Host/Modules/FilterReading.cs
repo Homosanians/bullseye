@@ -44,9 +44,12 @@ public sealed class FilterReading(ModuleRegistry? registry, ListReaders? rules, 
     public FilterConditions Within(FilterConditions conditions, Principal? who, IReadOnlyList<string?> cameras)
     {
         return FilterScope.Within(conditions, new FilterSight(
-            id => On(camera => ReadsList(who, id, camera)),
-            id => On(camera => ReadsNamed(who, id, camera)),
+            id => OnAll(ModulesOfList(id)),
+            id => OnAll(ModulesOfNamed(id)),
             () => On(camera => ReadsUnknown(who, camera))));
+
+        // Whose it is is looked up once, not for each camera.
+        IReadOnlySet<string>? OnAll(IReadOnlyList<string> modules) => On(camera => ReadsAll(who, modules, camera));
 
         // Null, every camera, while no rule refuses one: a removed camera's old matches too.
         IReadOnlySet<string>? On(Func<string?, bool> reads)
@@ -74,11 +77,10 @@ public sealed class FilterReading(ModuleRegistry? registry, ListReaders? rules, 
         (registry is null || ModuleGate.FeatureOfModuleNotViewed(who, module, registry) is null) && rules?.Refuses(who, module, cameraId) != true;
 
     /// <summary>The module whose rule decides who reads a list: its own; of one that is gone, every module that has lists.</summary>
-    public IReadOnlyList<string> ModulesOfList(string listId) => lists?.Get(listId)?.Module is { } owner ? [owner] : Offering(ListMatchCondition.Name);
+    public IReadOnlyList<string> ModulesOfList(string listId) => OwnerOr(lists?.Get(listId)?.Module, ListMatchCondition.Name);
 
     /// <summary>The module whose rule decides who reads a known thing: its own; of one that is gone, every module that offers to name one.</summary>
-    public IReadOnlyList<string> ModulesOfNamed(string identityId) =>
-        identities?.Get(identityId)?.Module is { } owner ? [owner] : Offering(IdentityMatchCondition.Name);
+    public IReadOnlyList<string> ModulesOfNamed(string identityId) => OwnerOr(identities?.Get(identityId)?.Module, IdentityMatchCondition.Name);
 
     /// <summary>
     /// The refusal of a known thing that <paramref name="who"/> writes into a filter and is not shown: answered as a made-up id is. Those in
@@ -89,6 +91,13 @@ public sealed class FilterReading(ModuleRegistry? registry, ListReaders? rules, 
         ArgumentNullException.ThrowIfNull(cameras);
         string[] asked = [.. IdentityMatchCondition.Named(conditions?.All ?? []).Except(kept ?? [], StringComparer.Ordinal)];
         return asked.Length > 0 && cameras.List() is { } all && asked.Any(id => !Shows(who, id, all.Select(camera => camera.Id))) ? new FieldError(field, NotFound) : null;
+    }
+
+    /// <summary>Whether <paramref name="who"/> is shown this known thing; false for one that is none.</summary>
+    public bool Shows(Principal? who, string identityId, CameraStore cameras)
+    {
+        ArgumentNullException.ThrowIfNull(cameras);
+        return Shows(who, identityId, cameras.List().Select(camera => camera.Id));
     }
 
     /// <summary>
@@ -102,6 +111,10 @@ public sealed class FilterReading(ModuleRegistry? registry, ListReaders? rules, 
     private static bool Cuts(FilterConditions conditions) => FilterScope.AsksWho(conditions.All) || ListMatchCondition.Named(conditions.All).Count > 0;
 
     private bool ReadsAll(Principal? who, IReadOnlyList<string> modules, string? cameraId) => modules.Count > 0 && modules.All(module => Reads(who, module, cameraId));
+
+    // A module that is not among the box's any more has no rule to ask: what it kept is read as what is deleted is.
+    private IReadOnlyList<string> OwnerOr(string? module, string kind) =>
+        module is not null && (registry is null || registry.Find(module) is not null) ? [module] : Offering(kind);
 
     private IReadOnlyList<string> Offering(string kind) =>
         [.. (registry?.All ?? []).Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal)).Select(module => module.Id)];

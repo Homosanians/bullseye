@@ -195,6 +195,12 @@ public static class ModuleContributionRules
                 // A module has lists through the core's identities (plates) or its own API on the shared lists table.
                 yield return $"{who} contributes the filter condition {kind} but declares no identities and no lists table, so it has no lists.";
             }
+            else if (kind == Filters.IdentityMatchCondition.Name && manifest.Identities is null
+                && !manifest.Tables.Any(table => table is { Database: "control", Table: "identities", Shared: true }))
+            {
+                // As its lists: what it knows is kept with the core's identities, served by the core or by its own API.
+                yield return $"{who} contributes the filter condition {kind} but declares no identities and no identities table, so it knows no one to name.";
+            }
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
             {
                 yield return $"{who} contributes the filter condition {kind} but reads no text, so it has none to match.";

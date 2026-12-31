@@ -90,10 +90,11 @@ public static class ModuleGate
     /// <summary>
     /// <see cref="ConditionsRefusal"/> with the module that is off: that of a list or a known thing it names, or the first that offers the
     /// condition (null when none does). Search answers it as <see cref="Problems.ModuleOff"/>, naming the module, so the page can say the module
-    /// is off and link to it instead of blaming what was typed. It names a module, so ask it only of what the asker is shown.
+    /// is off and link to it instead of blaming what was typed. It names a module, so a known thing the asker is not <paramref name="shown"/>
+    /// is taken for one that is none (null: they are shown every one, or have been refused it already).
     /// </summary>
     public static (FieldError Error, ModuleManifest? Module)? ConditionsOff(IServiceProvider services, Domain.Filters.FilterConditions? conditions,
-        IReadOnlyList<string>? kept = null)
+        IReadOnlyList<string>? kept = null, Func<string, bool>? shown = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (conditions is null || services.GetService<ModuleRegistry>() is not { } registry)
@@ -107,7 +108,7 @@ public static class ModuleGate
         foreach ((string kind, string what, IReadOnlyList<string> named, Func<string, string?> ownerOf) in new (string, string, IReadOnlyList<string>, Func<string, string?>)[]
         {
             (Domain.Filters.ListMatchCondition.Name, "a list", Domain.Filters.ListMatchCondition.Named(conditions.All), id => services.GetService<ListStore>()?.Get(id)?.Module),
-            (Domain.Filters.IdentityMatchCondition.Name, "someone or something known", Domain.Filters.IdentityMatchCondition.Named(conditions.All), id => services.GetService<IdentityStore>()?.Get(id)?.Module),
+            (Domain.Filters.IdentityMatchCondition.Name, "someone or something known", Domain.Filters.IdentityMatchCondition.Named(conditions.All), id => shown?.Invoke(id) == false ? null : services.GetService<IdentityStore>()?.Get(id)?.Module),
         })
         {
             string?[] owners = [.. Asked(named, kept).Select(ownerOf)];

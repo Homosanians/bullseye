@@ -359,10 +359,12 @@ public sealed class FaceIngest : ITier2Results
             if (lists.Length > 0)
             {
                 data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(lists.ToDictionary(list => list, _ => identity, StringComparer.Ordinal));
-                if (quiet || foundLater)
-                {
-                    data[EnrichmentIngest.ListsQuietData] = "true";
-                }
+            }
+
+            if (quiet || foundLater)
+            {
+                // On a list or not: a filter may name the person too.
+                data[EnrichmentIngest.ListsQuietData] = "true";
             }
         }
         else if (unclear)

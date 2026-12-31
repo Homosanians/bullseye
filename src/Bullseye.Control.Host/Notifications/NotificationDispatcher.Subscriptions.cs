@@ -605,9 +605,9 @@ public sealed partial class NotificationDispatcher
             return ListNoticing(named, change, read.Value);
         }
 
-        // A read of someone the filter names is told by their name, whichever branch it passed by: so one that is not sure, or is of old footage,
-        // tells no one, as a list's does.
-        if (NamedByBoth(filter, e) is not null && ReadAlerting.RefusesName(read.Value.Event, read.Value.Context))
+        // A read of someone known is told by their name by any filter that asks who was seen, whichever branch it passed by and whether or not the
+        // filter names them: so one that is not sure, or is of old footage, tells no one, as a list's does.
+        if (WhoIn(filter, e) is not null && ReadAlerting.RefusesName(read.Value.Event, read.Value.Context))
         {
             return null;
         }
@@ -830,21 +830,37 @@ public sealed partial class NotificationDispatcher
             return notice;
         }
 
-        bool may = ReadsWho(user, e);
+        string? who = WhoIn(filter, e);
+        bool may = ReadsWho(user, e, who);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         return NoticeTexts.WhoWasSeen(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may,
-            may ? NameOf(NamedByBoth(filter, e) ?? e.Data.GetValueOrDefault(IdentityMatchCondition.DataKey)) : null, may ? CropOf(e) : null);
+            may ? NameOf(who) : null, may ? CropOf(e) : null);
     }
 
-    /// <summary>Whether this recipient may read that module's reads on the event's camera, and so who it was.</summary>
-    private bool ReadsWho(UserRecord user, BoxEvent e) =>
-        ReaderOf(e) is { } module && Reading.Reads(new Domain.Access.Principal(user.ToAccessUser()), module.Id, e.CameraId);
+    /// <summary>
+    /// Whether this recipient may read that module's reads on the event's camera, and the known thing <paramref name="who"/> it named (null for
+    /// none) by the rule of the module that one is of.
+    /// </summary>
+    private bool ReadsWho(UserRecord user, BoxEvent e, string? who)
+    {
+        var reader = new Domain.Access.Principal(user.ToAccessUser());
+        return ReaderOf(e) is { } module && Reading.Reads(reader, module.Id, e.CameraId) && (who is null || Reading.ReadsNamed(reader, who, e.CameraId));
+    }
+
+    /// <summary>
+    /// Who the notice of a filter that asks who was seen would name: the known thing the filter names, else the one the read names; null for a
+    /// filter that does not ask, and for a read of no one known.
+    /// </summary>
+    private static string? WhoIn(Filter filter, BoxEvent e) =>
+        filter.Conditions is { } conditions && FilterScope.AsksWho(conditions.All)
+            ? NamedByBoth(filter, e) ?? (IdentityMatchCondition.NamedBy(e.Data) is [var first, ..] ? first : null)
+            : null;
 
     /// <summary>
     /// Whom or what the filter names a notice to this recipient is about, which has a break of its own; null for none, and for one they may not
     /// see: a notice sent sooner would tell them that someone known was there.
     /// </summary>
-    private string? AboutFor(UserRecord user, Filter filter, BoxEvent e) => NamedByBoth(filter, e) is { } named && ReadsWho(user, e) ? named : null;
+    private string? AboutFor(UserRecord user, Filter filter, BoxEvent e) => NamedByBoth(filter, e) is { } named && ReadsWho(user, e, named) ? named : null;
 
     /// <summary>
     /// Whether a later look names whom this filter's notice to the recipient is about for the first time: another than the pass was told by, which

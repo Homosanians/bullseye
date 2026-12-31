@@ -156,8 +156,10 @@ public static class SearchApi
         asked = Modules.FilterReading.For(context.RequestServices, asked, viewer, cameraStore);
 
         // A module that is off is its own problem, naming the module, so the page says the module is off (with a way to its tab) and never
-        // that what was typed is wrong. Asked of what is theirs only: the module of anything else is not named.
-        if (asked is not null && Modules.ModuleGate.ConditionsOff(context.RequestServices, asked) is { } off)
+        // that what was typed is wrong. Asked of what they are shown only: the module of anything else is not named, so a hidden person answers as
+        // a made-up id does while the module is off too.
+        var reading = Modules.FilterReading.Of(context.RequestServices);
+        if (asked is not null && Modules.ModuleGate.ConditionsOff(context.RequestServices, asked, shown: id => reading.Shows(viewer, id, cameraStore)) is { } off)
         {
             string field = text is not null ? "text" : list is { Length: > 0 } ? "list" : person is { Length: > 0 } ? "person" : "unknownFaces";
             string name = off.Module?.Name ?? "The module that offers it";
