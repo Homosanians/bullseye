@@ -668,7 +668,7 @@ public sealed class StreamTests
     }
 
     /// <summary>A stream served to a socket of the test's own.</summary>
-    private sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
+    internal sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -679,14 +679,24 @@ public sealed class StreamTests
         }
     }
 
-    private static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null)
+    /// <param name="cameras">The token's cameras; null for all of them.</param>
+    /// <param name="watchTime">The clock of the watch over the token, when it is not the world's.</param>
+    /// <param name="threadFree">Called when the stream first gives back the thread it was begun on.</param>
+    /// <param name="aborted">Cancelled when the line is gone; the test can always end it by <see cref="Served.Aborted"/>.</param>
+    internal static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null,
+        IReadOnlyList<string>? cameras = null, TimeProvider? watchTime = null, Action? threadFree = null, CancellationToken aborted = default, CancellationToken stopping = default)
     {
         int timers = world.Host.Time.ActiveTimers;
-        string token = world.Token(rights, expires: expires).Token.Id;
-        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, world.Host.Time);
-        var aborted = new CancellationTokenSource();
-        Task serving = Task.Run(() => world.Host.Services.GetRequiredService<IntegrationStream>()
-            .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, aborted.Token, CancellationToken.None));
-        return new Served(serving, watch, token, aborted, timers);
+        string token = world.Token(rights, cameras, expires).Token.Id;
+        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, watchTime ?? world.Host.Time);
+        var gone = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        Task serving = Task.Run(() =>
+        {
+            Task served = world.Host.Services.GetRequiredService<IntegrationStream>()
+                .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, gone.Token, stopping);
+            threadFree?.Invoke();
+            return served;
+        });
+        return new Served(serving, watch, token, gone, timers);
     }
 }
