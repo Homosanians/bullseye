@@ -359,6 +359,21 @@ public sealed class AccessTokensApiTests
     }
 
     [Fact]
+    public async Task The_lines_of_a_token_can_be_narrowed_to_its_switches_of_the_mode()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string id, string key) = await MakeAsync(host, Body(rights: ["see_mode", "switch_mode"]));
+        await Program(host, key).PutAsJsonAsync("api/v1/modes/active", new { mode = "away" });
+        await Program(host, key).GetAsync("api/v1/devices");
+        await AuditHooksTests.FlushAuditAsync(host);
+
+        (HttpStatusCode status, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/logs/audit?actor={id}&action=switched_mode"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["switched_mode"], page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("action").GetString()));
+    }
+
+    [Fact]
     public async Task A_listener_that_fails_costs_neither_the_new_key_nor_a_line_of_the_audit_log()
     {
         await using ControlHostFixture host = await StartAsync();
