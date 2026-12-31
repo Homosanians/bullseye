@@ -317,6 +317,14 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         return FindLive(connection, null, id, time.GetUtcNow()) is not null;
     }
 
+    /// <summary>The token of that id that was not revoked, an expired one too: for whoever must tell the two apart.</summary>
+    internal AccessToken? FindKept(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        return FindKept(connection, null, id);
+    }
+
     /// <summary>Raises <see cref="Ended"/>, for the account store: it revokes in its own transaction and says so once that is committed.</summary>
     internal void RaiseEnded() => Tell(Ended);
 

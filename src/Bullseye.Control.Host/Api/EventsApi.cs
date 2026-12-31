@@ -396,11 +396,36 @@ public static class EventsApi
             // The browser went away.
         }
 
+        (int code, string reason) = await CloseAsync(
+            socket,
+            sending,
+            listening,
+            stopListening,
+            time,
+            () => feed.TooSlow
+                ? (TooSlowCode, "too slow")
+                : session.Ended.IsCancellationRequested
+                    ? (VideoRelay.SessionEndedCode, "session ended")
+                    : lifetime.ApplicationStopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away") : ((int)WebSocketCloseStatus.NormalClosure, string.Empty),
+            context.RequestAborted).ConfigureAwait(false);
+        ControlLog.EventStreamEnded(logger, reason.Length > 0 ? reason : "closed", code);
+        return Results.Empty;
+    }
+
+    /// <summary>
+    /// Closes a stream that has ended, telling the other side why, and answers what it was told. <paramref name="why"/> is asked once the last
+    /// send is over, or was given up.
+    /// </summary>
+    /// <param name="sending">The last send, which may still be going; null when nothing was sent.</param>
+    /// <param name="listening"><see cref="ListenAsync"/>, until <paramref name="stopListening"/>.</param>
+    internal static async Task<(int Code, string Reason)> CloseAsync(
+        WebSocket socket, Task? sending, Task listening, CancellationTokenSource stopListening, TimeProvider time, Func<(int Code, string Reason)> why, CancellationToken aborted)
+    {
         // A send still going when the stream ended gets a moment to finish; a browser that does not read is let go.
         bool clear = true;
         if (sending is { IsCompleted: false })
         {
-            clear = await Task.WhenAny(sending, Task.Delay(CloseGrace, time)).ConfigureAwait(false) == sending;
+            clear = await Task.WhenAny(sending, Task.Delay(CloseGrace, time, CancellationToken.None)).ConfigureAwait(false) == sending;
         }
 
         if (sending is { IsCompleted: true })
@@ -420,12 +445,8 @@ public static class EventsApi
             socket.Abort();
         }
 
-        (int code, string reason) = feed.TooSlow
-            ? (TooSlowCode, "too slow")
-            : session.Ended.IsCancellationRequested
-                ? (VideoRelay.SessionEndedCode, "session ended")
-                : lifetime.ApplicationStopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away") : ((int)WebSocketCloseStatus.NormalClosure, string.Empty);
-        if (clear && !context.RequestAborted.IsCancellationRequested && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+        (int code, string reason) = why();
+        if (clear && !aborted.IsCancellationRequested && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
         {
             try
             {
@@ -438,11 +459,10 @@ public static class EventsApi
         }
 
         // The browser answers a close with its own; if it does not, the socket is given up after a moment.
-        await Task.WhenAny(listening, Task.Delay(CloseGrace, time)).ConfigureAwait(false);
+        await Task.WhenAny(listening, Task.Delay(CloseGrace, time, CancellationToken.None)).ConfigureAwait(false);
         await stopListening.CancelAsync().ConfigureAwait(false);
         await listening.ConfigureAwait(false);
-        ControlLog.EventStreamEnded(logger, reason.Length > 0 ? reason : "closed", code);
-        return Results.Empty;
+        return (code, reason);
     }
 
     /// <summary>How often the event stream says <c>{"type":"heartbeat"}</c>: the page takes 45 s without a message for a dead socket.</summary>
@@ -556,7 +576,7 @@ public static class EventsApi
     }
 
     /// <summary>Reads what the browser sends, which is nothing the stream uses, so that its close is noticed.</summary>
-    private static async Task ListenAsync(WebSocket socket, CancellationTokenSource done, CancellationToken stop)
+    internal static async Task ListenAsync(WebSocket socket, CancellationTokenSource done, CancellationToken stop)
     {
         byte[] buffer = new byte[256];
         try

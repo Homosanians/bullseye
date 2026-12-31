@@ -48,6 +48,19 @@ public sealed record IntegrationEvent(
 /// <param name="Text">The person's name, the plate's text.</param>
 public sealed record EventSubject(string Kind, string Text);
 
+/// <summary>A message of the stream.</summary>
+/// <param name="Type"><c>hello</c> first, <c>event</c>, <c>live</c> once what was missed has been sent, <c>heartbeat</c> when nothing was to say.</param>
+/// <param name="At">The server's time as it was sent.</param>
+/// <param name="Cursor">Where to go on from when the line is cut after this message.</param>
+/// <param name="Event">The event as it is now; only in an <c>event</c>.</param>
+/// <param name="Replayed">True for an event that had changed before the stream was opened: nothing is to be done about it now. Left out otherwise.</param>
+public sealed record IntegrationMessage(
+    string Type,
+    DateTimeOffset At,
+    string Cursor,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IntegrationEvent? Event,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Replayed);
+
 /// <summary>A page of events.</summary>
 /// <param name="Cursor">Where to go on reading what changed. It is good also when the page is empty.</param>
 /// <param name="More">There is a next page.</param>

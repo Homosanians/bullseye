@@ -441,6 +441,10 @@ public sealed class EventsTests
             Assert.Equal((path, HttpStatusCode.ServiceUnavailable, Problems.LogsOff), (path, status, problem.GetProperty("type").GetString()));
         }
 
+        (HttpStatusCode stream, _, string refused) = await ProgramStream.RefusedAsync(app.GetTestServer(), key);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, stream);
+        Assert.Contains(Problems.LogsOff, refused, StringComparison.Ordinal);
+
         await OkAsync(program, "me");
         await OkAsync(program, "cameras");
     }

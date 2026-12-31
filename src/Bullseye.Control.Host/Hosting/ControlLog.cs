@@ -641,6 +641,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
     public static partial void EventStreamOpened(ILogger logger, string user);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The access token {TokenId} opened a stream of events")]
+    public static partial void ProgramStreamOpened(ILogger logger, string tokenId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A program's stream of events was closed: the events could not be read ({Error})")]
+    public static partial void ProgramStreamFailed(ILogger logger, string error);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
 

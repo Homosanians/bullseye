@@ -1,21 +1,130 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Tokens;
 
-/// <summary>Watches the token a stream was opened with.</summary>
-public sealed class TokenWatch(AccessTokens tokens, AccountStore accounts, string tokenId, TimeProvider time) : IDisposable
+/// <summary>
+/// Watches the token a stream was opened with, for as long as the stream is open. It holds the token's id and never the token as it was then:
+/// a token may expire by the clock, lose a camera that is deleted, or have a maker who is no administrator any more, and only its end by
+/// hand is told (<see cref="AccessTokens.Ended"/>). So it asks the store each time: when it is told, every <see cref="Interval"/>, and at each
+/// <see cref="Look"/>.
+/// </summary>
+public sealed class TokenWatch : IDisposable
 {
     /// <summary>How often a token is looked at again without being told.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
+    /// <summary>The <see cref="Reason"/> of a token that ended by its own date.</summary>
+    public const string Expired = "expired";
+
+    /// <summary>The <see cref="Reason"/> of a token that is refused for anything else: by hand, or with its maker.</summary>
+    public const string Revoked = "revoked";
+
+    private readonly AccessTokens _tokens;
+    private readonly AccountStore _accounts;
+    private readonly string _tokenId;
+    private readonly TimeProvider _time;
     private readonly CancellationTokenSource _ended = new();
+    private readonly ITimer _timer;
+    private readonly Lock _looking = new();
+    private Principal? _current;
+    private string? _reason;
+    private int _disposed;
 
-    public CancellationToken Ended => _ended.Token;
+    public TokenWatch(AccessTokens tokens, AccountStore accounts, string tokenId, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(tokenId);
+        ArgumentNullException.ThrowIfNull(time);
+        _tokens = tokens;
+        _accounts = accounts;
+        _tokenId = tokenId;
+        _time = time;
+        Ended = _ended.Token;
+        _tokens.Ended += Told;
+        _timer = time.CreateTimer(_ => Check(), null, Interval, Interval);
+    }
 
-    public string? Reason => null;
+    /// <summary>Cancelled when the token is refused from now on.</summary>
+    public CancellationToken Ended { get; }
 
-    public Principal? Look() => tokens.IsLive(tokenId) && accounts.ListUsers().Count < 0 && time.TimestampFrequency < 0 ? new Principal(null!) : null;
+    /// <summary>Why it ended: <see cref="Expired"/> or <see cref="Revoked"/>; null while it has not.</summary>
+    public string? Reason => Volatile.Read(ref _reason);
 
-    public void Dispose() => _ended.Dispose();
+    /// <summary>What the last look found, at most <see cref="Interval"/> ago while the store answers; null before the first.</summary>
+    public Principal? Current => Volatile.Read(ref _current);
+
+    /// <summary>
+    /// Whom the token acts for as things are now, with the cameras it still has; null when it is refused, and then <see cref="Ended"/> is
+    /// cancelled. It throws when the store cannot be asked.
+    /// </summary>
+    public Principal? Look()
+    {
+        Principal? who;
+        bool expired;
+
+        // One at a time, so that an older look never takes the place of a newer one.
+        lock (_looking)
+        {
+            AccessToken? kept = _tokens.FindKept(_tokenId);
+            expired = kept is not null && kept.HasExpired(_time.GetUtcNow());
+            who = kept is null || expired ? null : TokenGate.PrincipalOf(kept, _accounts);
+            Volatile.Write(ref _current, who);
+        }
+
+        if (who is null)
+        {
+            End(expired ? Expired : Revoked);
+        }
+
+        return who;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _tokens.Ended -= Told;
+        _timer.Dispose();
+        _ended.Dispose();
+    }
+
+    /// <summary>Off the thread that revoked the token: that request does not wait for every open stream's look.</summary>
+    private void Told() => ThreadPool.UnsafeQueueUserWorkItem(static watch => watch.Check(), this, preferLocal: false);
+
+    private void Check()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = Look();
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or ObjectDisposedException)
+        {
+            // The database could not be asked just now (or is closing with the host): looked at again next time.
+        }
+    }
+
+    private void End(string reason)
+    {
+        // The first reason stands: it is what ended the stream.
+        Interlocked.CompareExchange(ref _reason, reason, null);
+        try
+        {
+            _ended.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The stream ended meanwhile.
+        }
+    }
 }

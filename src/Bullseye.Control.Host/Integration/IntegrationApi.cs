@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Net.WebSockets;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
@@ -29,6 +31,15 @@ public static class IntegrationApi
     /// <summary>The most events a page holds, and how many it holds when nothing is said.</summary>
     public const int MaxLimit = 100;
 
+    /// <summary>The seconds after which a token with too many streams may ask again: a dead line has been noticed by then (<see cref="Alive"/>).</summary>
+    private const string RetryStreamAfter = "30";
+
+    /// <summary>
+    /// The program's socket is pinged and must answer. A line that dies without a word would otherwise hold its place for as long as TCP hopes,
+    /// and a program that comes again on a bad network would soon be refused for its own dead streams.
+    /// </summary>
+    private static readonly WebSocketAcceptContext Alive = new() { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(10) };
+
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -51,6 +62,18 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
+        api.MapGet("events/stream", StreamAsync)
+            .Produces(StatusCodes.Status101SwitchingProtocols)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status410Gone)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireToken(AccessAction.ViewEvents);
+
+        // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. In no document: OpenAPI has no CONNECT.
+        api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
+            .RequireToken(AccessAction.ViewEvents)
+            .ExcludeFromDescription();
     }
 
     private static IResult Me(HttpContext context)
@@ -152,14 +175,52 @@ public static class IntegrationApi
     }
 
     /// <summary>
+    /// The stream from <paramref name="after"/> on, or from now without it. Everything that can refuse it does so before the socket is one, so
+    /// the program is told by an answer it can read.
+    /// </summary>
+    private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, ProgramStreams streams, IntegrationStream stream,
+        AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, string? after)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
+        }
+
+        (string journal, long last) = store.Changes();
+        if ((after is null ? last : PlaceOf(after, journal, last)) is not { } from)
+        {
+            return CursorGone(journal, last);
+        }
+
+        string token = context.Token()!.Id;
+        using IDisposable? place = streams.TryEnter(token);
+        if (place is null)
+        {
+            context.Response.Headers.RetryAfter = RetryStreamAfter;
+            return Problems.Of(
+                StatusCodes.Status429TooManyRequests,
+                Problems.TooManyStreams,
+                "This token has too many streams open",
+                $"A token has at most {ProgramStreams.PerToken.ToString(CultureInfo.InvariantCulture)} at once. Close one, then ask again.");
+        }
+
+        using var watch = new TokenWatch(tokens, accounts, token, time);
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(Alive).ConfigureAwait(false);
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        ControlLog.ProgramStreamOpened(logger, token);
+        await stream.ServeAsync(socket, watch, new EventCursor(journal, from), last, context.RequestAborted, lifetime.ApplicationStopping).ConfigureAwait(false);
+        return Results.Empty;
+    }
+
+    /// <summary>
     /// Where <paramref name="after"/> is in the journal; null when it is no place there: not a cursor, one of another journal, or one past the
     /// last number, from after a copy that was put back.
     /// </summary>
-    internal static long? PlaceOf(string after, string journal, long last) =>
+    private static long? PlaceOf(string after, string journal, long last) =>
         EventCursor.Read(after) is { } cursor && string.Equals(cursor.Journal, journal, StringComparison.Ordinal) && cursor.Change <= last ? cursor.Change : null;
 
     /// <summary>The answer to a cursor that is no place in the journal, with one that is.</summary>
-    internal static IResult CursorGone(string journal, long last) => Problems.Of(
+    private static IResult CursorGone(string journal, long last) => Problems.Of(
         StatusCodes.Status410Gone,
         Problems.CursorGone,
         "This cursor cannot be read on from",

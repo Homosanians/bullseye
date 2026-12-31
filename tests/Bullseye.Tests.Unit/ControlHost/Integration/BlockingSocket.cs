@@ -26,6 +26,13 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
 
     public void Allow(int more) => _allowed.Release(more);
 
+    /// <summary>The line is dead and the server's own socket found out: it is aborted, and the read under way ends as cancelled.</summary>
+    public void Die()
+    {
+        _state = WebSocketState.Aborted;
+        _closed.TrySetCanceled();
+    }
+
     /// <summary>The next message that was taken.</summary>
     public Task<JsonElement> SentAsync() => _sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 

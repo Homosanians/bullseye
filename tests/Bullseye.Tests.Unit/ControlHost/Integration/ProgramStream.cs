@@ -30,10 +30,14 @@ internal sealed class ProgramStream : IDisposable
     }
 
     /// <summary>The answer to a program whose stream is refused: a socket's client is told no more than the status.</summary>
-    public static async Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAsync(IntegrationWorld world, string key, string? after = null)
+    public static Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAsync(IntegrationWorld world, string key, string? after = null) =>
+        RefusedAsync(world.Host.Server, key, after);
+
+    /// <inheritdoc cref="RefusedAsync(IntegrationWorld, string, string?)"/>
+    public static async Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAsync(TestServer server, string key, string? after = null)
     {
         Uri address = AddressOf(after);
-        HttpContext answered = await world.Host.Server.SendAsync(context =>
+        HttpContext answered = await server.SendAsync(context =>
         {
             context.Request.Method = "GET";
             context.Request.Scheme = "http";

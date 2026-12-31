@@ -119,6 +119,8 @@ public sealed class StreamTests
         var state = new Dictionary<string, string>();
         for (int cut = 0; cut < Cuts; cut++)
         {
+            // The server may not have noticed the last cuts yet, and a token has only so many streams.
+            await AtMostOpenAsync(world, ProgramStreams.PerToken - 1);
             using ProgramStream stream = await ProgramStream.OpenAsync(world, key, cursor);
             bool isLive = false;
             for (int left = random.Next(0, 12); left > 0; left--)
@@ -447,12 +449,7 @@ public sealed class StreamTests
         using ProgramStream other = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read).Key);
         await other.ToLiveAsync();
         await open[0].CloseAsync();
-        ProgramStreams places = world.Host.Services.GetRequiredService<ProgramStreams>();
-        for (long begun = Environment.TickCount64; places.Open > ProgramStreams.PerToken; await Task.Yield())
-        {
-            Assert.True(Environment.TickCount64 - begun < 30_000, "The closed stream kept its place.");
-        }
-
+        await AtMostOpenAsync(world, ProgramStreams.PerToken);
         using ProgramStream fifth = await ProgramStream.OpenAsync(world, key);
         await fifth.ToLiveAsync();
         open.ForEach(stream => stream.Dispose());
@@ -500,6 +497,22 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task A_line_found_dead_ends_the_stream_before_there_is_anything_to_send()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        long last = world.Events.Changes().Last;
+        var socket = new BlockingSocket();
+        await using Served served = Serve(world, socket, last, last, TokenRights.Read);
+        await socket.SentAsync();
+        await socket.SentAsync();
+
+        socket.Die();
+
+        // Nothing was to send and the clock stood still: its place is free at once.
+        await served.Serving.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
     public async Task A_stream_that_cannot_read_the_journal_is_closed_and_the_program_may_come_again()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
@@ -541,6 +554,16 @@ public sealed class StreamTests
         Assert.False(let.IsCancellationRequested);
 
         static bool Reads(Principal? who, string camera) => AccessControl.Decide(who, AccessAction.ViewEvents, camera).Allowed;
+    }
+
+    /// <summary>Waits until the server has let go of the streams that were closed or cut.</summary>
+    private static async Task AtMostOpenAsync(IntegrationWorld world, int open)
+    {
+        ProgramStreams places = world.Host.Services.GetRequiredService<ProgramStreams>();
+        for (long begun = Environment.TickCount64; places.Open > open; await Task.Yield())
+        {
+            Assert.True(Environment.TickCount64 - begun < 30_000, "A stream that is over kept its place.");
+        }
     }
 
     /// <summary>A stream served to a socket of the test's own.</summary>
