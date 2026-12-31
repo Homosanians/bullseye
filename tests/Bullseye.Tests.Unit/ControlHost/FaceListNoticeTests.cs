@@ -420,7 +420,8 @@ public sealed class FaceListNoticeTests
         IServiceProvider services = box.Walk.Host.Services;
         IdentityList list = services.GetRequiredService<ListStore>().Create("faces", "Guests",
             born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, null, []))!;
-        services.GetRequiredService<FilterStore>().Change(list.RuleId!, "Guests", new FilterConditions([new UnknownFaceCondition()]), FilterVisibility.Public);
+        FilterConditions opened = new([new AnyOfCondition([[new ListMatchCondition([list.Id])], [new UnknownFaceCondition()]])]);
+        Assert.Equal(FilterRefusal.None, services.GetRequiredService<FilterStore>().Change(list.RuleId!, "Guests", opened, FilterVisibility.Public).Refusal);
         Subscribe(services, box.Usera, list.RuleId!, box.Walk.Host.Time.GetUtcNow());
 
         await NamedTrackAsync(box, "door", named: false);

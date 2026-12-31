@@ -117,9 +117,9 @@ public static class ExplainEventApi
             return notViewed;
         }
 
-        // Its faces are checked only on a camera whose faces the viewer may read.
+        // Its faces are checked only on a camera whose faces the viewer may read, and its lists only when they may view them.
         (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices), events: events);
-        IReadOnlyList<ConditionExplained> lines = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(stored.Conditions, viewer, cameras) is { } conditions
+        IReadOnlyList<ConditionExplained> lines = Modules.FilterReading.For(context.RequestServices, stored.Conditions, viewer, cameras) is { } conditions
             ? FilterExplain.Check(conditions, read, box)
             : [];
         Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);

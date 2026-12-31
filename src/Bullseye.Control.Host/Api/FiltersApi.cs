@@ -547,8 +547,8 @@ public static class FiltersApi
             return (null, notViewed);
         }
 
-        // Its faces only on the cameras whose faces the viewer may read.
-        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
+        // Its faces and its lists only as far as the viewer may read them.
+        filter = Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras);
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), "sf", "$sf"), null);
     }
 
@@ -724,13 +724,15 @@ public static class FiltersApi
         }
 
         // A condition a module adds is accepted only while the module is on; the stored ones kept by a rename are not asked.
-        // A module's conditions need its feature at view (permissions layer 1).
-        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        // A module's conditions need its feature at view (permissions layer 1). A list the stored filter names already is not asked again, as a
+        // person is not (below): one that is deleted, hidden from the writer or of a module that is off must not keep them from the rest.
+        IReadOnlyList<string> keptLists = stored.Conditions is { } storedConditions ? ListMatchCondition.Named(storedConditions.All) : [];
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions, keptLists: keptLists) is { } notViewed)
         {
             return notViewed;
         }
 
-        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions, keptLists) is { } off)
         {
             errors.Add(off);
         }
@@ -891,8 +893,8 @@ public static class FiltersApi
             return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
         }
 
-        // Its faces only on the cameras whose faces the viewer may read.
-        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
+        // Its faces and its lists only as far as the viewer may read them.
+        filter = Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras);
         Stopwatch watch = Stopwatch.StartNew();
         int count;
         bool capped;
@@ -1064,10 +1066,9 @@ public static class FiltersApi
             FilterContext box = FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
             DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
             List<FilterSummaryModel> rows = [];
-            Modules.FaceConditionReaders faces = Modules.FaceConditionReaders.Of(context.RequestServices);
             foreach (Filter filter in listed)
             {
-                (int count, bool capped, _) = query.Preview(faces.Scoped(filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
+                (int count, bool capped, _) = query.Preview(Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
                 rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]) { NotifiesEveryone = everyone.Contains(filter.Id) });
             }
 
@@ -2147,6 +2148,7 @@ public static class FiltersApi
         FilterRefusal.BuiltIn => BuiltIn(),
         FilterRefusal.OfModule => Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleFilter, "This filter belongs to a module's list",
             "Rename or delete the list instead, on the module's own screen; its filter goes along. What the filter matches and who it tells can be changed here."),
+        FilterRefusal.KeepsItsList => Problems.Invalid(new FieldError("conditions", "This filter is a list's own and keeps that list. Delete the list to end both.")),
         FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
         _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
     };

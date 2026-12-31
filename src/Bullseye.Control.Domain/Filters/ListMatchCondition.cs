@@ -129,3 +129,27 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
         return named;
     }
 }
+
+/// <summary>
+/// A filter's lists read through one person's eyes: each <c>list_match</c> is cut to the lists they may read, inside any-of groups too, so
+/// one filter may name the lists of several modules and each person finds, and is told of, only those they view. One left with no list
+/// matches nothing; the rest of the filter reads as ever.
+/// </summary>
+public static class ListScope
+{
+    /// <summary>The conditions with every <c>list_match</c> cut to the lists <paramref name="reads"/> allows; the same when all are.</summary>
+    public static FilterConditions Within(FilterConditions conditions, Func<string, bool> reads)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        ArgumentNullException.ThrowIfNull(reads);
+        HashSet<string> hidden = [.. ListMatchCondition.Named(conditions.All).Where(id => !reads(id))];
+        return hidden.Count == 0 ? conditions : conditions with { All = [.. conditions.All.Select(condition => Without(condition, hidden))] };
+    }
+
+    private static FilterCondition Without(FilterCondition condition, IReadOnlySet<string> hidden) => condition switch
+    {
+        ListMatchCondition named => named with { Lists = [.. named.Lists.Where(id => !hidden.Contains(id))] },
+        AnyOfCondition anyOf => anyOf with { Groups = [.. anyOf.Groups.Select(group => (IReadOnlyList<FilterCondition>)[.. group.Select(one => Without(one, hidden))])] },
+        _ => condition,
+    };
+}
