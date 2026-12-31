@@ -186,18 +186,27 @@ test('the demo has a token of each kind, and the lines of what they did', async 
   );
 });
 
-test.each(['createdById', 'makerActive'])('a token without %s is no answer to go by', async (missing) => {
-  const { api } = recording(200, {
-    items: [Object.fromEntries(Object.entries(TOKEN).filter(([key]) => key !== missing))],
-  });
-  await expect(api.listAccessTokens()).rejects.toThrow();
-});
+test.each(['createdById', 'makerActive'])(
+  'a token without %s is no answer to go by',
+  async (missing) => {
+    const { api } = recording(200, {
+      items: [Object.fromEntries(Object.entries(TOKEN).filter(([key]) => key !== missing))],
+    });
+    await expect(api.listAccessTokens()).rejects.toThrow();
+  },
+);
 
 test('the mocked server ends the tokens of an administrator as the server does', async () => {
   const { api } = mocked({ accessTokens: 'team' });
   const ofCleo = async () =>
     (await api.listAccessTokens()).filter((token) => token.createdById === 'cleo');
-  expect((await ofCleo()).map((token) => token.makerActive)).toEqual([true, true, true, true, true]);
+  expect((await ofCleo()).map((token) => token.makerActive)).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+  ]);
 
   await api.updateUser('cleo', { disabled: true });
   expect((await ofCleo()).every((token) => !token.makerActive)).toBe(true);

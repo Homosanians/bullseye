@@ -3638,6 +3638,8 @@ export function isAccessToken(value: unknown): value is AccessToken {
     value.rights.every(isAccessRight) &&
     (value.cameras === null || (Array.isArray(value.cameras) && value.cameras.every(isString))) &&
     isString(value.createdBy) &&
+    isString(value.createdById) &&
+    typeof value.makerActive === 'boolean' &&
     isIso(value.created) &&
     isNullable(isIso)(value.expires) &&
     isNullable(isIso)(value.lastUsed) &&

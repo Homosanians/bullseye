@@ -678,8 +678,11 @@ export interface MockOptions {
    * detection is off on every camera, so its screens are not drawn.
    */
   detection?: boolean;
-  /** `demo` starts with an access token of each kind (`?tokens=demo`): in use, soon at its end, of the mode alone, expired. None unless asked. */
-  accessTokens?: 'demo';
+  /**
+   * `demo` starts with an access token of each kind (`?tokens=demo`): in use, soon at its end, of the mode alone, expired. None unless asked.
+   * `team` adds a second administrator, `cleo`, with tokens of their own (`?tokens=team`).
+   */
+  accessTokens?: 'demo' | 'team';
   /** A new access token is first used this many ms after it was made (`?tokenUsed=<ms>`), to see its dialog say so. */
   accessTokenUsedAfterMs?: number;
   /** Its program is refused the mode this many ms after it was made (`?tokenRefused=<ms>`). */
@@ -791,14 +794,19 @@ export function createMockControlPlane(
     now,
     me: () => phase1b.me(),
     cameraIds: () => devices.map((device) => device.id),
-    demo: options.accessTokens === 'demo',
+    makerActive: (userId) => phase1b.isActiveAdmin(userId),
+    log: (line) => {
+      phase1b.logToken(line);
+    },
+    demo: options.accessTokens ?? null,
     usedAfterMs: options.accessTokenUsedAfterMs ?? null,
     refusedAfterMs: options.accessTokenRefusedAfterMs ?? null,
   });
   const phase1b = createMockPhase1b({
     now,
-    tokenName: accessTokens.nameOf,
     tokenLines: accessTokens.lines,
+    team: options.accessTokens === 'team',
+    onAdminGone: accessTokens.revokeMadeBy,
     cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
     shareToken: () => shareToken,
     adminPassword: MOCK_ADMIN_PASSWORD,

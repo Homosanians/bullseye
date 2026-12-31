@@ -706,6 +706,8 @@ test.each([
       rights: ['read'],
       cameras: null,
       createdBy: 'Admin',
+      createdById: 'you',
+      makerActive: true,
       created: new Date(created).toISOString(),
       expires: new Date(created + span).toISOString(),
       lastUsed: null,

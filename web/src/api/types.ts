@@ -4459,6 +4459,10 @@ export interface AccessToken {
   cameras: string[] | null;
   /** The name of the admin who made it, as it was then. */
   createdBy: string;
+  /** Their id. */
+  createdById: string;
+  /** False while they are disabled: every request with it is refused until they are enabled again. */
+  makerActive: boolean;
   created: string;
   /** When it stops working; null for never. */
   expires: string | null;

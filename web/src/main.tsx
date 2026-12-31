@@ -134,8 +134,12 @@ async function start() {
         ? { detection: false }
         : {}),
       // ?tokens=demo starts with an access token of each kind; ?tokenUsed=<ms> has a new one used after that long.
+      // ?tokens=team adds a second administrator with tokens of their own.
       ...(new URLSearchParams(window.location.search).get('tokens') === 'demo'
         ? { accessTokens: 'demo' as const }
+        : {}),
+      ...(new URLSearchParams(window.location.search).get('tokens') === 'team'
+        ? { accessTokens: 'team' as const }
         : {}),
       ...(new URLSearchParams(window.location.search).has('tokenUsed')
         ? {
