@@ -200,7 +200,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
 
             int gone = 0;
             IReadOnlyList<FilterRule> filterRules = FilterRuleStore.All(connection, transaction);
-            foreach (Filter filter in FilterStore.All(connection, transaction).Where(filter => filter is { Visibility: FilterVisibility.Public, BuiltIn: null }))
+            foreach (Filter filter in FilterStore.All(connection, transaction).Where(filter => filter is { Visibility: FilterVisibility.Public, BuiltIn: null, Module: null }))
             {
                 bool fromRule = filterRules.Any(rule => rule.FilterId == filter.Id && rule.Id == FilterRuleMigration.IdOf(filter.Id, rule.Kind));
                 if (fromRule && !ruleIds.Contains(filter.Id))

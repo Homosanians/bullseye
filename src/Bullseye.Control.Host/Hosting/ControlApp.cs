@@ -672,7 +672,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
             services.GetRequiredService<IAuditLog>()));
 
-        // The lists made before their filters get one at start, every admin subscribed; idempotent.
+        // The lists without a filter get one at start: those made before lists had one, and those whose filter was deleted; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Modules.ListFilterBackfill>());

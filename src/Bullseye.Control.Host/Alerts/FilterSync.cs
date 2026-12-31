@@ -30,7 +30,8 @@ public static class FilterSync
     /// <summary>
     /// A new or changed rule: its public filter and its rules. Once switched the new tables are the truth: a change of
     /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the urgency, on or off),
-    /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied.
+    /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied. A module's filter is
+    /// its list's, never a rule's: it is left alone.
     /// </summary>
     /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and urgency follow.</param>
     public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now, AlertRule? before = null)
@@ -45,7 +46,7 @@ public static class FilterSync
         DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
         FilterConditions conditions = FilterMigrationMap.WithFacts(rule);
         Filter? stored = FilterStore.Find(connection, transaction, rule.Id);
-        if (stored is { Visibility: not FilterVisibility.Public } or { BuiltIn: not null })
+        if (stored is { Visibility: not FilterVisibility.Public } or { BuiltIn: not null } or { Module: not null })
         {
             return;
         }
@@ -115,11 +116,11 @@ public static class FilterSync
         }
     }
 
-    /// <summary>A deleted rule: its filter goes, with its places, subscriptions and rules.</summary>
+    /// <summary>A deleted rule: its filter goes, with its places, subscriptions and rules; never a module's, which goes with its list alone.</summary>
     public static void RuleGone(SqliteConnection connection, SqliteTransaction transaction, string ruleId)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (FilterStore.Find(connection, transaction, ruleId) is { Visibility: FilterVisibility.Public, BuiltIn: null })
+        if (FilterStore.Find(connection, transaction, ruleId) is { Visibility: FilterVisibility.Public, BuiltIn: null, Module: null })
         {
             FilterStore.Delete(connection, transaction, ruleId);
         }

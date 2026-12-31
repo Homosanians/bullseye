@@ -85,21 +85,27 @@ public static class ListFilters
     }
 
     /// <summary>
-    /// Gives every list made before lists had filters (no <c>rule_id</c>) its filter, every active admin subscribed (who made the list is not kept); how
-    /// many. Idempotent: a list with a filter is left as it is.
+    /// Gives every list without a filter its filter; how many. A list made before lists had filters (no <c>rule_id</c>) gets every active admin
+    /// subscribed (who made the list is not kept). One whose filter is gone, or is a person's own, gets a new one that tells nobody: whoever took
+    /// it away may have wanted silence, so each person follows it again by themselves. Idempotent: a list with a filter is left as it is.
     /// </summary>
     public static int Backfill(SqliteConnection connection, SqliteTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        var lists = new List<IdentityList>();
+        var lists = new List<(IdentityList List, bool Lost)>();
         using (SqliteCommand read = connection.CreateCommand())
         {
             read.Transaction = transaction;
-            read.CommandText = "SELECT id, module, name, created_ms FROM lists WHERE rule_id IS NULL ORDER BY created_ms, id;";
+            read.CommandText = """
+                SELECT id, module, name, created_ms, rule_id IS NOT NULL FROM lists
+                WHERE NOT EXISTS (SELECT 1 FROM filters WHERE filters.id = lists.rule_id AND filters.visibility = 'public' AND filters.built_in IS NULL)
+                ORDER BY created_ms, id;
+                """;
             using SqliteDataReader reader = read.ExecuteReader();
             while (reader.Read())
             {
-                lists.Add(new IdentityList(reader.GetString(0), reader.GetString(1), reader.GetString(2), null, null, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))));
+                lists.Add((new IdentityList(reader.GetString(0), reader.GetString(1), reader.GetString(2), null, null, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))),
+                    reader.GetBoolean(4)));
             }
         }
 
@@ -120,9 +126,9 @@ public static class ListFilters
             }
         }
 
-        foreach (IdentityList list in lists)
+        foreach ((IdentityList list, bool lost) in lists)
         {
-            string filterId = Make(connection, transaction, list, null, admins);
+            string filterId = Make(connection, transaction, list, null, lost ? [] : admins);
             using SqliteCommand rule = connection.CreateCommand();
             rule.Transaction = transaction;
             rule.CommandText = "UPDATE lists SET rule_id = $rule WHERE id = $id;";
@@ -167,7 +173,7 @@ public static class ListFilters
     private static string Cut(string text) => text.Length <= FilterLimits.MaxNameLength ? text : text[..FilterLimits.MaxNameLength].TrimEnd();
 }
 
-/// <summary>At each start, gives the lists made before lists had filters their filters (<see cref="ListFilters.Backfill"/>); a failure is logged and tried at the next start.</summary>
+/// <summary>At each start, gives the lists without a filter their filters (<see cref="ListFilters.Backfill"/>); a failure is logged and tried at the next start.</summary>
 public sealed class ListFilterBackfill(ControlDatabase database, ILogger logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
