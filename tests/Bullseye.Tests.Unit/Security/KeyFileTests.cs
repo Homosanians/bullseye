@@ -101,6 +101,20 @@ public sealed class KeyFileTests : IDisposable
     }
 
     [Fact]
+    public void Where_a_damaged_key_was_set_aside_to_is_told_though_the_new_file_cannot_be_read()
+    {
+        string path = Path.Combine(_directory.Path, "once.key");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        int reads = 0;
+
+        (byte[] key, string? aside) = KeyFile.LoadOrReplace(path, new ManualTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), 32, (file, length) =>
+            ++reads == 1 ? KeyFile.LoadOrCreate(file, length) : throw new IOException("Made up."));
+
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Assert.IsType<string>(aside)));
+        Assert.Equal(File.ReadAllBytes(path), key);
+    }
+
+    [Fact]
     public void A_file_that_holds_a_key_or_is_not_there_yet_is_never_set_aside()
     {
         string path = Path.Combine(_directory.Path, "good.key");

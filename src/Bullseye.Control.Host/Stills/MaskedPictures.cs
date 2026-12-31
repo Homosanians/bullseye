@@ -46,12 +46,14 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
     /// frame when null), as a viewer is given it: the masks laid over the part of it they reach, the file as it is when none does.
     /// </summary>
     public Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation) =>
-        GetAsync(cameraId, path, window, encoder, cancellation);
+        GetAsync(cameraId, path, window, null, cancellation);
 
-    /// <summary>The picture masked, when it is not kept yet, with <paramref name="by"/>, an encoder that gives its caller fewer places.</summary>
-    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, IStillEncoder by, CancellationToken cancellation)
+    /// <summary>
+    /// The picture for a caller that has only <paramref name="places"/> to make pictures in: one whose masked copy is not kept yet is made once it
+    /// has a place, and is <see cref="MaskedPicture.Busy"/> when none comes free.
+    /// </summary>
+    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, StillPlaces? places, CancellationToken cancellation)
     {
-        ArgumentNullException.ThrowIfNull(by);
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(path);
         string revision = masks.Revision(cameraId);
@@ -86,7 +88,13 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
             return new MaskedPicture.Unavailable();
         }
 
-        switch (await by.MaskAsync(jpeg, address, cancellation).ConfigureAwait(false))
+        using IDisposable? held = places is null ? null : await places.EnterAsync(cancellation).ConfigureAwait(false);
+        if (places is not null && held is null)
+        {
+            return new MaskedPicture.Busy();
+        }
+
+        switch (await encoder.MaskAsync(jpeg, address, cancellation).ConfigureAwait(false))
         {
             case StillEncoding.Jpeg made when masks.Revision(cameraId) == revision:
                 Keep(key, made.Bytes);

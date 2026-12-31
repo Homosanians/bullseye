@@ -65,11 +65,10 @@ public static class ObjectsApi
 
     /// <summary>
     /// The object's kept best frame, the whole of what the camera saw, with the camera's privacy masks laid over it; null when none is kept.
-    /// The API for programs shows it with this too, and brings an encoder of its own.
+    /// The API for programs shows it with this too, and has places of its own.
     /// </summary>
-    internal static async Task<MaskedPicture?> BestFrameOfAsync(ObjectRow row, BestFrameStore frames, MaskedPictures? masked, IStillEncoder? encoder, CancellationToken cancellation) =>
+    internal static async Task<MaskedPicture?> BestFrameOfAsync(ObjectRow row, BestFrameStore frames, MaskedPictures? masked, StillPlaces? places, CancellationToken cancellation) =>
         row.BestFrameRef is not { } reference || frames.PathOf(reference) is not { } path ? null
         : masked is null ? new MaskedPicture.AsKept(path)
-        : encoder is null ? await masked.GetAsync(row.CameraId, path, cancellation).ConfigureAwait(false)
-        : await masked.GetAsync(row.CameraId, path, null, encoder, cancellation).ConfigureAwait(false);
+        : await masked.GetAsync(row.CameraId, path, null, places, cancellation).ConfigureAwait(false);
 }

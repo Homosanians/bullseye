@@ -202,11 +202,11 @@ public sealed class LimitsTests
         TaskCompletionSource held = world.Hold();
         int timers = world.Host.Time.ActiveTimers;
         Task<HttpResponseMessage>[] asked = [.. Enumerable.Range(0, 8).Select(n => program.GetAsync(PictureAt(n)))];
-        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramStillEncoder.Places && world.Host.Services.GetRequiredService<ProgramStillEncoder>().Waiting == 8 - ProgramStillEncoder.Places);
+        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramPictures.PlacesToMake && world.Pictures.Waiting == 8 - ProgramPictures.PlacesToMake);
 
         // All of them ask, and the encoder knows of its share alone.
-        Assert.InRange(ProgramStillEncoder.Places, 1, FfmpegStillEncoder.MaxRuns - 1);
-        Assert.Equal(ProgramStillEncoder.Places, world.Encoder.Calls);
+        Assert.InRange(ProgramPictures.PlacesToMake, 1, FfmpegStillEncoder.MaxRuns - 1);
+        Assert.Equal(ProgramPictures.PlacesToMake, world.Encoder.Calls);
         world.Encoder.Hold = null;
         Assert.Equal(HttpStatusCode.OK, (await world.Host.Client.GetAsync(InTheApp(1)).WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
 
@@ -220,7 +220,7 @@ public sealed class LimitsTests
 
         // Those that found no place are told so in a moment, and do not wait without end.
         world.Host.Time.Advance(FfmpegStillEncoder.WaitForPlace);
-        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramStillEncoder.Places);
+        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramPictures.PlacesToMake);
         foreach (Task<HttpResponseMessage> refused in asked.Where(each => each.IsCompleted))
         {
             Assert.True(await TooManyPicturesAsync(await refused) > 0);
@@ -228,7 +228,7 @@ public sealed class LimitsTests
 
         held.SetResult();
         HttpResponseMessage[] answers = await Task.WhenAll(asked);
-        Assert.Equal(ProgramStillEncoder.Places, answers.Count(answer => answer.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(ProgramPictures.PlacesToMake, answers.Count(answer => answer.StatusCode == HttpStatusCode.OK));
         Assert.True(world.Host.Time.ActiveTimers <= timers, "A wait that is over left its timer.");
     }
 
@@ -240,11 +240,11 @@ public sealed class LimitsTests
         HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
         TaskCompletionSource held = world.Hold();
         Task<HttpResponseMessage>[] asked = [.. Enumerable.Range(0, 8).Select(n => program.GetAsync(PictureAt(n)))];
-        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramStillEncoder.Places && world.Host.Services.GetRequiredService<ProgramStillEncoder>().Waiting == 8 - ProgramStillEncoder.Places);
-        Assert.Equal(ProgramStillEncoder.Places, SlicesRead());
+        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramPictures.PlacesToMake && world.Pictures.Waiting == 8 - ProgramPictures.PlacesToMake);
+        Assert.Equal(ProgramPictures.PlacesToMake, SlicesRead());
 
         world.Host.Time.Advance(FfmpegStillEncoder.WaitForPlace);
-        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramStillEncoder.Places);
+        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramPictures.PlacesToMake);
         foreach (Task<HttpResponseMessage> refused in asked.Where(each => each.IsCompleted))
         {
             await TooManyPicturesAsync(await refused);
@@ -252,11 +252,11 @@ public sealed class LimitsTests
 
         held.SetResult();
         await Task.WhenAll(asked);
-        Assert.Equal(ProgramStillEncoder.Places, SlicesRead());
+        Assert.Equal(ProgramPictures.PlacesToMake, SlicesRead());
 
         // The place is given back: the next picture is read and made.
         Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(20))).StatusCode);
-        Assert.Equal(ProgramStillEncoder.Places + 1, SlicesRead());
+        Assert.Equal(ProgramPictures.PlacesToMake + 1, SlicesRead());
 
         // Where the keyframe is, is asked for every picture, a ready one too: the recorder's index answers that.
         int SlicesRead() => world.Host.Media.StillRequests.ToArray().Count(request => !request.Head);

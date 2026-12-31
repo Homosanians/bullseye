@@ -1466,7 +1466,6 @@ public static class ControlApp
         builder.Services.AddSingleton<Integration.TokenBudget>();
         builder.Services.AddSingleton<Integration.ProgramStreams>();
         builder.Services.AddSingleton<Integration.IntegrationStream>();
-        builder.Services.AddSingleton<Integration.ProgramStillEncoder>();
         builder.Services.AddSingleton<Integration.ProgramPictures>();
 
         // Who or what a module recognised, for programs: found by what a module declares, so the core names none. One that declares no feature

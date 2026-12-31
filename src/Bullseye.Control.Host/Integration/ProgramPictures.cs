@@ -15,16 +15,20 @@ namespace Bullseye.Control.Host.Integration;
 /// saw with its privacy masks laid over it, never a crop: a crop of a face or of a plate is almost the name itself, which a token may
 /// lack the right to.
 /// <para>
-/// At most <see cref="ProgramLimits.ImagesAtOnce"/> are answered at once, for all programs together, and they are made with
-/// <see cref="ProgramStillEncoder"/>, so people are never kept waiting by them. A picture keeps its place until it is done, whether the
-/// program still waits for it or not: one that asks and hangs up would otherwise have as many made as it likes. Every step has a time limit
-/// of its own. Threads: any.
+/// At most <see cref="ProgramLimits.ImagesAtOnce"/> are answered at once, for all programs together. Of those that are not ready yet,
+/// <see cref="PlacesToMake"/> are read from the recorder and encoded at once, so one place of the encoder is always left for people. A
+/// picture counts until it is done, whether the program still waits for it or not: one that asks and hangs up would otherwise have as many
+/// made as it likes. Every step has a time limit of its own. Threads: any.
 /// </para>
 /// </summary>
 public sealed class ProgramPictures(
-    Func<ProgramLimits> limits, ProgramStillEncoder encoder, StillService stills, MaskedPictures masked, BestFrameStore frames, ObjectStore objects,
-    SettingsStore settings, IMediaCore media, TimeProvider time)
+    Func<ProgramLimits> limits, StillService stills, MaskedPictures masked, BestFrameStore frames, ObjectStore objects,
+    SettingsStore settings, IMediaCore media, TimeProvider time) : IDisposable
 {
+    /// <summary>The most pictures that are made for programs at once: all but one of the encoder's places.</summary>
+    public static readonly int PlacesToMake = Math.Max(1, FfmpegStillEncoder.MaxRuns - 1);
+
+    private readonly StillPlaces _places = new(PlacesToMake, time);
     private readonly Lock _gate = new();
     private int _asked;
 
@@ -39,6 +43,11 @@ public sealed class ProgramPictures(
             }
         }
     }
+
+    /// <summary>How many of them wait for a place to be made in.</summary>
+    public int Waiting => _places.Waiting;
+
+    public void Dispose() => _places.Dispose();
 
     /// <summary>
     /// The picture of an event of <paramref name="camera"/>: its object's best frame, or the recording at its start when none is kept.
@@ -94,7 +103,7 @@ public sealed class ProgramPictures(
             return null;
         }
 
-        switch (await ObjectsApi.BestFrameOfAsync(row, frames, masked, encoder, CancellationToken.None).ConfigureAwait(false))
+        switch (await ObjectsApi.BestFrameOfAsync(row, frames, masked, _places, CancellationToken.None).ConfigureAwait(false))
         {
             case MaskedPicture.AsKept kept:
                 try
@@ -164,5 +173,5 @@ public sealed class ProgramPictures(
     }
 
     private Task<StillResult> StillAsync(string viewer, string camera, Wire.StreamRole role, long atMs) =>
-        stills.GetAsync(viewer, camera, role == Wire.StreamRole.Main ? "main" : "sub", atMs, StillWidths.Large, encoder, CancellationToken.None);
+        stills.GetAsync(viewer, camera, role == Wire.StreamRole.Main ? "main" : "sub", atMs, StillWidths.Large, _places, CancellationToken.None);
 }

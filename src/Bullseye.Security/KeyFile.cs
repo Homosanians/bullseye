@@ -76,12 +76,16 @@ public static class KeyFile
     /// <returns>The key, and where the file that was not one is now; null when none was set aside by this call.</returns>
     /// <exception cref="IOException">The file could not be read or written, or the lock beside it stayed taken.</exception>
     /// <exception cref="UnauthorizedAccessException">The file may not be read or written.</exception>
-    public static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length = 32)
+    public static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length = 32) => LoadOrReplace(path, time, length, LoadOrCreate);
+
+    /// <param name="load">How the file is read: <see cref="LoadOrCreate"/>, but for a test whose file cannot be read a second time.</param>
+    internal static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length, Func<string, int, byte[]> load)
     {
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(load);
         try
         {
-            return (LoadOrCreate(path, length), null);
+            return (load(path, length), null);
         }
         catch (InvalidDataException)
         {
@@ -115,7 +119,7 @@ public static class KeyFile
                 });
 
             // The key just written is not read back: were that to fail, nobody would learn where the old file is now.
-            return (replaced ? made : LoadOrCreate(path, length), aside);
+            return (replaced ? made : load(path, length), aside);
         }
     }
 
