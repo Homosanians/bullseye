@@ -88,14 +88,13 @@ public sealed class ProgramPictures(
     {
         // The object an event names is another program's word: a frame of another camera is not this event's picture.
         if (!objects.WithBestFrame([(e.Id, e.Data.GetValueOrDefault(EnrichmentIngest.ObjectData))]).TryGetValue(e.Id, out string? id)
-            || objects.Find(id) is not { BestFrameRef: { } reference, BestFrameAt: { } at } row
-            || !string.Equals(row.CameraId, camera, StringComparison.Ordinal)
-            || frames.PathOf(reference) is not { } path)
+            || objects.Find(id) is not { BestFrameAt: { } at } row
+            || !string.Equals(row.CameraId, camera, StringComparison.Ordinal))
         {
             return null;
         }
 
-        switch (await masked.GetAsync(camera, path, null, encoder, CancellationToken.None).ConfigureAwait(false))
+        switch (await ObjectsApi.BestFrameOfAsync(row, frames, masked, encoder, CancellationToken.None).ConfigureAwait(false))
         {
             case MaskedPicture.AsKept kept:
                 try
@@ -118,56 +117,52 @@ public sealed class ProgramPictures(
 
     private async Task<StillResult> RecordedAsync(string viewer, string camera, DateTimeOffset at)
     {
-        foreach (Wire.StreamRole role in Roles(camera))
-        {
-            if (await StillAsync(viewer, camera, role, at.ToUnixTimeMilliseconds()).ConfigureAwait(false) is var found and not StillResult.NotFound)
-            {
-                return found;
-            }
-        }
-
-        return new StillResult.NotFound();
+        // The small stream first: it is the cheaper one to make a picture of.
+        StillResult found = await StillAsync(viewer, camera, Wire.StreamRole.Sub, at.ToUnixTimeMilliseconds()).ConfigureAwait(false);
+        return found is StillResult.NotFound ? await StillAsync(viewer, camera, Wire.StreamRole.Main, at.ToUnixTimeMilliseconds()).ConfigureAwait(false) : found;
     }
 
     private async Task<StillResult> NewestAsync(string viewer, string camera)
     {
-        if (settings.Resolve(camera).Settings.Mode == RecordingMode.Never)
+        EffectiveSettings set = settings.Resolve(camera).Settings;
+        if (set.Mode == RecordingMode.Never)
         {
             // What is left is from before it was switched off, and would pass for a picture of now.
             return new StillResult.NotFound();
         }
 
-        bool writing = false;
-        foreach (Wire.StreamRole role in Roles(camera))
-        {
-            NewestKeyframe newest;
-            try
-            {
-                newest = await ZonesApi.NewestClosedKeyframeAsync(media, camera, role, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (MediaRefusedException)
-            {
-                continue;
-            }
+        NewestKeyframe sub = await NewestOfAsync(camera, Wire.StreamRole.Sub).ConfigureAwait(false);
+        NewestKeyframe main = await NewestOfAsync(camera, Wire.StreamRole.Main).ConfigureAwait(false);
 
-            writing |= newest.Writing;
-            if (newest.AtMs is { } at && await StillAsync(viewer, camera, role, at).ConfigureAwait(false) is var found and not StillResult.NotFound)
+        // The files of the two streams end at different moments, up to a file apart. Small footage older than that is from before something
+        // changed: a camera that records its main stream alone now, or whose small stream has failed.
+        bool mainFirst = main.AtMs - sub.AtMs > set.SegmentLength.TotalMilliseconds;
+        (Wire.StreamRole, long?)[] order = mainFirst
+            ? [(Wire.StreamRole.Main, main.AtMs), (Wire.StreamRole.Sub, sub.AtMs)]
+            : [(Wire.StreamRole.Sub, sub.AtMs), (Wire.StreamRole.Main, main.AtMs)];
+        foreach ((Wire.StreamRole role, long? newest) in order)
+        {
+            if (newest is { } at && await StillAsync(viewer, camera, role, at).ConfigureAwait(false) is var found and not StillResult.NotFound)
             {
                 return found;
             }
         }
 
-        return writing ? new StillResult.NotYet() : new StillResult.NotFound();
+        return sub.Writing || main.Writing ? new StillResult.NotYet() : new StillResult.NotFound();
+    }
+
+    private async Task<NewestKeyframe> NewestOfAsync(string camera, Wire.StreamRole role)
+    {
+        try
+        {
+            return await ZonesApi.NewestClosedKeyframeAsync(media, camera, role, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (MediaRefusedException)
+        {
+            return default;
+        }
     }
 
     private Task<StillResult> StillAsync(string viewer, string camera, Wire.StreamRole role, long atMs) =>
         stills.GetAsync(viewer, camera, role == Wire.StreamRole.Main ? "main" : "sub", atMs, StillWidths.Large, encoder, CancellationToken.None);
-
-    /// <summary>
-    /// The small stream first, which is the cheaper one to make a picture of, and the main one where it has nothing. A camera set to record
-    /// its main stream alone may have small footage of long ago, so there it is the other way round.
-    /// </summary>
-    private Wire.StreamRole[] Roles(string camera) => settings.Resolve(camera).Settings.Streams == RecordedStreams.Main
-        ? [Wire.StreamRole.Main, Wire.StreamRole.Sub]
-        : [Wire.StreamRole.Sub, Wire.StreamRole.Main];
 }

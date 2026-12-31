@@ -23,6 +23,9 @@ public static class IntegrationPictures
     /// <summary>The seconds after which it is worth asking again when there was no place, as the app is told.</summary>
     private const string RetryPictureAfter = "1";
 
+    /// <summary>The longest a program is told to wait for a moment that is yet to come: a number of seconds any program can read.</summary>
+    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
+
     internal static void Map(RouteGroupBuilder api)
     {
         Pictures(api.MapGet("events/{id}/image", OfEventAsync));
@@ -109,7 +112,7 @@ public static class IntegrationPictures
             case StillResult.NotYet:
                 // The segment that holds the moment began at it at the latest, so it is written one segment's length after it at the latest.
                 TimeSpan wait = at - services.GetRequiredService<TimeProvider>().GetUtcNow() + services.GetRequiredService<SettingsStore>().Resolve(camera.Id).Settings.SegmentLength;
-                context.Response.Headers.RetryAfter = Math.Max(1, Math.Ceiling(wait.TotalSeconds)).ToString("0", CultureInfo.InvariantCulture);
+                context.Response.Headers.RetryAfter = Math.Clamp(Math.Ceiling(wait.TotalSeconds), 1, LongestWait.TotalSeconds).ToString("0", CultureInfo.InvariantCulture);
                 return Problems.Of(
                     StatusCodes.Status409Conflict,
                     Problems.StillNotYet,
