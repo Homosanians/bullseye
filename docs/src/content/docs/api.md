@@ -69,9 +69,8 @@ curl https://192.0.2.20/api/integration/v1/me \
 }
 ```
 
-With the right `read`, `"allCameras": true` and `"cameras": null` mean all cameras, later ones too. A token without
-`read` reads no camera, and these two fields mean nothing: they can say `true` and `null` all the same. Look at `rights`
-first. `expires` is `null` for a token without an end.
+`"allCameras": true` with `"cameras": null` is all cameras, later ones too. An empty list is no camera, as for a token
+without `read`. `expires` is `null` for a token without an end.
 
 The computer that runs the program must trust the server's certificate. See
 [HTTPS and the certificate](./installation.md#https-and-the-certificate).

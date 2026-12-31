@@ -143,7 +143,10 @@ public static class IntegrationApi
     private static IResult Me(HttpContext context)
     {
         AccessToken token = context.Token()!;
-        return Results.Ok(new IntegrationTokenModel(token.Name, TokenRightRules.NamesOf(token.Rights), token.Cameras is null, token.Cameras, token.Expires, Version));
+
+        // Cameras are chosen for reading alone. The store has none for a token that may not, which is its word for all of them.
+        IReadOnlyList<string>? cameras = token.Rights.HasFlag(TokenRights.Read) ? token.Cameras : [];
+        return Results.Ok(new IntegrationTokenModel(token.Name, TokenRightRules.NamesOf(token.Rights), cameras is null, cameras, token.Expires, Version));
     }
 
     private static IResult ListCameras(HttpContext context, CameraStore cameras, MediaLink link, RecordingWatch recording)
