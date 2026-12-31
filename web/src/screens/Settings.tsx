@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
@@ -14,6 +14,7 @@ import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
 import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
+import { ScreenPending } from './ScreenPending';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
@@ -60,6 +61,11 @@ export const STORAGE_TABS = [
   { value: 'storage', label: 'Storage' },
   { value: 'retention', label: 'Retention' },
 ];
+
+/** The access tokens, whose code is asked for when their section opens: the settings' own is near its budget. */
+const ApiSection = lazy(async () => ({
+  default: (await import('./settings/ApiSection')).ApiSection,
+}));
 
 type StorageTabId = 'storage' | 'retention';
 
@@ -142,6 +148,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [said, setSaid] = useState<string | null>(null);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
+  /** An access token's panel stands beside the page. */
+  const [apiDocked, setApiDocked] = useState(false);
   const [tableDirty, setTableDirty] = useState(0);
   /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
@@ -484,9 +492,16 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <UsersSection onDirty={setUsersDirty} />;
       case 'api':
         return (
-          <SectionForm scope={global} name="API">
-            <ApiLimitsCard scope={global} />
-          </SectionForm>
+          <>
+            {/* Beside the settings' form, not in it: the tokens' dialogs are forms of their own, which save no setting. */}
+            <Suspense fallback={<ScreenPending label="API" />}>
+              <ApiSection onDocked={setApiDocked} />
+            </Suspense>
+            {/* Not among what comes later: a search that leads to a limit finds its row at once. */}
+            <SectionForm scope={global} name="API">
+              <ApiLimitsCard scope={global} />
+            </SectionForm>
+          </>
         );
       case 'network':
         return <NetworkSection scope={global} />;
@@ -588,8 +603,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       >
         <div
           data-scope="global"
-          // With a camera's panel docked, the bar and its notice leave the panel's width free too.
-          className={openCamera !== null && docks ? styles.dockedRoomCamera : undefined}
+          // With a panel docked, the bar and its notice leave the panel's width free too.
+          className={
+            openCamera !== null && docks
+              ? styles.dockedRoomCamera
+              : apiDocked
+                ? styles.dockedRoom
+                : undefined
+          }
         >
           {content()}
           {/* Intelligence draws its own bar: it saves its camera layers too. */}
