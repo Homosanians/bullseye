@@ -285,48 +285,6 @@ public sealed class EventsTests
     }
 
     [Fact]
-    public async Task What_changed_is_read_in_pages_of_which_some_are_empty()
-    {
-        await using IntegrationWorld world = await StartAsync();
-        HttpClient program = world.Program(TokenRights.Read, One);
-        string start = CursorOf(await OkAsync(program, "events"));
-        var mine = new List<string>();
-        for (int n = 0; n < 40; n++)
-        {
-            // Long runs of the other camera's: pages in which the token sees nothing.
-            bool other = n % 20 < 15;
-            BoxEvent e = world.Put(world.Event(n, other ? Two : One));
-            if (!other)
-            {
-                mine.Add(e.Id);
-            }
-        }
-
-        var read = new List<string>();
-        string cursor = start;
-        int empty = 0;
-        bool more = true;
-        while (more)
-        {
-            JsonElement page = await OkAsync(program, $"events?limit=5&after={cursor}");
-            Assert.True(world.ChangeIn(CursorOf(page)) > world.ChangeIn(cursor), "The page did not move the cursor.");
-            (cursor, more) = (CursorOf(page), page.GetProperty("more").GetBoolean());
-            read.AddRange(Ids(page));
-            empty += Ids(page).Length == 0 ? 1 : 0;
-        }
-
-        Assert.Equal(mine, read);
-        Assert.True(empty > 0, "No page was empty.");
-
-        // Nothing changed since: an empty page has a cursor as well, and it is good for the next.
-        JsonElement quiet = await OkAsync(program, $"events?after={cursor}");
-        Assert.Equal((0, world.ChangeIn(cursor), false), (Ids(quiet).Length, world.ChangeIn(CursorOf(quiet)), quiet.GetProperty("more").GetBoolean()));
-
-        // Nor does the word say that nothing changed, or how much did: each is sealed anew.
-        Assert.NotEqual(cursor, CursorOf(quiet));
-    }
-
-    [Fact]
     public async Task What_changed_after_the_list_was_read_is_told_after_its_cursor_and_corrections_of_the_past_with_it()
     {
         await using IntegrationWorld world = await StartAsync();

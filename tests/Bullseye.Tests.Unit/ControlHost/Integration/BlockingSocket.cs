@@ -12,12 +12,17 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
     private readonly Channel<JsonElement> _sent = Channel.CreateUnbounded<JsonElement>();
     private readonly TaskCompletionSource _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<(int, string?)> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private WebSocketState _state = WebSocketState.Open;
 
     public int? CloseCode => _closed.Task.IsCompletedSuccessfully ? _closed.Task.Result.Item1 : null;
 
     /// <summary>Whether the line is found dead just as the server closes.</summary>
     public bool DiesInClose { get; init; }
+
+    /// <summary>Whether the close finds no room on the way, and waits until the line is given up.</summary>
+    public bool HoldsTheClose { get; init; }
 
     public override WebSocketCloseStatus? CloseStatus => null;
 
@@ -34,6 +39,7 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
     {
         _state = WebSocketState.Aborted;
         _closed.TrySetCanceled();
+        _held.TrySetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely));
     }
 
     /// <summary>The next message that was taken.</summary>
@@ -41,6 +47,9 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
 
     /// <summary>Completes once a message waits to be taken.</summary>
     public Task WaitingAsync() => _waiting.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+    /// <summary>Completes once the server began to close.</summary>
+    public Task ClosingAsync() => _closing.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
     public Task<(int Code, string? Reason)> ClosedAsync() => _closed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -68,6 +77,12 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
         {
             Die();
             throw new OperationCanceledException();
+        }
+
+        _closing.TrySetResult();
+        if (HoldsTheClose)
+        {
+            return _held.Task;
         }
 
         _state = WebSocketState.CloseSent;

@@ -551,6 +551,37 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task A_close_that_finds_no_room_on_the_way_is_given_up_after_its_moment()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        long last = world.Events.Changes().Last;
+        var socket = new BlockingSocket { HoldsTheClose = true };
+        await using Served served = Serve(world, socket, last, last, TokenRights.Read);
+        await socket.SentAsync();
+        await socket.SentAsync();
+        world.Tokens.Revoke(served.TokenId);
+        await socket.ClosingAsync();
+        try
+        {
+            while (await world.Host.Time.NextDelayAsync() != TimeSpan.FromSeconds(2))
+            {
+            }
+
+            world.Host.Time.Advance(TimeSpan.FromSeconds(1.9));
+            Assert.Equal((WebSocketState.Open, false), (socket.State, served.Serving.IsCompleted));
+
+            // No other wait comes after its moment: the line is given up, and nothing is still to come from it.
+            world.Host.Time.Advance(TimeSpan.FromSeconds(0.1));
+            await served.Serving.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(WebSocketState.Aborted, socket.State);
+        }
+        finally
+        {
+            socket.Die();
+        }
+    }
+
+    [Fact]
     public async Task A_stalled_program_is_let_go_within_5_seconds_of_its_tokens_end()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);

@@ -1,4 +1,5 @@
 using Bullseye.Security;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 
 namespace Bullseye.Tests.Unit.Security;
@@ -72,6 +73,45 @@ public sealed class KeyFileTests : IDisposable
         Assert.DoesNotContain("SECRET", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(Convert.ToHexString("SECRET"u8), refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(Convert.ToBase64String("SECRET"u8), refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_file_that_is_no_key_is_set_aside_as_it_was_and_replaced_when_that_is_asked_for()
+    {
+        string path = Path.Combine(_directory.Path, "damaged.key");
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+        string stamp = $"{path}.unusable-{time.GetUtcNow().ToUnixTimeMilliseconds()}";
+        var made = new List<byte[]>();
+        foreach (byte[] damaged in new byte[][] { [1, 2, 3], [] })
+        {
+            File.WriteAllBytes(path, damaged);
+
+            (byte[] key, string? aside) = KeyFile.LoadOrReplace(path, time);
+
+            // Two of one moment stand side by side: what was set aside is never written over.
+            Assert.Equal(made.Count == 0 ? stamp : stamp + "-2", aside);
+            Assert.Equal(damaged, File.ReadAllBytes(aside!));
+            Assert.Equal(32, key.Length);
+            Assert.Equal(key, File.ReadAllBytes(path));
+            made.Add(key);
+        }
+
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(stamp));
+        Assert.NotEqual(made[0], made[1]);
+    }
+
+    [Fact]
+    public void A_file_that_holds_a_key_or_is_not_there_yet_is_never_set_aside()
+    {
+        string path = Path.Combine(_directory.Path, "good.key");
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+
+        (byte[] made, string? first) = KeyFile.LoadOrReplace(path, time);
+        (byte[] read, string? second) = KeyFile.LoadOrReplace(path, time);
+
+        Assert.Equal((null, null), (first, second));
+        Assert.Equal(made, read);
+        Assert.Empty(Directory.GetFiles(_directory.Path, "*.unusable-*"));
     }
 
     [Fact]

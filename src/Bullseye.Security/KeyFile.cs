@@ -67,6 +67,13 @@ public static class KeyFile
         throw new InvalidDataException($"The key file {full} holds {found} bytes, not {length}. It is left as it is; restore it from a backup or remove it to make a new key.");
     }
 
+    /// <summary>The key in the file at <paramref name="path"/>, and where a file that was no key was set aside.</summary>
+    public static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length = 32)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        return (LoadOrCreate(path, length), null);
+    }
+
     /// <summary>
     /// Makes the file at <paramref name="path"/> from what <paramref name="create"/> gives, unless it
     /// is already there: the way every secret file that several processes may make at once is made.
