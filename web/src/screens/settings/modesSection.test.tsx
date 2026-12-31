@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { ApiError, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import type { ModesView } from '../../api/types';
+import { renderApi } from '../../test/apiSettings';
 import { ModesSection, scheduleToWeek, weekToSchedule } from './ModesSection';
 
 function view(schedule: string[] | null): ModesView {
@@ -120,4 +121,14 @@ test('no middle dot', async () => {
   setup(view(MONDAY_MIDNIGHT_AWAY));
   await screen.findByText('Painted hours are Away');
   expect(document.body.textContent).not.toContain('·');
+});
+
+test('the tokens of programs are not here: a link leads to where they are', async () => {
+  window.location.hash = '#/settings/modes';
+  renderApi();
+
+  const link = await screen.findByRole('link', { name: 'Settings › API' });
+  expect(link).toHaveAttribute('href', '#/settings/api');
+  expect(screen.queryByText('Automation tokens')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New token' })).not.toBeInTheDocument();
 });
