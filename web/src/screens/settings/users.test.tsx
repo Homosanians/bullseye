@@ -317,6 +317,8 @@ test("the last admin's panel explains why it cannot be demoted", async () => {
   const form = await openRow(user, 'Admin');
   await user.click(within(form).getByRole('radio', { name: 'View only' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Admin?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('There must be at least one active admin.')).toBeInTheDocument();
   // The panel stays open, with the choice still made.
@@ -579,7 +581,9 @@ test('disabling one says which stop until they are enabled again', async () => {
   await user.click(within(form).getByRole('button', { name: 'Disable' }));
   const ask = await screen.findByRole('dialog', { name: 'Disable' });
   await waitFor(() => {
-    expect(ask).toHaveTextContent(`5 access tokens they made stop working until then: ${NAMED}.`);
+    expect(ask).toHaveTextContent(
+      `Cleo cannot sign in until you enable them again. 5 access tokens they made stop working until then: ${NAMED}. Unsaved edits in this panel are dropped.`,
+    );
   });
 });
 
@@ -624,7 +628,7 @@ test('another change to an administrator asks nothing', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-test('with no token of theirs nothing is said of tokens, and lowering the level asks nothing', async () => {
+test('with no token of theirs nothing is said of tokens, and lowering the level asks all the same', async () => {
   const { requests } = renderUsers(async (method, url, answer) => {
     if (method !== 'GET' || !url.endsWith('/access-tokens')) return answer;
     const { items } = (await answer.json()) as { items: AccessToken[] };
@@ -641,10 +645,16 @@ test('with no token of theirs nothing is said of tokens, and lowering the level 
   await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
   await user.click(within(form).getByRole('radio', { name: 'View only' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
+  const lower = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  expect(lower).toHaveTextContent(
+    'Cleo is signed out and can no longer manage users or the settings of the server.',
+  );
+  expect(lower).not.toHaveTextContent('token');
+  expect(requests.some((one) => one.startsWith('PATCH'))).toBe(false);
+  await user.click(within(lower).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(requests).toContain('PATCH api/v1/users/cleo');
   });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 test('when the tokens cannot be read it says that there may be some, and lowering the level still asks', async () => {
