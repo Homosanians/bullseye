@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Integration;
 using Bullseye.Tests.Unit.Media;
@@ -108,6 +109,63 @@ public sealed class ProgramReadsTests
         }, hangUp.Token));
 
         Assert.InRange(looked, 1, 200);
+    }
+
+    [Fact]
+    public async Task A_program_that_hangs_up_while_it_is_read_for_gives_its_turn_back()
+    {
+        using var held = new Held();
+        await using IntegrationWorld world = await StartAsync(services => services.AddSingleton(new EventSubjects([new RegisteredSubjects(held, () => true)])), modules: false);
+
+        // One event it may know of, and more than a page of those it may not: the read goes on after the first.
+        world.Put(world.Event(1));
+        for (int n = 2; n <= 450; n++)
+        {
+            world.Put(world.Event(n, Two));
+        }
+
+        HttpClient program = world.Program(TokenRights.Read, One);
+        using var hangUp = new CancellationTokenSource();
+        Task<HttpResponseMessage> asked = program.GetAsync($"{Root}/events?after={Uri.EscapeDataString(world.CursorAt(0))}", hangUp.Token);
+        await held.Reached.WaitAsync(Soon);
+
+        // It has a turn: with the others taken there is none left.
+        IDisposable?[] others = await Task.WhenAll(Enumerable.Range(1, ProgramReads.AtOnce - 1).Select(_ => Reads(world).EnterAsync(CancellationToken.None)));
+        Task<IDisposable?> next = Reads(world).EnterAsync(CancellationToken.None);
+        Assert.Equal(1, Reads(world).Waiting);
+
+        await hangUp.CancelAsync();
+        held.Release();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asked);
+
+        using IDisposable turn = Assert.IsAssignableFrom<IDisposable>(await next.WaitAsync(Soon));
+        Assert.All(others, Assert.NotNull);
+        Array.ForEach(others, other => other!.Dispose());
+        Assert.DoesNotContain(nameof(OperationCanceledException), world.Host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Holds a read at the first event it tells.</summary>
+    private sealed class Held : IEventSubjects, IDisposable
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim _go = new();
+
+        public Task Reached => _reached.Task;
+
+        public UserFeature Feature => FeatureRules.Cases;
+
+        public void Release() => _go.Set();
+
+        public void Dispose() => _go.Dispose();
+
+        public bool Concerns(BoxEvent e)
+        {
+            _reached.TrySetResult();
+            _go.Wait(Soon);
+            return false;
+        }
+
+        public EventSubject? Of(BoxEvent e) => null;
     }
 
     [Fact]
