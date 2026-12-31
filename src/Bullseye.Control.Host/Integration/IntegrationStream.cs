@@ -129,6 +129,9 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
                 Volatile.Write(ref _changed, changed);
                 while (await ReadPageAsync().ConfigureAwait(false))
                 {
+                    // The journal is read on the thread that asks. Where the token may see nothing, nothing is sent that would wait, and a long
+                    // walk would keep the thread from everything else the server does.
+                    await Task.Yield();
                 }
 
                 try
@@ -147,6 +150,10 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
         private async Task<bool> ReadPageAsync()
         {
             _ = watch.Look();
+
+            // Looked at for each page, not only by what is sent: a program that hung up, a token that is refused or a server that stops ends the
+            // reading here.
+            done.ThrowIfCancellationRequested();
             EventPage page = stream._store.ChangedAfter(_cursor, PageSize, live: true);
             EventTeller teller = stream._subjects.Now();
             foreach ((BoxEvent e, long change) in page.Items)
