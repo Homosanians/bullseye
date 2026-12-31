@@ -90,16 +90,12 @@ function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
  * are off for everyone for a while. Each saves at once (audited, for everyone): a refusal marks its
  * control (README rule 23). `onUrgency` is told each urgency the box took.
  */
-/** Bullseye's reason, as it gives it, for no rule on a filter that asks for a face. */
-export const FACE_RULES_WORDS =
-  "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Everyone the filter tells is still told; only those who may see the face get the person's name.";
-
-/** Whether conditions hold a person or an unknown face, in an any-of too. */
-export function holdsFace(all: readonly FilterCondition[]): boolean {
+/** Whether conditions ask who was seen, by name or an unknown face, in an any-of too. */
+export function asksWho(all: readonly FilterCondition[]): boolean {
   return all.some((condition) =>
     condition.kind === 'identity_match' || condition.kind === 'unknown_face'
       ? true
-      : condition.kind === 'any_of' && condition.groups.some((group) => holdsFace(group)),
+      : condition.kind === 'any_of' && condition.groups.some((group) => asksWho(group)),
   );
 }
 
@@ -277,10 +273,10 @@ export function FilterRules({
     }
   };
 
-  // A filter that asks for a person or an unknown face takes no rule for everyone:
+  // A filter that asks who was seen takes no rule for everyone:
   // Bullseye refuses one, so none is offered. One kept from before may only be turned off or
   // removed, each its own button, busy and refused on itself.
-  if (holdsFace(filter.conditions?.all ?? [])) {
+  if (asksWho(filter.conditions?.all ?? [])) {
     const ruleName = (rule: FilterRule) =>
       rule.kind === 'urgency'
         ? t('urgency.label')
@@ -289,7 +285,7 @@ export function FilterRules({
           : t('filterRules.keepFootage');
     return (
       <SettingGroup title={t('filterRules.forEveryone')} info={RULES_INFO}>
-        <SettingNote>{FACE_RULES_WORDS}</SettingNote>
+        <SettingNote>{t('filterRules.asksWho')}</SettingNote>
         {rules.map((rule) => (
           <SettingRow key={rule.id} label={ruleName(rule)}>
             <div className={styles.filtersActions}>

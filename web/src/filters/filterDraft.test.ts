@@ -177,12 +177,14 @@ test('a copy goes without the lists left out, and is none at all where a conditi
   expect(withoutNamed(of({ kind: 'any_of', groups: [[on('l-hidden')]] }), hidden)).toBeNull();
   // Nothing hidden, nothing changed; a card with nothing ticked yet is left for the save to refuse.
   expect(withoutNamed(of(on('l-a'), on()), hidden)).toEqual(of(on('l-a'), on()));
-  expect(namedIn('list_match', of(on('l-a'), { kind: 'any_of', groups: [[on('l-b', 'l-a')]] }).all)).toEqual([
-    'l-a',
-    'l-b',
-  ]);
+  expect(
+    namedIn('list_match', of(on('l-a'), { kind: 'any_of', groups: [[on('l-b', 'l-a')]] }).all),
+  ).toEqual(['l-a', 'l-b']);
   // People and things go the same way, by their ids.
-  const who = (...identities: string[]): FilterCondition => ({ kind: 'identity_match', identities });
+  const who = (...identities: string[]): FilterCondition => ({
+    kind: 'identity_match',
+    identities,
+  });
   expect(withoutNamed(of(on('l-a'), who('p-a', 'l-hidden')), hidden)).toEqual(
     of(on('l-a'), who('p-a')),
   );

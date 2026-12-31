@@ -184,8 +184,8 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
       case 'identity_match':
         return [
           condition.identities.length === 1
-            ? 'a named person'
-            : `one of ${String(condition.identities.length)} people`,
+            ? 'one known by name'
+            : `one of ${String(condition.identities.length)} known by name`,
         ];
       case 'unknown_face':
         return ['an unknown face'];

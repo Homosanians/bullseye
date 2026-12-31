@@ -338,7 +338,7 @@ test('a copy that would name no one I am shown is not offered, and the editor sa
   });
   expect(
     await screen.findByText(
-      "This filter can't be copied: one of its conditions asks only for names you are not shown.",
+      "This filter can't be copied: one of its conditions asks only for lists or names you are not shown.",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
@@ -425,7 +425,7 @@ test('a copy that would have none of its lists left is not offered, and the edit
   });
   expect(
     await screen.findByText(
-      "This filter can't be copied: one of its conditions asks only for lists you are not shown.",
+      "This filter can't be copied: one of its conditions asks only for lists or names you are not shown.",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();

@@ -182,18 +182,29 @@ export const english = {
         info: 'A match of any of the lists ticked. Everyone the filter notifies is told only of the lists they may view.',
         none: 'No lists yet',
         askAdministrator: 'An administrator can make one.',
-        open: 'Open {lists}',
         unread: 'The lists could not be read.',
-        tryAgain: 'Try again',
         hidden:
-          '{count, plural, one {# list you are not shown is kept} other {# lists you are not shown are kept}}: deleted, not yours to view, or of a module that is off. A deleted list matches nothing.',
-      },
-      copy: {
+          '{count, plural, one {# list you are not shown is kept} other {# lists you are not shown are kept}}: deleted, not yours to view, or of a module that is off. A deleted list matches nothing new.',
         leftOut:
           '{count, plural, one {# list you are not shown is left out of the copy.} other {# lists you are not shown are left out of the copy.}}',
-        noLists:
-          "This filter can't be copied: one of its conditions asks only for lists you are not shown.",
-        unread: "This filter can't be copied yet: its lists could not be read.",
+        copyUnread: "This filter can't be copied yet: its lists could not be read.",
+      },
+      byName: {
+        title: 'By name',
+        info: 'A match of anyone or anything ticked. Everyone the filter notifies is told only of those they may see.',
+        none: 'None added yet',
+        askAdministrator: 'An administrator can add one.',
+        unread: 'The names could not be read.',
+        hidden:
+          '{count, plural, one {# name you are not shown is kept} other {# names you are not shown are kept}}: deleted, not yours to view, or of a module that is off. A deleted one matches nothing new.',
+        leftOut:
+          '{count, plural, one {# name you are not shown is left out of the copy.} other {# names you are not shown are left out of the copy.}}',
+        copyUnread: "This filter can't be copied yet: its names could not be read.",
+      },
+      openPage: 'Open {page}',
+      tryAgain: 'Try again',
+      copy: {
+        none: "This filter can't be copied: one of its conditions asks only for lists or names you are not shown.",
       },
       ofModule: {
         note: 'Made by {module} for its list. Rename or delete it there.',
@@ -1442,6 +1453,8 @@ export const english = {
       turnOffNamed: 'Turn off {rule}',
       remove: 'Remove',
       removeNamed: 'Remove {rule}',
+      asksWho:
+        'A rule for everyone cannot act on a filter that asks who was seen yet: by name, or an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.',
     },
     jurisdiction: {
       label: 'Jurisdiction preset',
@@ -1911,15 +1924,10 @@ export const english = {
       addTo: 'Add to {name}',
       anyPerson: 'A face that named any of them',
       onlyUnknown: 'Only unknown faces',
-      conditionPersonInfo:
-        'A face that named any of the people ticked, with the word that named them. A suggestion never counts. Each reader of the filter finds faces only on the cameras whose recordings they may watch, and a notice names the person only to someone who may see that face.',
       conditionUnknown: 'Unknown face',
       conditionUnknownInfo:
         'A face that named no one, a suggestion too. Each reader of the filter finds faces only on the cameras whose recordings they may watch.',
       conditionUnknownNote: 'Any face Bullseye could not name.',
-      conditionHidden:
-        '{count, plural, one {# person you are not shown, or a deleted person, is kept} other {# people you are not shown, or deleted people, are kept}}. A deleted person matches nothing.',
-      conditionNoPeople: 'No people you are shown yet',
       howSure: 'How sure',
       suggestionLabel: 'Suggestion',
       qualityLabel: 'Face quality',

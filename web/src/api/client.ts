@@ -90,7 +90,7 @@ import {
   isPlateListMember,
   isPlateListMembersResponse,
   isPlateListsResponse,
-  isModuleListsResponse,
+  isModuleThingsResponse,
   isPlateReadsPage,
   isReindexJob,
   isReindexJobsPage,
@@ -228,7 +228,7 @@ import type {
   ModuleDataInfo,
   ModuleInfo,
   PlateList,
-  ModuleList,
+  ModuleThing,
   PlateListMember,
   PlateReadsPage,
   PlateReadsQuery,
@@ -953,8 +953,8 @@ export interface ApiClient {
   stopModuleModels(moduleId: string): Promise<void>;
   getTier2Backlog(): Promise<Tier2Backlog>;
   listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
-  /** The lists of a module that declares `list_match`, read under its own API prefix. */
-  listModuleLists(module: Pick<ModuleInfo, 'apiPrefix'>): Promise<ModuleList[]>;
+  /** What a filter may name of a module (its `lists`, or what its `byName` reads), under its own API prefix. */
+  listModuleThings(module: Pick<ModuleInfo, 'apiPrefix'>, things: string): Promise<ModuleThing[]>;
   listPlateLists(): Promise<PlateList[]>;
   createPlateList(request: SavePlateListRequest): Promise<PlateList>;
   savePlateList(listId: string, request: SavePlateListRequest): Promise<PlateList>;
@@ -1339,7 +1339,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET tier2/backlog': isTier2Backlog,
   'GET plates/reads': isPlateReadsPage,
   'GET plates/lists': isPlateListsResponse,
-  'GET {module}/lists': isModuleListsResponse,
+  'GET {module}/{things}': isModuleThingsResponse,
   'POST plates/lists': isPlateList,
   'PUT plates/lists/{id}': isPlateList,
   'DELETE plates/lists/{id}': null,
@@ -2475,10 +2475,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       for (const object of objects ?? []) asked.append('object', object);
       return call('GET plates/reads', null, undefined, asked);
     },
-    async listModuleLists(module) {
+    async listModuleThings(module, things) {
       // A prefix is one section of the API ("/api/v1/plates"), as the manifest's schema has it.
       const section = module.apiPrefix.replace(/^\/api\/v1\//, '');
-      return (await call('GET {module}/lists', section, undefined)).items;
+      return (await call('GET {module}/{things}', section, undefined, undefined, things)).items;
     },
     async listPlateLists() {
       return (await call('GET plates/lists', null, undefined)).items;
