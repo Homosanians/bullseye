@@ -35,6 +35,7 @@ export function TokenPanel({
   docks,
   onClose,
   onChanged,
+  onReplace,
   onRevoked,
 }: {
   token: AccessToken;
@@ -45,6 +46,7 @@ export function TokenPanel({
   docks: boolean;
   onClose: () => void;
   onChanged: (token: AccessToken) => void;
+  onReplace: () => void;
   onRevoked: (id: string) => void;
 }) {
   const { t } = useTranslation('core');
@@ -116,6 +118,14 @@ export function TokenPanel({
               {t('accessTokens.extend')}
             </Button>
           )}
+          <Button
+            variant="link"
+            className={settingsStyles.touchLink}
+            aria-haspopup="dialog"
+            onClick={onReplace}
+          >
+            {t('accessTokens.replace')}
+          </Button>
           <a
             className={link}
             href={`${areaHref('logs')}/audit?user=${encodeURIComponent(token.id)}`}

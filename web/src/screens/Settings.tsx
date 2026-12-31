@@ -76,13 +76,11 @@ const lostText = (count: number, where: string) =>
     : `The ${count} unsaved changes ${where} are lost.`;
 
 /** `storage/storage?q=disk` is the place `storage/storage` and the search `disk`. */
-function splitPath(path: string): { where: string; query: string } {
+function splitPath(path: string): { where: string; query: string; asks: string } {
   const at = path.indexOf('?');
-  if (at < 0) return { where: path, query: '' };
-  return {
-    where: path.slice(0, at),
-    query: new URLSearchParams(path.slice(at + 1)).get('q') ?? '',
-  };
+  if (at < 0) return { where: path, query: '', asks: '' };
+  const asks = path.slice(at + 1);
+  return { where: path.slice(0, at), query: new URLSearchParams(asks).get('q') ?? '', asks };
 }
 
 /** The address of a settings place with a search: `#/settings/storage/storage?q=disk`. */
@@ -119,7 +117,7 @@ interface Leaving {
  */
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
-  const { where, query: addressQuery } = splitPath(path);
+  const { where, query: addressQuery, asks } = splitPath(path);
   const [sectionId = '', sub = '', third = '', fourth = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
@@ -495,7 +493,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           <>
             {/* Beside the settings' form, not in it: the tokens' dialogs are forms of their own, which save no setting. */}
             <Suspense fallback={<ScreenPending label="API" />}>
-              <ApiSection onDocked={setApiDocked} />
+              <ApiSection
+                query={asks}
+                devices={devices}
+                devicesFailure={devicesFailure}
+                onDocked={setApiDocked}
+              />
             </Suspense>
             {/* Not among what comes later: a search that leads to a limit finds its row at once. */}
             <SectionForm scope={global} name="API">

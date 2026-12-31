@@ -22,3 +22,24 @@
   flex-direction: column;
   gap: var(--space-group);
 }
+
+.lead {
+  margin: 0;
+}
+
+/* The key, whole on every width: a cut one looks copied and does not work. One press selects it all. */
+.key {
+  display: block;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+  user-select: all;
+}
+
+/* Many cameras scroll in their own box, so that Create stays near on a phone. */
+.cameras {
+  overflow-y: auto;
+  max-height: calc(5 * var(--size-touch));
+}
