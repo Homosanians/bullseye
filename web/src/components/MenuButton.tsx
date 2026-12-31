@@ -199,13 +199,14 @@ export function MenuButton({
                 <li
                   key={`${option.value}-divider`}
                   role="separator"
+                  aria-label={option.groupLabel ?? undefined}
                   className={styles.menuSheetDivider}
                 />
               ),
               option.divider === true && option.groupLabel != null && (
                 <li
                   key={`${option.value}-group`}
-                  role="presentation"
+                  aria-hidden="true"
                   className={styles.menuSheetGroup}
                 >
                   {option.groupLabel}

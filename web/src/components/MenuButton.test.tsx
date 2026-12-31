@@ -133,6 +133,7 @@ test('a sheet of values checks the one in force and names its groups; a command 
       ['Gate', 'true'],
     ]);
     expect(within(menu).getByText('Mine')).toBeInTheDocument();
+    expect(within(menu).getByRole('separator', { name: 'Mine' })).toBeInTheDocument();
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'New filter' }));
     expect(onChoose).toHaveBeenCalledWith('new');
   } finally {
