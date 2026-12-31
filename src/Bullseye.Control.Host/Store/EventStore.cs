@@ -456,7 +456,29 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     {
         ArgumentNullException.ThrowIfNull(query);
         using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = connection.CreateCommand();
+        using SqliteCommand command = ListCommand(connection, query);
+        return Read(command);
+    }
+
+    /// <summary>The query plan of <see cref="List"/>, a line for each step (a test's look).</summary>
+    internal IReadOnlyList<string> ListPlan(EventQuery query)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = ListCommand(connection, query);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        var steps = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            steps.Add(reader.GetString(3));
+        }
+
+        return steps;
+    }
+
+    private static SqliteCommand ListCommand(SqliteConnection connection, EventQuery query)
+    {
+        SqliteCommand command = connection.CreateCommand();
         // The event log shows only what passes the camera's threshold, as before weak detections were kept.
         List<string> where = ["weak = 0"];
         if (query.From is { } from)
@@ -540,7 +562,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         string clause = where.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", where) + ' ';
         command.CommandText = $"SELECT {Columns} FROM events {clause}ORDER BY id DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$limit", Math.Max(0, query.Limit));
-        return Read(command);
+        return command;
     }
 
     /// <summary>
