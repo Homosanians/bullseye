@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Store;
 /// end, and one of a rare kind, of a quiet camera or of the last ten minutes would so read the whole log. So a list is read in parts that
 /// hold little else than what is asked for, each a piece of one index in the order of the ids:
 /// <list type="bullet">
-/// <item>with a kind, a part for each source and camera that has events of it (<c>events_kinds</c>);</item>
+/// <item>with a kind or a source, a part for each source, kind and camera that has events of it (<c>events_kinds</c>);</item>
 /// <item>else, with cameras, a part for each of them (<c>events_cameras</c>);</item>
 /// <item>else the log itself.</item>
 /// </list>
@@ -23,22 +23,30 @@ namespace Bullseye.Control.Host.Store;
 internal sealed class EventLists
 {
     /// <summary>
-    /// The sources and cameras that have events of the kind. The index is asked for the next one after each: a DISTINCT would read every
-    /// entry of the index. Asked every time, because a source or a camera may be new since the last list. No camera is one of them too.
+    /// Every source, kind and camera there are events of, for one source, one kind, or both. The index is asked for the next one after each: a
+    /// DISTINCT would read every entry of the index. Asked every time, because a source or a camera may be new since the last list. No camera is
+    /// one of them too.
     /// </summary>
     private const string PartsOfAKind = """
         WITH RECURSIVE sources(source) AS (
-            SELECT min(source) FROM events INDEXED BY events_kinds WHERE weak = 0
+            SELECT coalesce($source, (SELECT min(source) FROM events INDEXED BY events_kinds WHERE weak = 0))
             UNION ALL
-            SELECT (SELECT min(source) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source > sources.source) FROM sources WHERE sources.source IS NOT NULL
-        ), parts(source, camera, first) AS (
-            SELECT source, NULL, 1 FROM sources WHERE source IS NOT NULL AND ($source IS NULL OR source = $source)
+            SELECT (SELECT min(source) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source > sources.source)
+            FROM sources WHERE $source IS NULL AND sources.source IS NOT NULL
+        ), kinds(source, kind) AS (
+            SELECT source, coalesce($kind, (SELECT min(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = sources.source))
+            FROM sources WHERE source IS NOT NULL
             UNION ALL
-            SELECT source, (SELECT min(camera_id) FROM events INDEXED BY events_kinds
-                WHERE weak = 0 AND source = parts.source AND kind = $kind AND camera_id > coalesce(parts.camera, '')), 0
+            SELECT source, (SELECT min(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = kinds.source AND kind > kinds.kind)
+            FROM kinds WHERE $kind IS NULL AND kinds.kind IS NOT NULL
+        ), parts(source, kind, camera, first) AS (
+            SELECT source, kind, NULL, 1 FROM kinds WHERE kind IS NOT NULL
+            UNION ALL
+            SELECT source, kind, (SELECT min(camera_id) FROM events INDEXED BY events_kinds
+                WHERE weak = 0 AND source = parts.source AND kind = parts.kind AND camera_id > coalesce(parts.camera, '')), 0
             FROM parts WHERE first = 1 OR camera IS NOT NULL
         )
-        SELECT source, camera FROM parts WHERE first = 1 OR camera IS NOT NULL;
+        SELECT source, kind, camera FROM parts WHERE first = 1 OR camera IS NOT NULL;
         """;
 
     private readonly EventQuery _query;
@@ -54,8 +62,11 @@ internal sealed class EventLists
         _command.CommandText = Statement(_command, query);
     }
 
-    /// <summary>One piece of an index: of a source and a camera, of a camera, or, with neither, of the whole log.</summary>
-    private readonly record struct Part(string? Source, string? Camera);
+    /// <summary>One piece of an index: of a source, a kind and a camera, of a camera alone, or, with none of them, of the whole log.</summary>
+    private readonly record struct Part(string? Source, string? Kind, string? Camera);
+
+    /// <summary>Whether the parts are those of <see cref="PartsOfAKind"/>.</summary>
+    private static bool ByKind(EventQuery query) => query.Kind is not null || query.Source is not null;
 
     public static IReadOnlyList<BoxEvent> Read(SqliteConnection connection, EventQuery query)
     {
@@ -73,7 +84,7 @@ internal sealed class EventLists
     {
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         var steps = new List<string>();
-        if (query.Kind is not null)
+        if (ByKind(query))
         {
             using SqliteCommand parts = PartsCommand(connection, transaction, query);
             Explain(parts);
@@ -105,6 +116,7 @@ internal sealed class EventLists
         foreach (Part part in _parts)
         {
             _command.Parameters["$partSource"].Value = (object?)part.Source ?? DBNull.Value;
+            _command.Parameters["$partKind"].Value = (object?)part.Kind ?? DBNull.Value;
             _command.Parameters["$partCamera"].Value = (object?)part.Camera ?? DBNull.Value;
             List<BoxEvent> more = EventStore.Read(_command);
             found = found.Count == 0 ? more : [.. found.Concat(more).OrderByDescending(e => e.Id, StringComparer.Ordinal).Take(_query.Limit)];
@@ -123,9 +135,9 @@ internal sealed class EventLists
         IReadOnlyList<string>? cameras = query.AnyCameraOf is { Count: > 0 } any
             ? [.. any.Distinct(StringComparer.Ordinal).Where(camera => query.CameraId is null || string.Equals(camera, query.CameraId, StringComparison.Ordinal))]
             : query.CameraId is { } one ? [one] : null;
-        if (query.Kind is null)
+        if (!ByKind(query))
         {
-            return cameras is null ? [default] : [.. cameras.Select(camera => new Part(null, camera))];
+            return cameras is null ? [default] : [.. cameras.Select(camera => new Part(null, null, camera))];
         }
 
         var parts = new List<Part>();
@@ -133,9 +145,9 @@ internal sealed class EventLists
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            var part = new Part(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+            var part = new Part(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
             bool asked = part.Camera is null ? cameras is null && !query.OfACamera : cameras?.Contains(part.Camera) ?? true;
-            if (asked && !RetiredEventKinds.Has(part.Source!, query.Kind))
+            if (asked && !RetiredEventKinds.Has(part.Source!, part.Kind!))
             {
                 parts.Add(part);
             }
@@ -150,7 +162,7 @@ internal sealed class EventLists
         command.Transaction = transaction;
         command.CommandText = PartsOfAKind;
         command.Parameters.AddWithValue("$source", (object?)query.Source ?? DBNull.Value);
-        command.Parameters.AddWithValue("$kind", query.Kind);
+        command.Parameters.AddWithValue("$kind", (object?)query.Kind ?? DBNull.Value);
         return command;
     }
 
@@ -160,13 +172,13 @@ internal sealed class EventLists
         // The event log shows only what passes the camera's threshold, as before weak detections were kept.
         List<string> where = ["weak = 0"];
         command.Parameters.AddWithValue("$partSource", DBNull.Value);
+        command.Parameters.AddWithValue("$partKind", DBNull.Value);
         command.Parameters.AddWithValue("$partCamera", DBNull.Value);
         string index = string.Empty;
-        if (query.Kind is not null)
+        if (ByKind(query))
         {
             index = " INDEXED BY events_kinds";
-            where.Add("source = $partSource AND kind = $kind AND camera_id IS $partCamera");
-            command.Parameters.AddWithValue("$kind", query.Kind);
+            where.Add("source = $partSource AND kind = $partKind AND camera_id IS $partCamera");
         }
         else
         {
@@ -178,12 +190,6 @@ internal sealed class EventLists
             else if (query.OfACamera)
             {
                 where.Add("camera_id IS NOT NULL");
-            }
-
-            if (query.Source is not null)
-            {
-                where.Add("source = $source");
-                command.Parameters.AddWithValue("$source", query.Source);
             }
 
             if (RetiredEventKinds.NotRetired("source", "kind") is { Length: > 0 } notRetired)
