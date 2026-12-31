@@ -15,31 +15,39 @@ public sealed class StreamCatchUpTests
 {
     private const int Pages = 10;
 
+    /// <summary>How a stream comes to its end: the line is gone, the server stops, or the token is revoked.</summary>
+    private const string HangsUp = "hangs up", Stops = "stops", Revoked = "revoked";
+
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_catch_up_that_sends_nothing_reads_no_further_page_once_the_program_hangs_up_or_the_server_stops(bool stops)
+    [InlineData(HangsUp, null)]
+    [InlineData(Stops, 1001)]
+    [InlineData(Revoked, 4401)]
+    public async Task A_catch_up_that_sends_nothing_reads_no_further_page_once_its_program_its_token_or_the_server_is_gone(string how, int? code)
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
         (long before, long last) = Miss(world, Two);
         using var over = new CancellationTokenSource();
+        using var ready = new ManualResetEventSlim();
         var looks = new Looks(world.Host.Time, look =>
         {
             if (look == 3)
             {
+                ready.Wait(Soon);
                 over.Cancel();
             }
         });
         var socket = new BlockingSocket();
         await using Served served = Serve(world, socket, before, last, TokenRights.Read, cameras: [One], watchTime: looks,
-            aborted: stops ? default : over.Token, stopping: stops ? over.Token : default);
+            aborted: how == HangsUp ? over.Token : default, stopping: how == Stops ? over.Token : default);
+        using CancellationTokenRegistration revoking = how == Revoked ? over.Token.Register(() => world.Tokens.Revoke(served.TokenId)) : default;
+        ready.Set();
 
         await served.Serving.WaitAsync(Soon);
 
         Assert.Equal(3, looks.Count);
-        Assert.Equal(stops ? 1001 : null, socket.CloseCode);
+        Assert.Equal(code, socket.CloseCode);
         Assert.Equal("hello", (await socket.SentAsync()).Type());
     }
 
@@ -118,9 +126,10 @@ public sealed class StreamCatchUpTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_catch_up_that_waits_leaves_the_line_when_the_program_hangs_up_or_the_server_stops(bool stops)
+    [InlineData(HangsUp, null)]
+    [InlineData(Stops, 1001)]
+    [InlineData(Revoked, 4401)]
+    public async Task A_catch_up_that_waits_leaves_the_line_when_its_program_its_token_or_the_server_is_gone(string how, int? code)
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
         (long before, long last) = Miss(world, Two);
@@ -128,14 +137,15 @@ public sealed class StreamCatchUpTests
         using var over = new CancellationTokenSource();
         var socket = new BlockingSocket();
         await using Served served = Serve(world, socket, before, last, TokenRights.Read, cameras: [One],
-            aborted: stops ? default : over.Token, stopping: stops ? over.Token : default);
+            aborted: how == HangsUp ? over.Token : default, stopping: how == Stops ? over.Token : default);
+        using CancellationTokenRegistration revoking = how == Revoked ? over.Token.Register(() => world.Tokens.Revoke(served.TokenId)) : default;
         await WaitsAsync(world, socket);
 
         await over.CancelAsync();
 
         await served.Serving.WaitAsync(Soon);
         Assert.Equal(0, Reads(world).WaitingToCatchUp);
-        Assert.Equal(stops ? 1001 : null, socket.CloseCode);
+        Assert.Equal(code, socket.CloseCode);
     }
 
     [Fact]
