@@ -144,6 +144,9 @@ such as after a model update. It is on the **Background analysis** tab of **Sett
 
 - **It runs in the background,** after the reads of new footage and at the background pace, so a
   long one may take a while.
+- **What is still going on is left out:** an object that is still in view, or one whose first reads still wait
+  their turn, is read live, so that you are told of it. The run does not count it; start another once it is over
+  if you want it read again.
 - **A track read again with a new result loses its older results** of this module. A track whose
   footage is gone, or where nothing is found this time, keeps its older ones.
 - **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by

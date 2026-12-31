@@ -45,8 +45,8 @@ public sealed class ReindexApiTests
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
-                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms)
-                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, 1);
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, updated_ms)
+                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, {From.AddMinutes(11).ToUnixTimeMilliseconds()}, 1);
                 """;
             return command.ExecuteNonQuery();
         });
@@ -88,8 +88,8 @@ public sealed class ReindexApiTests
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
-                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms)
-                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, 1);
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, updated_ms)
+                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, {From.AddMinutes(11).ToUnixTimeMilliseconds()}, 1);
                 """;
             return command.ExecuteNonQuery();
         });
@@ -176,8 +176,8 @@ public sealed class ReindexApiTests
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
-                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms)
-                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, 1);
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, updated_ms)
+                VALUES ('0000000000000000000000000000car1', 'gate', 'server_analytics', 'vehicle', {From.AddMinutes(10).ToUnixTimeMilliseconds()}, {From.AddMinutes(11).ToUnixTimeMilliseconds()}, 1);
                 """;
             return command.ExecuteNonQuery();
         });

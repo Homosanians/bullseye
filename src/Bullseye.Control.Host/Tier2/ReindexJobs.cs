@@ -61,7 +61,8 @@ public sealed record ReindexStaleModel(string Module, string? Model, string? Mod
 /// camera and hours, at the lowest priority (<see cref="Tier2Classes.Reindex"/>, after every other class). A run is one
 /// <c>reindex_runs</c> row in the control database; its work is one <c>reindex</c> job per track of ours (<see cref="AnalysisSources.ServerAnalytics"/>,
 /// a label the module reads, not weak) that started in the range on a camera where the module is on, aimed at the track's moments (its reads'
-/// times and its best frame within the range, at most the module's <see cref="ModuleTier2.Moments"/>), never its whole stay.
+/// times and its best frame within the range, at most the module's <see cref="ModuleTier2.Moments"/>), never its whole stay. A track that
+/// is not over, or that waits for a live job of the module, is left out: that read is the live one's, which tells people of it.
 /// <list type="bullet">
 /// <item>Reads go through the read grants: a run over one camera is issued one <c>range</c> grant,
 /// over every camera one <c>all</c> grant naming the cameras the module is on for, when the admin asks for it, both audited by <see cref="ReadGrants"/>; each of its jobs goes with
@@ -561,7 +562,9 @@ public sealed class ReindexJobs
 
     /// <summary>
     /// Our tracks the module reads that started in the range, each with its moments newest first: its reads' times and its best frame that
-    /// fall in the range, at most the module's <see cref="ModuleTier2.Moments"/>; its start when none does.
+    /// fall in the range, at most the module's <see cref="ModuleTier2.Moments"/>; its start when none does. Not a track that has no end yet, nor
+    /// one a live job of the module is still queued or running for: a read of old footage tells no one, and one made first settles the
+    /// track, so its pass would be told to nobody.
     /// </summary>
     private List<(string Object, string Camera, IReadOnlyList<DateTimeOffset> Moments)> Targets(string? cameraId, string module, ModuleTier2 tier2,
         string kind, DateTimeOffset from, DateTimeOffset to)
@@ -575,8 +578,13 @@ public sealed class ReindexJobs
             command.CommandText = """
                 SELECT id, camera_id, start_ms, label, weak, best_frame_at_ms FROM objects
                 WHERE source = $source AND ($camera IS NULL OR camera_id = $camera) AND start_ms >= $from AND start_ms < $to
+                    AND end_ms IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = objects.id AND j.module = $module AND j.klass IN ($alert, $detection))
                 ORDER BY start_ms, id;
                 """;
+            command.Parameters.AddWithValue("$module", module);
+            command.Parameters.AddWithValue("$alert", Tier2Classes.Alert);
+            command.Parameters.AddWithValue("$detection", Tier2Classes.Detection);
             command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
             command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
             command.Parameters.AddWithValue("$from", fromMs);
