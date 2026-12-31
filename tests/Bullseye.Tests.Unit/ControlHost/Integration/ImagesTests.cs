@@ -82,10 +82,10 @@ public sealed class ImagesTests
         return (Convert.ToHexString(await response.Content.ReadAsByteArrayAsync()), DateTimeOffset.Parse(at, CultureInfo.InvariantCulture));
     }
 
-    private static async Task<(HttpStatusCode Status, string? Type, long? RetryAfter)> RefusedAsync(HttpClient program, string path)
+    private static async Task<(HttpStatusCode Status, string? Type, int? RetryAfter)> RefusedAsync(HttpClient program, string path)
     {
         using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
-        long? retryAfter = response.Headers.TryGetValues("Retry-After", out IEnumerable<string>? values) ? long.Parse(values.Single(), NumberStyles.None, CultureInfo.InvariantCulture) : null;
+        int? retryAfter = response.Headers.TryGetValues("Retry-After", out IEnumerable<string>? values) ? int.Parse(values.Single(), NumberStyles.None, CultureInfo.InvariantCulture) : null;
         Assert.False(response.Headers.Contains(IntegrationPictures.TakenAtHeader));
         (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(response);
         return (status, problem.GetProperty("type").GetString(), retryAfter);
@@ -250,6 +250,20 @@ public sealed class ImagesTests
     }
 
     [Fact]
+    public async Task Small_footage_of_long_ago_does_not_pass_for_the_last_picture_while_the_main_stream_records_on()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
+        long start = world.Start.ToUnixTimeMilliseconds() - 90_000, longAgo = start - 86_400_000;
+        world.Host.Media.PreviousFootage = asked => (asked.Role == Wire.StreamRole.Main ? start : longAgo) is var began && asked.BeforeUnixMs <= began
+            ? new Wire.FootageReply()
+            : new Wire.FootageReply { Ranges = { new Wire.TimeRange { StartUnixMs = began, EndUnixMs = began + 60_000 } } };
+        world.Host.Media.Segments = asked => new Wire.SegmentsReply { Segments = { new Wire.Segment { StartUnixMs = asked.Role == Wire.StreamRole.Main ? start : longAgo, DurationMs = 60_000, SizeBytes = 10 } } };
+
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(start + 59_000), (await PictureAsync(program, $"cameras/{One}/image")).At);
+    }
+
+    [Fact]
     public async Task A_picture_that_is_still_being_written_is_409_and_says_when_it_will_be_there()
     {
         await using IntegrationWorld world = await StartWithPicturesAsync();
@@ -270,10 +284,8 @@ public sealed class ImagesTests
         world.Host.Time.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal((HttpStatusCode.Conflict, Problems.StillNotYet, 1), await RefusedAsync(program, $"events/{e.Id}/image"));
 
-        // A time that is yet to come is waited for, however far off it is.
-        (HttpStatusCode status, _, long? wait) = await RefusedAsync(program, $"cameras/{One}/image?at=9999-12-31T23:59:59Z");
-        Assert.Equal(HttpStatusCode.Conflict, status);
-        Assert.True(wait > 60);
+        // A time that is yet to come is waited for, and asked for again once a day at the least.
+        Assert.Equal((HttpStatusCode.Conflict, Problems.StillNotYet, 86_400), await RefusedAsync(program, $"cameras/{One}/image?at=9999-12-31T23:59:59Z"));
     }
 
     [Fact]
