@@ -1469,8 +1469,9 @@ public static class ControlApp
         builder.Services.AddSingleton<Integration.ProgramPictures>();
         builder.Services.AddSingleton<Integration.ProgramReads>();
 
-        // Who or what a module recognised, for programs: found by what a module declares, so the core names none. One that declares no feature
-        // has no rule for who is told, and registers nothing.
+        // Who or what a module recognised, for programs. Which module that is, is found by what it declares and never by its id. The code that reads
+        // a face's name is the faces' own, though, and is named here, where the host is put together: the API itself knows neither. A module of
+        // read text that declares no feature has no rule for who is told, and registers nothing.
         builder.Services.AddSingleton(services =>
         {
             ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
