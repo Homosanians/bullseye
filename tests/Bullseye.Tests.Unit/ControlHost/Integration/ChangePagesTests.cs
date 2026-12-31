@@ -156,7 +156,7 @@ public sealed class ChangePagesTests
             }
 
             return teller.Tell(who, e);
-        });
+        }, CancellationToken.None);
 
         Assert.Equal(all.Select(e => e.Id), told.Select(e => e.Id));
         Assert.Equal((last, false), (read, more));

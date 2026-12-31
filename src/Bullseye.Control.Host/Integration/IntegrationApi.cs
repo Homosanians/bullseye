@@ -224,7 +224,7 @@ public static class IntegrationApi
             && (camera is null || string.Equals(e.CameraId, camera, StringComparison.Ordinal))
             && (kind is null || string.Equals(e.Kind, kind, StringComparison.Ordinal))
                 ? teller.Tell(who, e)
-                : null);
+                : null, context.RequestAborted);
         return Results.Ok(new IntegrationEvents(told, cursors.Seal(new EventCursor(journal, read)), more, store.Oldest(reach)));
 
         IReadOnlyList<IntegrationEvent> Told(IEnumerable<BoxEvent> events) => [.. events.Select(e => teller.Tell(who, e)).OfType<IntegrationEvent>()];
@@ -242,7 +242,7 @@ public static class IntegrationApi
     /// <param name="tell">The event as the program is told it; null for one it is not to know of, or did not ask for.</param>
     /// <returns>The events, how far the program has now read, and whether it is to ask again at once.</returns>
     internal static (IReadOnlyList<IntegrationEvent> Told, long Read, bool More) ReadChanges(
-        EventStore store, long place, long last, int limit, Func<BoxEvent, IntegrationEvent?> tell)
+        EventStore store, long place, long last, int limit, Func<BoxEvent, IntegrationEvent?> tell, CancellationToken cancellation)
     {
         var told = new List<IntegrationEvent>();
         long lastTold = place;
