@@ -69,7 +69,7 @@ public sealed record Subscription(
 
     /// <summary>
     /// Not stored: set by <see cref="Urgencies.Effective"/> when the filter is critical and the user's own nudge made it quieter. The
-    /// notice goes by the quieter level's channels, but keeps the critical guarantee (never held or paused, at least one channel).
+    /// notice goes by the quieter level's channels, but keeps the critical guarantee (never held or paused); a level with no channel sends nothing.
     /// </summary>
     public bool Guaranteed { get; init; }
 
