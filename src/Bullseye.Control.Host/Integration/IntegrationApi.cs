@@ -46,18 +46,21 @@ public static class IntegrationApi
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        RouteGroupBuilder api = app.MapGroup("api/integration/" + Version).WithGroupName(DocumentName);
+        RouteGroupBuilder api = app.MapGroup("api/integration/" + Version).WithGroupName(DocumentName).WithTags("Integration");
 
         // Asked before the right of the route: a request that is refused by right counts too.
         api.AddEndpointFilter(async (context, next) => OverBudget(context.HttpContext) ?? await next(context).ConfigureAwait(false));
         api.ProducesProblem(StatusCodes.Status429TooManyRequests);
         api.MapGet("me", Me)
+            .WithDescription("What this token may do.")
             .Produces<IntegrationTokenModel>()
             .RequireToken(null);
         api.MapGet("cameras", ListCameras)
+            .WithDescription("The cameras the token may read.")
             .Produces<IntegrationCameras>()
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events", ListEvents)
+            .WithDescription("The events, newest first, a page at a time with before. With after: what changed since that cursor, in the order it changed.")
             .Produces<IntegrationEvents>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -65,11 +68,13 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events/{id}", OneEvent)
+            .WithDescription("One event as it is now.")
             .Produces<IntegrationEvent>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events/stream", StreamAsync)
+            .WithDescription("A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor.")
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -77,9 +82,11 @@ public static class IntegrationApi
             .RequireToken(AccessAction.ViewEvents);
 
         api.MapGet("mode", (ModeClock clock) => ModeNow(clock))
+            .WithDescription("Whether the mode is Home or Away, and until when.")
             .Produces<IntegrationMode>()
             .RequireToken(AccessAction.SeeMode);
         api.MapPut("mode", SwitchModeAsync)
+            .WithDescription("Switches the mode.")
             .TakesJson<IntegrationModeSwitch>()
             .Produces<IntegrationMode>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -92,6 +99,7 @@ public static class IntegrationApi
                 clock.BackToSchedule(ModesApi.ActorOf(context));
                 return ModeNow(clock);
             })
+            .WithDescription("Ends a switch by hand: the schedule decides again.")
             .Produces<IntegrationMode>()
             .RequireToken(AccessAction.SwitchMode);
 

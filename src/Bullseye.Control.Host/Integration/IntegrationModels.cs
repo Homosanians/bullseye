@@ -77,4 +77,4 @@ public sealed record IntegrationMode(string Mode, DateTimeOffset? Until, bool Ma
 /// <param name="Mode"><c>home</c> or <c>away</c>.</param>
 /// <param name="Hold"><c>schedule</c>, the default: until the schedule next changes the mode. <c>indefinite</c>: until it is switched again.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record IntegrationModeSwitch(string? Mode, string? Hold);
+public sealed record IntegrationModeSwitch(string? Mode, string? Hold = null);

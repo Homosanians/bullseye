@@ -240,7 +240,7 @@ new one. A new token starts with `bse_`; one made by an earlier version has no s
 working. The card lists each token with when it was made, by which admin, and when it was last used
 (written at most once a minute).
 
-**What a token can do.** It reads the mode and switches it, and nothing else:
+**What a mode token can do.** It reads the mode and switches it, and nothing else:
 
 | Method and path | What |
 | --- | --- |
@@ -249,11 +249,12 @@ working. The card lists each token with when it was made, by which admin, and wh
 | `DELETE /api/v1/modes/active` | Back to the schedule |
 
 Send it in the `Authorization` header as `Bearer` and the token, and send a body with
-`Content-Type: application/json` (without it the switch is refused, 415). Every other address
-refuses a request that carries a token, with 401, even with a signed-in session beside it: a
-token cannot see cameras, footage, events, users or settings, and cannot change anything but the
-mode. Such a refusal writes **Access refused** to the audit log, one row per address and route
-within a minute, with a count.
+`Content-Type: application/json` (without it the switch is refused, 415). The token also reads and
+switches the mode in the [API for programs](./api.md#the-mode), which a new program should use. Every
+address outside these three and that API refuses a request that carries a token, with 401, even with
+a signed-in session beside it: a mode token cannot see cameras, footage, events, users or settings,
+and cannot change anything but the mode. Such a refusal writes **Access refused** to the audit log,
+one row per address and route within a minute, with a count.
 
 The answer is the one a signed-in user gets, except that a token is not told who switched the mode:
 `manual.by` is always `null` for it. A token that was not given the right a request needs is refused
@@ -315,7 +316,7 @@ no end. Through the API an admin can also make a token with fewer rights, and on
 | --- | --- |
 | `see_mode` | Read the mode |
 | `switch_mode` | Switch the mode, and go back to the schedule |
-| `read`, `images`, `names` | Events, pictures and recordings, and the names of people. They can be given already, but no address takes a token for them yet: only the three addresses above do. |
+| `read`, `images`, `names` | Cameras and events, pictures from the recordings, and the names of people and the number plates, in the [API for programs](./api.md#rights) |
 
 `images` and `names` need `read` too, and `switch_mode` needs `see_mode`.
 
@@ -378,6 +379,7 @@ turn it on. See [Notifications](./notifications.md).
 | `PUT /api/v1/access-tokens/{tokenId}/expiry` | admins | `{ "expiresInDays": 30 }` from now, or `null` for no end. 404 for none or a revoked one. |
 | `POST /api/v1/access-tokens/{tokenId}/replacement` | admins | The body of a new token, and `"oldStops": "now"` or `"in24Hours"`. Answers as for a new one (201). |
 | `DELETE /api/v1/access-tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
+| `GET /api/v1/access-tokens/openapi.json` | admins | The [API for programs](./api.md) as an OpenAPI document |
 | `POST /api/v1/modes/suggested` | admins | Set up as suggested: `{ "whole": ["yard"], "zoned": { "gate": ["zone-id"] } }`, the perimeter's cameras on their whole picture and cameras in some of their zones. Answers `{ "filterIds": [perimeter, anyPerson], "already": false }`, or `"already": true` with the filters there and nothing made. Nothing picked while Perimeter at night is to be made, an unknown camera, or a zone of another camera is refused (422). |
 
 The reason is one of `schedule`, `manual_until` (with `until`), `manual_held` and

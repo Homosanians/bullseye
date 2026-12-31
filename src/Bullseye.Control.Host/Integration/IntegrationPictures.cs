@@ -28,15 +28,17 @@ public static class IntegrationPictures
 
     internal static void Map(RouteGroupBuilder api)
     {
-        Pictures(api.MapGet("events/{id}/image", OfEventAsync));
+        Pictures(api.MapGet("events/{id}/image", OfEventAsync))
+            .WithDescription($"A picture of the event. The header {TakenAtHeader} says when it was taken.");
         Pictures(api.MapGet("cameras/{id}/image", OfCameraAsync))
+            .WithDescription($"The camera's last recorded picture, or the one of the moment at. The header {TakenAtHeader} says when it was taken.")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static RouteHandlerBuilder Pictures(RouteHandlerBuilder route) => route
         .RequireToken(AccessAction.ViewRecordings)
         .ServesFootage()
-        .Produces(StatusCodes.Status200OK, contentType: "image/jpeg")
+        .Produces<Stream>(StatusCodes.Status200OK, "image/jpeg")
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);

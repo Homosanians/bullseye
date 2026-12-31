@@ -1771,62 +1771,11 @@ public static class ControlApp
             }
         });
         builder.Services.AddExceptionHandler<RequestFailureHandler>();
-        builder.Services.AddOpenApi("v1", openApi =>
+        builder.Services.AddOpenApi("v1", DescribeApi);
+        builder.Services.AddOpenApi(Integration.IntegrationApi.DocumentName, openApi =>
         {
-            openApi.AddDocumentTransformer((document, _, _) =>
-            {
-                // The same document whatever address it was asked at, so the checked-in copy is stable.
-                document.Info.Title = "Bullseye API";
-                document.Info.Version = "v1";
-                document.Servers = [];
-                return Task.CompletedTask;
-            });
-            openApi.AddSchemaTransformer((schema, context, _) =>
-            {
-                // Times are written by UtcMillisecondsConverter, which the generator cannot see into: still ISO 8601 strings.
-                Type type = context.JsonTypeInfo.Type;
-                if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
-                {
-                    schema.Type = type == typeof(DateTimeOffset) ? Microsoft.OpenApi.JsonSchemaType.String : Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
-                    schema.Format = "date-time";
-                }
-
-                return Task.CompletedTask;
-            });
-            openApi.AddOperationTransformer(async (operation, context, cancellation) =>
-            {
-                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
-                {
-                    operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
-                    {
-                        Required = body.Required,
-                        Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
-                        {
-                            ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
-                        },
-                    };
-                }
-
-                // The old alert rules and feed views routes answer for one release, marked deprecated.
-                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
-                {
-                    operation.Deprecated = true;
-                }
-
-                // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
-                foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
-                {
-                    operation.Parameters ??= [];
-                    operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
-                    {
-                        Name = header.Name,
-                        In = Microsoft.OpenApi.ParameterLocation.Header,
-                        Required = false,
-                        Description = header.Description,
-                        Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
-                    });
-                }
-            });
+            DescribeApi(openApi);
+            Integration.IntegrationDocument.Describe(openApi);
         });
         builder.Services.ConfigureHttpJsonOptions(json =>
         {
@@ -1998,6 +1947,65 @@ public static class ControlApp
             .WithMetadata(new Access.FallbackMetadata())
             .ExcludeFromDescription();
         return app;
+    }
+
+    /// <summary>What every OpenAPI document of this host is written with, the app's and the programs'.</summary>
+    private static void DescribeApi(Microsoft.AspNetCore.OpenApi.OpenApiOptions openApi)
+    {
+        openApi.AddDocumentTransformer((document, _, _) =>
+        {
+            // The same document whatever address it was asked at, so the checked-in copy is stable.
+            document.Info.Title = "Bullseye API";
+            document.Info.Version = "v1";
+            document.Servers = [];
+            return Task.CompletedTask;
+        });
+        openApi.AddSchemaTransformer((schema, context, _) =>
+        {
+            // Times are written by UtcMillisecondsConverter, which the generator cannot see into: still ISO 8601 strings.
+            Type type = context.JsonTypeInfo.Type;
+            if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
+            {
+                schema.Type = type == typeof(DateTimeOffset) ? Microsoft.OpenApi.JsonSchemaType.String : Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
+                schema.Format = "date-time";
+            }
+
+            return Task.CompletedTask;
+        });
+        openApi.AddOperationTransformer(async (operation, context, cancellation) =>
+        {
+            if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
+            {
+                operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
+                {
+                    Required = body.Required,
+                    Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
+                    {
+                        ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
+                    },
+                };
+            }
+
+            // The old alert rules and feed views routes answer for one release, marked deprecated.
+            if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
+            {
+                operation.Deprecated = true;
+            }
+
+            // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
+            foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
+            {
+                operation.Parameters ??= [];
+                operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+                {
+                    Name = header.Name,
+                    In = Microsoft.OpenApi.ParameterLocation.Header,
+                    Required = false,
+                    Description = header.Description,
+                    Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
+                });
+            }
+        });
     }
 
     /// <summary>

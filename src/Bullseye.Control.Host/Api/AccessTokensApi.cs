@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
 
@@ -93,6 +94,12 @@ public static class AccessTokensApi
             .WithName("ListAccessTokens")
             .RequireAccess(Action)
             .Produces<ListModel<AccessTokenModel>>();
+
+        // What a token opens, as OpenAPI: for whoever writes the program. It holds nothing of this server.
+        tokens.MapGet("openapi.json", IntegrationDocument.AnswerAsync)
+            .WithName("GetApiForProgramsDocument")
+            .RequireAccess(Action)
+            .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
         tokens.MapPost(string.Empty, CreateAsync)
             .WithName("CreateAccessToken")

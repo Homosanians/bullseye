@@ -1,0 +1,73 @@
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Api;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
+
+namespace Bullseye.Control.Host.Integration;
+
+/// <summary>
+/// The OpenAPI document of the API for programs. An administrator downloads it from the server, and the documentation site has a copy.
+/// </summary>
+internal static class IntegrationDocument
+{
+    /// <summary>What the document calls the token in the <c>Authorization</c> header.</summary>
+    private const string TokenScheme = "accessToken";
+
+    public static void Describe(OpenApiOptions openApi)
+    {
+        // Without this a document also takes every route that names none, and those are the app's.
+        openApi.ShouldInclude = route => string.Equals(route.GroupName, IntegrationApi.DocumentName, StringComparison.Ordinal);
+        openApi.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "Bullseye API for programs";
+            document.Info.Description = "What a program may ask Bullseye with an access token. This version only grows: pass over fields, kinds and messages you do not know.";
+            document.Components ??= new OpenApiComponents();
+            document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
+            {
+                [TokenScheme] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "An access token, made by an administrator." },
+            };
+            document.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(TokenScheme, document)] = [] }];
+            return Task.CompletedTask;
+        });
+        openApi.AddSchemaTransformer((schema, context, _) =>
+        {
+            // The generator requires every field of a record, also one that is left out of the answer when it has nothing to say.
+            foreach (JsonPropertyInfo field in context.JsonTypeInfo.Properties)
+            {
+                if (field.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), true) is [JsonIgnoreAttribute { Condition: JsonIgnoreCondition.WhenWritingNull }])
+                {
+                    schema.Required?.Remove(field.Name);
+                }
+            }
+
+            // The host reads a number written as text too, and the generator takes that for what it answers.
+            if (schema.Type is { } type && type.HasFlag(JsonSchemaType.String) && (type & (JsonSchemaType.Number | JsonSchemaType.Integer)) != 0)
+            {
+                schema.Type = type & ~JsonSchemaType.String;
+                schema.Pattern = null;
+            }
+
+            return Task.CompletedTask;
+        });
+        openApi.AddOperationTransformer((operation, context, _) =>
+        {
+            // From what the route asks of the token, so it cannot say another right than the one that is asked for.
+            AccessAction? action = context.Description.ActionDescriptor.EndpointMetadata.OfType<TokenGate.TokenRouteMetadata>().Single().Action;
+            string needs = action is { } needed ? $"Needs the right `{TokenRightRules.WireName(TokenRightRules.NeededFor(needed))}`." : "Any token may ask.";
+            operation.Description = string.IsNullOrEmpty(operation.Description) ? needs : $"{operation.Description} {needs}";
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>The document, in the version of OpenAPI the app's own is served in.</summary>
+    public static async Task<IResult> AnswerAsync(
+        [FromKeyedServices(IntegrationApi.DocumentName)] IOpenApiDocumentProvider documents, IOptionsMonitor<OpenApiOptions> options, CancellationToken aborted)
+    {
+        OpenApiDocument document = await documents.GetOpenApiDocumentAsync(aborted).ConfigureAwait(false);
+        string json = await document.SerializeAsJsonAsync(options.Get(IntegrationApi.DocumentName).OpenApiVersion, aborted).ConfigureAwait(false);
+        return Results.Text(json, "application/json");
+    }
+}

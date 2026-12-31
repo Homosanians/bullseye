@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
@@ -118,6 +119,9 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         _line.Mend();
         await StreamsAsync(1, program);
 
+        // It goes on from where it was, so what it missed is told to it, and it is the program that leaves it alone.
+        Assert.StartsWith("GET /api/integration/v1/events/stream?after=", _line.Asked, StringComparison.Ordinal);
+
         // This one is told live: it was open when the line came back. Only its start says that it is no news.
         Goes("a car that stayed");
         _ = Comes("a car somewhere else", Yard);
@@ -228,6 +232,9 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
 
         public Uri Address { get; }
 
+        /// <summary>The beginning of what was last asked over the line.</summary>
+        public string Asked { get; private set; } = string.Empty;
+
         public void Cut()
         {
             lock (_gate)
@@ -287,6 +294,10 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
             try
             {
                 await far.ConnectAsync(IPAddress.Loopback, _server);
+                byte[] asked = new byte[4096];
+                int length = await near.GetStream().ReadAsync(asked);
+                Asked = Encoding.ASCII.GetString(asked, 0, length);
+                await far.GetStream().WriteAsync(asked.AsMemory(0, length));
                 await Task.WhenAny(near.GetStream().CopyToAsync(far.GetStream()), far.GetStream().CopyToAsync(near.GetStream()));
             }
             catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or InvalidOperationException)

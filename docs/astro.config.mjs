@@ -49,6 +49,7 @@ export default defineConfig({
             'sound',
             'notifications',
             'modes',
+            'api',
             'health',
             'cases',
             'network',

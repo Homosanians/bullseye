@@ -179,7 +179,10 @@ public class OpenApiDocumentTests
 
         Assert.Equal(["null", "number"], document["components"]!["schemas"]!["IntegrationEvent"]!["properties"]!["confidence"]!["type"]!.AsArray().Select(type => (string)type!));
         Assert.All(["/api/integration/v1/events/{id}/image", "/api/integration/v1/cameras/{id}/image"], path =>
-            Assert.Equal("binary", (string?)document["paths"]![path]!["get"]!["responses"]!["200"]!["content"]?["image/jpeg"]?["schema"]?["format"]));
+        {
+            string schema = (string)document["paths"]![path]!["get"]!["responses"]!["200"]!["content"]!["image/jpeg"]!["schema"]!["$ref"]!;
+            Assert.Equal("binary", (string?)document["components"]!["schemas"]![schema.Split('/')[^1]]!["format"]);
+        });
 
         // No name of a class of ours stands in it as a heading.
         Assert.Equal(["Integration"], document["tags"]!.AsArray().Select(tag => (string)tag!["name"]!));
