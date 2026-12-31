@@ -87,7 +87,8 @@ public static class KeyFile
         {
             string stamp = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
             string? aside = null;
-            ReplaceWhenStale(
+            byte[] made = [];
+            bool replaced = ReplaceWhenStale(
                 path,
                 current =>
                 {
@@ -105,8 +106,16 @@ public static class KeyFile
                     File.WriteAllBytes(aside, current);
                     return true;
                 },
-                () => RandomNumberGenerator.GetBytes(length));
-            return (LoadOrCreate(path, length), aside);
+                () =>
+                {
+                    // A copy: what is given to be written is wiped afterwards.
+                    byte[] key = RandomNumberGenerator.GetBytes(length);
+                    made = [.. key];
+                    return key;
+                });
+
+            // The key just written is not read back: were that to fail, nobody would learn where the old file is now.
+            return (replaced ? made : LoadOrCreate(path, length), aside);
         }
     }
 

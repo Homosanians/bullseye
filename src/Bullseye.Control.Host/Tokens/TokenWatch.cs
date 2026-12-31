@@ -13,8 +13,8 @@ namespace Bullseye.Control.Host.Tokens;
 public sealed class TokenWatch : IDisposable
 {
     /// <summary>
-    /// How often a token is looked at again without being told. A stream is to be closed within 5 seconds of its token's end, and one whose
-    /// program has stalled takes 2 of them to close.
+    /// How often a token is looked at again without being told, so how long one that ended without a word may go unnoticed. From the look that
+    /// finds it ended no event is sent; the socket of a program that has stalled may take up to 4 seconds more to close.
     /// </summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(3);
 
