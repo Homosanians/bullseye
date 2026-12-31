@@ -9,6 +9,7 @@ import { Callout } from '../../../components/Callout';
 import { ConfirmAction } from '../../../components/ConfirmDialog';
 import { cx } from '../../../components/cx';
 import { useSaveFailures } from '../../../components/saveFailure';
+import { Groups } from '../../../components/Grouping';
 import { KeyValueList, SidePanel } from '../../../components/SidePanel';
 import { formatDate } from '../../../time/boxTime';
 import { areaHref } from '../../areas';
@@ -50,7 +51,7 @@ export function TokenPanel({
 
   return (
     <SidePanel title={token.name} mode={docks ? 'docked' : 'modal'} onClose={onClose}>
-      <div className={styles.withLinks}>
+      <Groups>
         {!token.makerActive && (
           <Callout tone="warning">
             {t('accessTokens.makerDisabled', { name: token.createdBy })}{' '}
@@ -59,98 +60,105 @@ export function TokenPanel({
             </a>
           </Callout>
         )}
-        <KeyValueList
-          items={[
-            { key: 'may', label: t('accessTokens.itMay'), value: rightsWhole(t, token.rights) },
-            {
-              key: 'cameras',
-              label: t('accessTokens.cameras'),
-              value: camerasWhole(t, token, cameras),
-            },
-            {
-              key: 'expires',
-              label: t('accessTokens.expires'),
-              value: token.expires === null ? t('accessTokens.never') : formatDate(token.expires),
-            },
-            {
-              key: 'used',
-              label: t('accessTokens.lastUsed'),
-              value: lastUsedWhole(t, token.lastUsed, now),
-            },
-            // Only when there is one: a line that says "none" makes a reader look for a fault.
-            ...(token.refused === null
-              ? []
-              : [
-                  {
-                    key: 'refused',
-                    label: t('accessTokens.refused'),
-                    value: t('accessTokens.refusedWhen', {
-                      right: rightWords(t, token.refused.right),
-                      day: dayWords(t, token.refused.at, now),
-                    }),
-                    detail: t('accessTokens.refusedRepair'),
-                  },
-                ]),
-            {
-              key: 'made',
-              label: t('accessTokens.made'),
-              value: t('accessTokens.madeBy', {
-                date: formatDate(token.created),
-                name: token.createdBy,
-              }),
-            },
-          ]}
-        />
-        <ActionLinks label={token.name} className={styles.underRow}>
-          {token.expires !== null && (
+        <div className={styles.withLinks}>
+          <KeyValueList
+            items={[
+              { key: 'may', label: t('accessTokens.itMay'), value: rightsWhole(t, token.rights) },
+              {
+                key: 'cameras',
+                label: t('accessTokens.cameras'),
+                value: camerasWhole(t, token, cameras),
+              },
+              {
+                key: 'expires',
+                label: t('accessTokens.expires'),
+                value: token.expires === null ? t('accessTokens.never') : formatDate(token.expires),
+              },
+              {
+                key: 'used',
+                label: t('accessTokens.lastUsed'),
+                value: lastUsedWhole(t, token.lastUsed, now),
+              },
+              // Only when there is one: a line that says "none" makes a reader look for a fault.
+              ...(token.refused === null
+                ? []
+                : [
+                    {
+                      key: 'refused',
+                      label: t('accessTokens.refused'),
+                      value: t('accessTokens.refusedWhen', {
+                        right: rightWords(t, token.refused.right),
+                        day: dayWords(t, token.refused.at, now),
+                      }),
+                      detail: t('accessTokens.refusedRepair'),
+                    },
+                  ]),
+              {
+                key: 'made',
+                label: t('accessTokens.made'),
+                value: t('accessTokens.madeBy', {
+                  date: formatDate(token.created),
+                  name: token.createdBy,
+                }),
+              },
+            ]}
+          />
+          <ActionLinks label={token.name} className={styles.underRow}>
+            {token.expires !== null && (
+              <Button
+                variant="link"
+                className={styles.link}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setExtending(true);
+                }}
+              >
+                {t('accessTokens.extend')}
+              </Button>
+            )}
             <Button
               variant="link"
               className={styles.link}
               aria-haspopup="dialog"
-              onClick={() => {
-                setExtending(true);
-              }}
+              onClick={onReplace}
             >
-              {t('accessTokens.extend')}
+              {t('accessTokens.replace')}
             </Button>
-          )}
-          <Button variant="link" className={styles.link} aria-haspopup="dialog" onClick={onReplace}>
-            {t('accessTokens.replace')}
-          </Button>
-          <a
-            className={link}
-            href={`${areaHref('logs')}/audit?user=${encodeURIComponent(token.id)}`}
-          >
-            {t('accessTokens.activity')}
-          </a>
-          <ConfirmAction
-            label={t('accessTokens.revoke')}
-            title={t('accessTokens.revokeTitle', { name: token.name })}
-            confirmLabel={t('accessTokens.revoke')}
-            destructive
-            className={styles.link}
-            saveFailure={failures.of(REVOKE_FAILURE)}
-            onConfirm={() =>
-              api.revokeAccessToken(token.id).then(
-                () => {
-                  onRevoked(token.id);
-                },
-                (error: unknown) => {
-                  const said = describeError(error);
-                  failures.fail(
-                    REVOKE_FAILURE,
-                    t('accessTokens.revoke'),
-                    said.detail ?? said.title,
-                  );
-                },
-              )
-            }
-          >
-            {t('accessTokens.revokeBody')}
-          </ConfirmAction>
-        </ActionLinks>
-        {failures.announcer}
-      </div>
+            <a
+              className={link}
+              href={`${areaHref('logs')}/audit?user=${encodeURIComponent(token.id)}`}
+            >
+              {t('accessTokens.activity')}
+            </a>
+            <ConfirmAction
+              label={t('accessTokens.revoke')}
+              title={t('accessTokens.revokeTitle', { name: token.name })}
+              confirmLabel={t('accessTokens.revoke')}
+              destructive
+              className={styles.link}
+              saveFailure={failures.of(REVOKE_FAILURE)}
+              onConfirm={() =>
+                api.revokeAccessToken(token.id).then(
+                  () => {
+                    onRevoked(token.id);
+                  },
+                  (error: unknown) => {
+                    const said = describeError(error);
+                    failures.fail(
+                      REVOKE_FAILURE,
+                      t('accessTokens.revoke'),
+                      said.detail ?? said.title,
+                    );
+                  },
+                )
+              }
+            >
+              {t('accessTokens.revokeBody')}
+            </ConfirmAction>
+          </ActionLinks>
+          {failures.announcer}
+        </div>
+      </Groups>
       {extending && (
         <ExtendDialog
           token={token}

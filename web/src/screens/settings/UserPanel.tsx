@@ -202,7 +202,7 @@ export function UserPanel({
   const { t } = useTranslation('core');
   const api = useApi();
   const madeTokens = useMadeTokens(user);
-  /** Asked before an administrator is made less than one, which ends the tokens they made. */
+  /** Asked before an administrator is made less than one. */
   const [lowering, setLowering] = useState(false);
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
@@ -282,7 +282,7 @@ export function UserPanel({
       setFailures({ password: 'Enter a first password.' });
       return;
     }
-    if (!agreed && level !== 'full' && madeTokens.ended !== null) {
+    if (!agreed && user?.level === 'full' && level !== 'full') {
       setLowering(true);
       return;
     }
@@ -540,8 +540,9 @@ export function UserPanel({
                     });
                   }}
                 >
-                  {user.name} cannot sign in until you enable them again. Unsaved edits in this
-                  panel are dropped.{madeTokens.paused !== null && ` ${madeTokens.paused}`}
+                  {user.name} cannot sign in until you enable them again.
+                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}{' '}
+                  {t('accessTokens.editsDropped')}
                 </ConfirmAction>
               )}
               {!user.isYou && (
@@ -580,7 +581,8 @@ export function UserPanel({
             save(true);
           }}
         >
-          {madeTokens.ended}
+          {t('accessTokens.lowerBody', { name: user.name })}
+          {madeTokens.ended !== null && ` ${madeTokens.ended}`}
         </ConfirmDialog>
       )}
       {settingPassword && user && (
