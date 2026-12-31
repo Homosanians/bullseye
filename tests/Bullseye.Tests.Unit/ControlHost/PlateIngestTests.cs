@@ -456,6 +456,45 @@ public sealed class PlateIngestTests : IDisposable
         Assert.False(plate.Data.ContainsKey(ListMatchCondition.QuietKey));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_read_of_a_vehicles_very_plate_is_on_no_list_of_another_known_by_a_wildcard(bool onAListOfItsOwn)
+    {
+        (string staff, string contractor) = Listed("QX7KZ9?", "Staff");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        (string? family, string van) = onAListOfItsOwn ? Listed("QX7KZ93", "Family") : (null, Known("QX7KZ93"));
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(van, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Equal(family is null ? [] : [family], ListMatchCondition.Matched(plate.Data));
+        Assert.DoesNotContain(staff, ListMatchCondition.Identities(plate.Data).Keys);
+        Assert.DoesNotContain(contractor, ListMatchCondition.Identities(plate.Data).Values);
+    }
+
+    [Fact]
+    public void A_read_that_only_wildcards_fit_names_the_same_vehicle_on_its_list_as_by_itself()
+    {
+        // The newer vehicle went on the list first: the list's order is not the vehicles'.
+        IdentityList staff = _lists.Create("plates", "Staff")!;
+        string older = Known("QX7KZ9?");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        string newer = Known("QX7K?93");
+        Assert.True(_lists.AddMember("plates", staff.Id, newer, "admin"));
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(_lists.AddMember("plates", staff.Id, older, "admin"));
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(older, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Equal(older, ListMatchCondition.Identities(plate.Data)[staff.Id]);
+    }
+
     [Fact]
     public void A_read_of_no_known_vehicle_names_none_and_a_better_one_names_its_own()
     {

@@ -48,6 +48,15 @@ public sealed class ListMatcherTests
     }
 
     [Fact]
+    public void A_wildcard_on_one_list_never_takes_a_read_whose_very_text_is_known_on_another()
+    {
+        ListEntry[] entries = [new("l-staff", "i-any", "QX7KZ9?"), new("l-family", "i-van", "QX7KZ93")];
+
+        Assert.Equal([new ListMatch("l-family", "i-van")], ListMatcher.Match("QX7KZ93", entries));
+        Assert.Equal([new ListMatch("l-staff", "i-any")], ListMatcher.Match("QX7KZ95", entries));
+    }
+
+    [Fact]
     public void One_edit_away_is_no_match()
     {
         Assert.Empty(ListMatcher.Match("QX7KZ9", Entries));

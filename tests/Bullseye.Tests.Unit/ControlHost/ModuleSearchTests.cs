@@ -57,6 +57,46 @@ public sealed class ModuleSearchTests
         return eventId;
     }
 
+    [Fact]
+    public async Task A_filter_by_name_finds_and_counts_no_read_that_is_another_vehicles()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        IdentityStore vehicles = host.Services.GetRequiredService<IdentityStore>();
+        string Vehicle(string name, string text)
+        {
+            Identity made = vehicles.Create("plates", "plate", name, "admin");
+            Assert.NotNull(vehicles.AddMember("plates", made.Id, "plate_text", text, EnrichmentText.Fold(text)));
+            return made.Id;
+        }
+
+        string contractor = Vehicle("Contractor", "QX7KZ9?"), van = Vehicle("Grey van", "QX7KZ93");
+        string staff = lists.Create("plates", "Staff")!.Id;
+        string read = ReadEvent(host, "QX7KZ93", 5, staff);
+        BoxEvent held = host.Services.GetRequiredService<EventStore>().Find(read)!;
+        host.Services.GetRequiredService<EventStore>().Update(held with
+        {
+            Data = new Dictionary<string, string>(held.Data)
+            {
+                [IdentityMatchCondition.DataKey] = van,
+                [ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [staff] = contractor }),
+            },
+        });
+
+        foreach ((string who, int count) in new[] { (van, 1), (contractor, 0) })
+        {
+            using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/filters",
+                new { name = who, visibility = "private", conditions = new { version = 1, all = new object[] { new { kind = "identity_match", identities = new[] { who } } } } });
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+            string filter = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+            Assert.Equal(count, (await Found(host, $"filter={filter}")).Length);
+            Assert.Equal(count, (await host.Client.GetFromJsonAsync<JsonElement>($"api/v1/filters/{filter}/preview")).GetProperty("count").GetInt32());
+            Assert.Equal(count, (await host.Client.GetFromJsonAsync<JsonElement>($"api/v1/feed?show=all&filter={filter}")).GetProperty("items").GetArrayLength());
+            JsonElement summary = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/filters/summary");
+            Assert.Equal(count, Assert.Single(summary.EnumerateArray(), row => row.GetProperty("filterId").GetString() == filter).GetProperty("count").GetInt32());
+        }
+    }
+
     private static async Task<string[]> Found(ControlHostFixture host, string query)
     {
         JsonElement page = await host.Client.GetFromJsonAsync<JsonElement>($"{Search}?{query}");

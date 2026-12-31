@@ -335,7 +335,7 @@ public sealed class ListMatchNoticeTests
     /// <summary>The same, as the ingest writes it for a vehicle that is on the list and has a name.</summary>
     private static Task<BoxEvent> ListedAndNamedReadAsync(Box box, params string[] flags) => ReadOfAsync(box, listed: true, flags);
 
-    private static async Task<BoxEvent> ReadOfAsync(Box box, bool listed, string[] flags)
+    private static async Task<BoxEvent> ReadOfAsync(Box box, bool listed, string[] flags, Dictionary<string, string>? more = null)
     {
         IServiceProvider services = box.Walk.Host.Services;
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
@@ -362,6 +362,11 @@ public sealed class ListMatchNoticeTests
             data[flag] = "true";
         }
 
+        foreach ((string key, string value) in more ?? [])
+        {
+            data[key] = value;
+        }
+
         var e = new BoxEvent(EnrichmentIngest.EventIdOf("plates", objectId), AnalysisSources.ServerAnalytics, "plate", "drive", EventSeverity.Info, now, null, "Licence plates: read", data);
         await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
         return e;
@@ -383,6 +388,25 @@ public sealed class ListMatchNoticeTests
             NewFacts = [.. better.Where(fact => !first.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
         });
         return revised;
+    }
+
+    [Fact]
+    public async Task A_filter_of_a_vehicle_a_list_alone_names_says_nothing_of_a_read_that_is_another_vehicles()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        IdentityStore vehicles = services.GetRequiredService<IdentityStore>();
+        Identity contractor = vehicles.Create("plates", "plate", "Contractor", "admin");
+        Assert.NotNull(vehicles.AddMember("plates", contractor.Id, "plate_text", "QX7KZ9?", Bullseye.Control.Domain.Tier2.EnrichmentText.Fold("QX7KZ9?")));
+        Follow(box, box.Usera, "Contractor", new IdentityMatchCondition([contractor.Id]));
+
+        // The read is the van's, and names the contractor beside a list, as one stored before the lists followed whose it is.
+        await ReadOfAsync(box, listed: false, [], new() { [ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { ["gone"] = contractor.Id }) });
+        Assert.Empty(Pushes(box));
+
+        // The same filter tells of a read of the contractor's own.
+        await ReadOfAsync(box, listed: false, [], new() { [IdentityMatchCondition.DataKey] = contractor.Id });
+        Assert.StartsWith("Contractor", Assert.Single(Pushes(box)).Title, StringComparison.Ordinal);
     }
 
     /// <summary>Who tells of one car that passes at 0 s, 30 s, 2 min and 6 min, by the filters its owner follows.</summary>

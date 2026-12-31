@@ -211,6 +211,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>(["yard"]), ["p-b"] = new HashSet<string>(["yard"]) } }), false),
         ["identity match: a vehicle its read names, on a list or not"] = (Of(new IdentityMatchCondition(["v-a"])), false),
         ["identity match: a vehicle known only by the list it was on"] = (Of(new IdentityMatchCondition(["v-b"])), false),
+        ["identity match: a vehicle only a list of a read of another names"] = (Of(new IdentityMatchCondition(["v-d", "v-a"])), false),
         ["identity match: a person or a vehicle"] = (Of(new IdentityMatchCondition(["p-a", "v-a"])), false),
         ["unknown face: a suggestion is unknown too"] = (Of(new UnknownFaceCondition()), false),
         ["unknown face as Search asks it: on one camera"] = (Of(new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) }), false),
@@ -346,6 +347,18 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         Assert.Equal(["f03", "f04"], Query(sql => Of(new UnknownFaceCondition()).Sql(sql, Context)));
         Assert.Equal(["f03", "f04"], [.. Events.Where(e => Of(new UnknownFaceCondition()).Passes(e, Context)).Select(e => e.Id)]);
         Assert.Empty(Query(sql => Of(new IdentityMatchCondition(["p-c"])).Sql(sql, Context)));
+    }
+
+    [Fact]
+    public void A_read_that_says_whose_it_is_is_of_no_one_else_whatever_its_lists_say()
+    {
+        // The feed, a preview and a count ask the query form; the notices ask the other.
+        foreach ((string who, List<string> found) in new[] { ("v-c", (List<string>)["v06"]), ("v-d", []) })
+        {
+            FilterConditions named = Of(new IdentityMatchCondition([who]));
+            Assert.Equal(found, Query(sql => named.Sql(sql, Context)));
+            Assert.Equal(found, Events.Where(e => named.Passes(e, Context)).Select(e => e.Id));
+        }
     }
 
     [Fact]
@@ -530,6 +543,8 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         events.Add(Plate(3, "gate", new() { [ListMatchCondition.IdentitiesKey] = """["v-a","v-b"]""" }));
         events.Add(Plate(4, "gate", new() { [ListMatchCondition.IdentitiesKey] = "not json v-a" }));
         events.Add(Plate(5, "gate", new() { [ListMatchCondition.IdentitiesKey] = """{"l-old":{"id":"v-a"}}""" }));
+
+        events.Add(Plate(6, "gate", new() { [IdentityMatchCondition.DataKey] = "v-c", [ListMatchCondition.IdentitiesKey] = """{"l-old":"v-d"}""" }));
 
         // A module's results are on the track's own event: the best value of each attribute at the camera's bar, with its
         // probability and row; one with no value at all; one unreadable.
