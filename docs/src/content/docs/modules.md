@@ -215,11 +215,17 @@ Each kind in `contributes.filterConditions` needs a card in the filter editor. A
   `label` is the title of its row. The module answers `GET {its API prefix}/{read}` with
   `{ "items": [{ "id": "…", "name": "…" }] }`. `route` is the page they are kept on, where a user who may
   add one is led while there is none. An id must be unique among all modules, as one filter holds the ids of
-  several. They are kept with Bullseye's identities, which the module's `identities` block serves for it at
-  `read`; one with routes of its own, as face recognition, writes them there, and lists the shared table
-  `identities` under `tables`. The module must also do
-  `tier2` work, as that is what recognises them. A module with `identity_match` and no `byName`, or the
-  reverse, or with neither `identities` nor that table, does not pass, and is off.
+  several. A module that does not pass one of these is off, as its filters could never tell of anything:
+
+  - `byName` and `identity_match` come together.
+  - `tier2.event` is an event of the source `server_analytics` (`"server_analytics.plate"`): a notice comes
+    of that event.
+  - Bullseye's own ingest names a read by its text. So the module has an `identities` block, which serves
+    them at `read`, and `"text": true` in `tier2`.
+  - A module that is recognised by anything else, as a face is, needs an ingest of its own in Bullseye. It
+    says so with `"ownIngest": true` in `tier2`, has routes of its own, and lists the shared table
+    `identities` under `tables`. That table alone does nothing: only an ingest matches a read with it.
+
   To offer **New filter** where the module shows one of them, draw `NamedFilterAction`
   (`web/src/filters/NamedFilterAction.tsx`) with its id and name.
 - **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.

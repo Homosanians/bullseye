@@ -42,6 +42,7 @@
     "kind": "face",
     "labels": ["person"],
     "event": "server_analytics.face",
+    "ownIngest": true,
     "minConfidence": "faces.match_threshold",
     "text": false,
     "moments": 5,

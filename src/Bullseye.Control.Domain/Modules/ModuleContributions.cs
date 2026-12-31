@@ -183,6 +183,14 @@ public static class ModuleContributionRules
             yield return $"{who} reads its known things at {known.Read}, but its identities are served at {served.Route}.";
         }
 
+        if (names)
+        {
+            foreach (string problem in NamingProblems(manifest))
+            {
+                yield return $"{who} contributes the filter condition {Filters.IdentityMatchCondition.Name} but {problem}";
+            }
+        }
+
         foreach (string kind in manifest.Contributes.FilterConditions)
         {
             if (!ModuleContributions.FilterConditionKinds.Contains(kind))
@@ -194,12 +202,6 @@ public static class ModuleContributionRules
             {
                 // A module has lists through the core's identities (plates) or its own API on the shared lists table.
                 yield return $"{who} contributes the filter condition {kind} but declares no identities and no lists table, so it has no lists.";
-            }
-            else if (kind == Filters.IdentityMatchCondition.Name && manifest.Identities is null
-                && !manifest.Tables.Any(table => table is { Database: "control", Table: "identities", Shared: true }))
-            {
-                // As its lists: what it knows is kept with the core's identities, served by the core or by its own API.
-                yield return $"{who} contributes the filter condition {kind} but declares no identities and no identities table, so it knows no one to name.";
             }
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
             {
@@ -217,6 +219,45 @@ public static class ModuleContributionRules
             {
                 yield return $"{who} contributes the filter condition {kind} but names no {ModuleContributions.TextModelTask} model or no tier-2 work, so it reads no sentence.";
             }
+        }
+    }
+
+    /// <summary>
+    /// Why a filter by name could never tell of what the module knows. The shared ingest names a read by its text, among the identities the
+    /// core keeps for the module; a module with an ingest of its own (<see cref="ModuleTier2.OwnIngest"/>) decides itself, and keeps whom it
+    /// knows in the shared table. Either way a notice comes of an event of our detector's.
+    /// </summary>
+    private static IEnumerable<string> NamingProblems(ModuleManifest manifest)
+    {
+        if (manifest.Tier2 is not { } tier2)
+        {
+            // Said with the other kinds that need tier-2 work.
+            yield break;
+        }
+
+        if (tier2.OwnIngest)
+        {
+            if (manifest.Identities is null && !manifest.Tables.Any(table => table is { Database: "control", Table: "identities", Shared: true }))
+            {
+                yield return "declares no identities and no identities table, so it knows no one to name.";
+            }
+        }
+        else
+        {
+            if (manifest.Identities is null)
+            {
+                yield return "declares no identities, so no read of it names one: the shared table alone needs an ingest of the module's own (tier2.ownIngest).";
+            }
+
+            if (!tier2.Text)
+            {
+                yield return "reads no text (tier2.text), which is all the shared ingest names a read by.";
+            }
+        }
+
+        if (tier2.Event?.StartsWith(Analysis.AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal) != true)
+        {
+            yield return $"its reads make no {Analysis.AnalysisSources.ServerAnalytics} event (tier2.event), so no notice comes of one.";
         }
     }
 }
