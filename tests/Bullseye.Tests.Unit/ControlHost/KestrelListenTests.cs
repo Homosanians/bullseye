@@ -186,6 +186,7 @@ public sealed class KestrelListenTests : IDisposable
 
         using HttpResponseMessage download = await client.GetAsync(new Uri(https, "api/v1/network/ca.crt"));
         using HttpResponseMessage plain = await client.GetAsync(new Uri(http, "api/v1/network/ca.crt"));
+        using HttpResponseMessage plainText = await client.GetAsync(new Uri(http, "api/v1/network/ca.pem"));
         byte[] body = await download.Content.ReadAsByteArrayAsync();
         using X509Certificate2 downloaded = X509CertificateLoader.LoadCertificate(body);
 
@@ -198,6 +199,8 @@ public sealed class KestrelListenTests : IDisposable
         Assert.Equal(downloaded.Subject, serving.Certificate.Issuer);
         Assert.Equal(HttpStatusCode.Found, plain.StatusCode);
         Assert.Equal(new Uri("https://127.0.0.1:9443/api/v1/network/ca.crt"), plain.Headers.Location);
+        Assert.Equal(HttpStatusCode.Found, plainText.StatusCode);
+        Assert.Equal(new Uri("https://127.0.0.1:9443/api/v1/network/ca.pem"), plainText.Headers.Location);
         string fingerprint = LocalAuthority.Fingerprint(downloaded);
         Assert.Matches("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", fingerprint);
         Assert.Single(_logs.Lines, line => line.Level == LogLevel.Information && line.Message.Contains(fingerprint, StringComparison.Ordinal));
