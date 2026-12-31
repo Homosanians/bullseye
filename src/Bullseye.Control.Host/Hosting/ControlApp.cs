@@ -1455,6 +1455,19 @@ public static class ControlApp
         });
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
+
+        // Who or what a module recognised, for programs: found by what a module declares, so the core names none. One that declares no feature
+        // has no rule for who is told, and registers nothing.
+        builder.Services.AddSingleton(services =>
+        {
+            ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+            return new Integration.EventSubjects([.. registry.All.SelectMany(module =>
+                (module.Tier2?.Kind == FaceSightingStore.Kind ? new Faces.FaceSubjects(module, services.GetRequiredService<IdentityStore>())
+                    : module is { Tier2: { Text: true, Event: not null }, UserAccess: { } access } ? new Tier2.ReadSubjects(module, access.ToFeature())
+                    : (Integration.IEventSubjects?)null) is { } subjects
+                    ? new[] { new Integration.RegisteredSubjects(subjects, () => ModuleGate.IsOn(services, registry, module)) }
+                    : [])]);
+        });
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1965,6 +1978,7 @@ public static class ControlApp
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);
+        Integration.IntegrationApi.Map(app);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

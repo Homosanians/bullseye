@@ -265,23 +265,20 @@ public sealed class RoutesTests
         await using IntegrationWorld world = await StartAsync();
         BoxEvent hidden = world.Put(world.Event(1, Two));
         HttpClient program = world.Program(TokenRights.Read, One);
-        async Task<string> RawAsync(string path)
-        {
-            using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
-            return $"{(int)response.StatusCode} {response.Content.Headers.ContentType} {await response.Content.ReadAsStringAsync()}";
-        }
-
-        string noCamera = await RawAsync("events?camera=cam-9");
+        string noCamera = await RawAsync(program, "events?camera=cam-9");
         Assert.StartsWith("404 ", noCamera, StringComparison.Ordinal);
-        Assert.Equal(noCamera, await RawAsync($"events?camera={Two}"));
-        Assert.Equal(noCamera, await RawAsync("events?camera=" + Uri.EscapeDataString("Not a camera id!")));
+        Assert.Equal(noCamera, await RawAsync(program, $"events?camera={Two}"));
+        Assert.Equal(noCamera, await RawAsync(program, "events?camera=" + Uri.EscapeDataString("Not a camera id!")));
 
         string cursor = CursorOf(await OkAsync(program, "events"));
-        Assert.Equal(noCamera, await RawAsync($"events?after={cursor}&camera={Two}"));
+        Assert.Equal(noCamera, await RawAsync(program, $"events?after={cursor}&camera={Two}"));
 
-        string noEvent = await RawAsync("events/" + IdAt(world.Start.AddMinutes(1), 999));
+        string noEvent = await RawAsync(program, "events/" + IdAt(world.Start.AddMinutes(1), 999));
         Assert.StartsWith("404 ", noEvent, StringComparison.Ordinal);
-        Assert.Equal(noEvent, await RawAsync($"events/{hidden.Id}"));
+        Assert.Equal(noEvent, await RawAsync(program, $"events/{hidden.Id}"));
+
+        // The log knows the difference the answer keeps to itself.
+        Assert.Contains(world.Host.Logs.Lines, line => line.Message.Contains("the camera is not one of its own", StringComparison.Ordinal));
 
         Assert.Empty(Ids(await OkAsync(program, "events")));
         Assert.Equal([One], (await OkAsync(program, "cameras")).GetProperty("items").EnumerateArray().Select(camera => camera.GetProperty("id").GetString()));

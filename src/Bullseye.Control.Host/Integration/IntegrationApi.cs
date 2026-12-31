@@ -1,0 +1,182 @@
+using System.Globalization;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Integration;
+
+/// <summary>
+/// The API for programs, <c>api/integration/v1</c>, open with an access token and with nothing else. Every route names the right it needs
+/// (<see cref="TokenGate.RequireToken"/>), and answers in types of its own.
+/// <para>
+/// A token's maker is an administrator, and code that asks for the user's role sees the maker and not the token. So nothing here is taken from
+/// the app's answers: each camera, and each event by its camera, is asked of <see cref="AccessControl"/> with the token. A camera the token may
+/// not read answers as one that does not exist.
+/// </para>
+/// </summary>
+public static class IntegrationApi
+{
+    /// <summary>The version of this API, the last part of its address. It goes on its own, apart from the app's.</summary>
+    public const string Version = "v1";
+
+    /// <summary>The document these routes are described in: not the app's.</summary>
+    public const string DocumentName = "integration-" + Version;
+
+    /// <summary>The most events a page holds, and how many it holds when nothing is said.</summary>
+    public const int MaxLimit = 100;
+
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        RouteGroupBuilder api = app.MapGroup("api/integration/" + Version).WithGroupName(DocumentName);
+        api.MapGet("me", Me)
+            .Produces<IntegrationTokenModel>()
+            .RequireToken(null);
+        api.MapGet("cameras", ListCameras)
+            .Produces<IntegrationCameras>()
+            .RequireToken(AccessAction.ViewEvents);
+        api.MapGet("events", ListEvents)
+            .Produces<IntegrationEvents>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status410Gone)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireToken(AccessAction.ViewEvents);
+        api.MapGet("events/{id}", OneEvent)
+            .Produces<IntegrationEvent>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireToken(AccessAction.ViewEvents);
+    }
+
+    private static IResult Me(HttpContext context)
+    {
+        AccessToken token = context.Token()!;
+        return Results.Ok(new IntegrationTokenModel(token.Name, TokenRightRules.NamesOf(token.Rights), token.Cameras is null, token.Cameras, token.Expires, Version));
+    }
+
+    private static IResult ListCameras(HttpContext context, CameraStore cameras, MediaLink link, RecordingWatch recording)
+    {
+        Principal who = context.TokenPrincipal()!;
+        MediaLinkSnapshot known = link.Snapshot;
+        HashSet<string> online = known is { Reachable: true, Status: { } status }
+            ? [.. status.Streams.Where(stream => stream.State == Wire.StreamStatusState.Receiving).Select(stream => stream.CameraId)]
+            : [];
+        return Results.Ok(new IntegrationCameras([.. cameras.List()
+            .Where(camera => MayRead(who, camera.Id))
+            .Select(camera => new IntegrationCamera(camera.Id, camera.Name, online.Contains(camera.Id), online.Contains(camera.Id) && recording.IsWriting(camera.Id)))]));
+    }
+
+    /// <summary>
+    /// The events newest first, or, with <paramref name="after"/>, what changed since that cursor in the order it changed, corrections of the
+    /// past among it.
+    /// </summary>
+    private static IResult ListEvents(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects,
+        string? from, string? to, string? camera, string? kind, string? limit, string? before, string? after)
+    {
+        List<FieldError> errors = [];
+        DateTimeOffset? start = EventsApi.Time(from, "from", errors);
+        DateTimeOffset? end = EventsApi.Time(to, "to", errors);
+        int count = MaxLimit;
+        if (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxLimit))
+        {
+            errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLimit.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        if (before is not null && after is not null)
+        {
+            errors.Add(new FieldError("before", "Is for the list alone: what changed is read on with the cursor of the last answer."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        Principal who = context.TokenPrincipal()!;
+        if (camera is not null && CameraRefusal(context, who, cameras, camera) is { } refusal)
+        {
+            return refusal;
+        }
+
+        // Taken before any row is read: what changes meanwhile is told twice, and never missed.
+        (string journal, long last) = store.Changes();
+        IReadOnlyList<string>? reach = Reach(context.Token()!, who);
+        EventTeller teller = subjects.Now();
+        if (after is null)
+        {
+            // An empty list of cameras would ask the store for every camera's events.
+            IReadOnlyList<BoxEvent> rows = reach is { Count: 0 }
+                ? []
+                : store.List(new EventQuery(start, end, null, kind, camera, before, count + 1) { AnyCameraOf = reach, OfACamera = true });
+            return Results.Ok(new IntegrationEvents(
+                Told(rows.Take(count)), new EventCursor(journal, last).ToString(), rows.Count > count, store.Oldest(reach)));
+        }
+
+        if (PlaceOf(after, journal, last) is not { } place)
+        {
+            return CursorGone(journal, last);
+        }
+
+        // The filters choose among what changed, and the cursor goes past all of it: so a page may be short, or empty, with more to come.
+        EventPage page = store.ChangedAfter(place, count, live: false);
+        return Results.Ok(new IntegrationEvents(
+            Told(page.Items.Select(item => item.Event).Where(e =>
+                (start is null || e.StartUtc >= start)
+                && (end is null || e.StartUtc < end)
+                && (camera is null || string.Equals(e.CameraId, camera, StringComparison.Ordinal))
+                && (kind is null || string.Equals(e.Kind, kind, StringComparison.Ordinal)))),
+            new EventCursor(journal, page.Scanned).ToString(),
+            page.More,
+            store.Oldest(reach)));
+
+        IReadOnlyList<IntegrationEvent> Told(IEnumerable<BoxEvent> events) => [.. events.Select(e => teller.Tell(who, e)).OfType<IntegrationEvent>()];
+    }
+
+    private static IResult OneEvent(string id, HttpContext context, EventStore store, EventSubjects subjects)
+    {
+        IResult missing = Problems.Missing("The event");
+        if (store.FindListed(id) is not { CameraId: { } camera } e)
+        {
+            return missing;
+        }
+
+        Principal who = context.TokenPrincipal()!;
+        return subjects.Now().Tell(who, e) is { } told ? Results.Ok(told)
+            : MayRead(who, camera) ? missing
+            : TokenGate.RefuseHidden(context, camera, missing);
+    }
+
+    /// <summary>
+    /// Where <paramref name="after"/> is in the journal; null when it is no place there: not a cursor, one of another journal, or one past the
+    /// last number, from after a copy that was put back.
+    /// </summary>
+    internal static long? PlaceOf(string after, string journal, long last) =>
+        EventCursor.Read(after) is { } cursor && string.Equals(cursor.Journal, journal, StringComparison.Ordinal) && cursor.Change <= last ? cursor.Change : null;
+
+    /// <summary>The answer to a cursor that is no place in the journal, with one that is.</summary>
+    internal static IResult CursorGone(string journal, long last) => Problems.Of(
+        StatusCodes.Status410Gone,
+        Problems.CursorGone,
+        "This cursor cannot be read on from",
+        "It is not from this event journal as it is now. Read the list of events again, then go on from the cursor in this answer.",
+        extensions: new Dictionary<string, object?> { ["cursor"] = new EventCursor(journal, last).ToString() });
+
+    private static bool MayRead(Principal who, string camera) => AccessControl.Decide(who, AccessAction.ViewEvents, camera).Allowed;
+
+    /// <summary>The cameras the token reads the events of; null for every one, those of deleted cameras too.</summary>
+    private static IReadOnlyList<string>? Reach(AccessToken token, Principal who) => token.Cameras is null ? null : [.. token.Cameras.Where(camera => MayRead(who, camera))];
+
+    /// <summary>The 404 for a camera that does not exist or is not the token's to read; null for one it may ask about.</summary>
+    private static IResult? CameraRefusal(HttpContext context, Principal who, CameraStore cameras, string camera)
+    {
+        IResult missing = Problems.Missing("The camera");
+        return !CameraIds.IsCanonical(camera) || cameras.Find(camera) is null ? missing
+            : MayRead(who, camera) ? null
+            : TokenGate.RefuseHidden(context, camera, missing);
+    }
+}

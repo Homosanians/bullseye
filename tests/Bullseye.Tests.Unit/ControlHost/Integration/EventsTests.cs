@@ -212,11 +212,11 @@ public sealed class EventsTests
 
         Assert.Equal([shown.Id], Ids(await OkAsync(program, "events")));
         Assert.Equal([shown.Id], Ids(await OkAsync(program, $"events?after={Beginning(world)}")));
-        string missing = await program.GetStringOfAsync("events/no-such-event");
+        string missing = await RawAsync(program, "events/no-such-event");
         foreach (BoxEvent e in new[] { weak, retired, whole })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(program, $"events/{e.Id}")).Status);
-            Assert.Equal(missing, await program.GetStringOfAsync($"events/{e.Id}"));
+            Assert.Equal(missing, await RawAsync(program, $"events/{e.Id}"));
         }
     }
 
@@ -443,15 +443,5 @@ public sealed class EventsTests
 
         await OkAsync(program, "me");
         await OkAsync(program, "cameras");
-    }
-}
-
-internal static class RawAnswers
-{
-    /// <summary>The bytes of an answer, refused or not.</summary>
-    public static async Task<string> GetStringOfAsync(this HttpClient program, string path)
-    {
-        using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
-        return await response.Content.ReadAsStringAsync();
     }
 }

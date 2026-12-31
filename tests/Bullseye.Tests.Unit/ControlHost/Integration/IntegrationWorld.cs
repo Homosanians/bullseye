@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
@@ -18,7 +19,7 @@ namespace Bullseye.Tests.Unit.ControlHost.Integration;
 /// A host with two cameras and the programs that read it with an access token. Everything in it is made up; every value that no answer may
 /// hold is spelled in plain ASCII, so it stands in the bytes as it is written here.
 /// </summary>
-internal sealed class IntegrationWorld : IAsyncDisposable
+internal sealed partial class IntegrationWorld : IAsyncDisposable
 {
     public const string Root = "api/integration/v1";
     public const string One = "cam-1", Two = "cam-2";
@@ -120,6 +121,19 @@ internal sealed class IntegrationWorld : IAsyncDisposable
         using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
         return await UsersApiTests.ReadAsync(response);
     }
+
+    /// <summary>
+    /// An answer as it came, refused or not, to be compared with another. The trace id is taken out: it is made up for each request.
+    /// </summary>
+    public static async Task<string> RawAsync(HttpClient program, string path)
+    {
+        using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
+        string body = TraceId().Replace(await response.Content.ReadAsStringAsync(), string.Empty);
+        return $"{(int)response.StatusCode} {response.Content.Headers.ContentType} {body}";
+    }
+
+    [GeneratedRegex("\"traceId\":\"[0-9a-f-]+\"")]
+    private static partial Regex TraceId();
 
     /// <summary>An answer that is to be 200.</summary>
     public static async Task<JsonElement> OkAsync(HttpClient program, string path)

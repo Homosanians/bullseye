@@ -162,7 +162,7 @@ public static class EventsApi
         e.CameraId,
         e.Severity,
         e.StartUtc,
-        e.EndUtc ?? ClearedAt(e),
+        EndOf(e),
         e.Message,
         e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
         e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null)
@@ -171,6 +171,9 @@ public static class EventsApi
         LostSeconds = IsHealth(e) ? HealthLost(e) : null,
         ModuleId = e.Source == EventSources.System ? e.Data.GetValueOrDefault(Health.HealthAlertEvents.FromModule) : null,
     };
+
+    /// <summary>When an event ended: a health problem that cleared is over where it cleared, though it may come back. Null while it goes on.</summary>
+    internal static DateTimeOffset? EndOf(BoxEvent e) => e.EndUtc ?? ClearedAt(e);
 
     private static bool IsHealth(BoxEvent e) => e.Source == EventSources.System && SystemEventKinds.Health.Contains(e.Kind);
 

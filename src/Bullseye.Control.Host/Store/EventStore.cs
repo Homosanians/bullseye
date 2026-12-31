@@ -22,6 +22,9 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 
     /// <summary>Events of any one of these severities (System, Health's history). Not applied when null or empty.</summary>
     public IReadOnlyList<Domain.Events.EventSeverity>? AnySeverityOf { get; init; }
+
+    /// <summary>Only events about a camera: none about the whole server.</summary>
+    public bool OfACamera { get; init; }
 }
 
 /// <summary>
@@ -270,6 +273,43 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         return Read(command).FirstOrDefault();
     }
 
+    /// <summary>One event by id as <see cref="List"/> would give it: null also for a weak detection and for a retired kind.</summary>
+    public BoxEvent? FindListed(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM events WHERE id = $id AND {Listed};";
+        command.Parameters.AddWithValue("$id", id);
+        return Read(command).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// When the oldest event about one of <paramref name="cameras"/> began, or about any camera when null, of those <see cref="List"/> gives;
+    /// null when there is none. Each camera's first is read from its own index.
+    /// </summary>
+    public DateTimeOffset? Oldest(IReadOnlyList<string>? cameras)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT start_ms FROM events WHERE {(cameras is null ? "camera_id IS NOT NULL" : "camera_id = $camera")} AND {Listed} ORDER BY id LIMIT 1;";
+        SqliteParameter camera = command.Parameters.Add("$camera", SqliteType.Text);
+        DateTimeOffset? oldest = null;
+        foreach (string? one in cameras ?? (IReadOnlyList<string?>)[null])
+        {
+            camera.Value = (object?)one ?? DBNull.Value;
+            if (command.ExecuteScalar() is long ms && DateTimeOffset.FromUnixTimeMilliseconds(ms) is var began && !(began >= oldest))
+            {
+                oldest = began;
+            }
+        }
+
+        return oldest;
+    }
+
+    /// <summary>What a list leaves out whatever it is asked for: weak detections and the retired kinds.</summary>
+    private static string Listed => RetiredEventKinds.NotRetired("source", "kind") is { Length: > 0 } notRetired ? $"weak = 0 AND {notRetired}" : "weak = 0";
+
     /// <summary>The events that have not ended, oldest first.</summary>
     public IReadOnlyList<BoxEvent> OpenEvents()
     {
@@ -447,6 +487,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         {
             where.Add("camera_id = $camera");
             command.Parameters.AddWithValue("$camera", query.CameraId);
+        }
+
+        if (query.OfACamera)
+        {
+            where.Add("camera_id IS NOT NULL");
         }
 
         if (query.AnyCameraOf is { Count: > 0 } cameras)

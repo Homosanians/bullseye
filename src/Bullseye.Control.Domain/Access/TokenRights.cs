@@ -85,7 +85,8 @@ public static class TokenRightRules
     /// True when the rights are enough for an action, whatever camera it is about: for a request about every camera the token may read, each of
     /// which <see cref="AccessControl.Decide"/> then judges.
     /// </summary>
-    public static bool Allows(TokenRights rights, AccessAction action) => false;
+    public static bool Allows(TokenRights rights, AccessAction action) =>
+        NeededFor(action) is var needed and not TokenRights.None && IsClosed(rights) && rights.HasFlag(needed);
 
     /// <summary>The wire names: "read", "images", "names", "see_mode", "switch_mode".</summary>
     /// <exception cref="ArgumentException">Not a single right.</exception>
@@ -94,6 +95,9 @@ public static class TokenRightRules
         int i = Array.IndexOf(Singles, one);
         return i >= 0 ? WireNames[i] : throw new ArgumentException("Not a single right.", nameof(one));
     }
+
+    /// <summary>The wire names of a set, in the order of the rights.</summary>
+    public static IReadOnlyList<string> NamesOf(TokenRights rights) => [.. Singles.Where(one => rights.HasFlag(one)).Select(WireName)];
 
     /// <summary>
     /// The set the wire names spell; false, and no right at all, when one of them is unknown. It does not ask whether the set is
