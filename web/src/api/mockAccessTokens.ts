@@ -2,7 +2,8 @@
  * The mock's access tokens, kept apart from mock.ts as mockModes.ts is. It serves the routes from memory with the server's rules
  * (`AccessTokensApi`): a name of its own, rights that hold what they need, cameras only for a token that reads, and a key that is
  * in the answer that made the token and nowhere else. No program calls the mock: a test says when a token was used
- * (`MockControlPlane.useAccessToken`), and a demo can have each new token used after a while (`?tokenUsed=<ms>`).
+ * (`MockControlPlane.useAccessToken`), and a demo can have each new token used after a while (`?tokenUsed=<ms>`), or refused
+ * (`?tokenRefused=<ms>`).
  */
 import {
   ACCESS_RIGHTS,
@@ -156,6 +157,7 @@ export function createMockAccessTokens({
   cameraIds,
   demo,
   usedAfterMs,
+  refusedAfterMs,
 }: {
   now: number;
   /** The signed-in user (`mockPhase1b`'s). */
@@ -165,12 +167,15 @@ export function createMockAccessTokens({
   demo: boolean;
   /** A token is first used this long after it was made; null for only when a test says so. */
   usedAfterMs: number | null;
+  /** The program of a new token asks for the mode, which it may not see, this long after; null for only when a test says so. */
+  refusedAfterMs: number | null;
 }): {
   handlers: AccessTokensHandlers;
   /** What the demo's tokens did, for the audit log. */
   lines: readonly MockTokenLine[];
   nameOf: (id: string) => string | null;
   use: (id: string) => void;
+  refuse: (id: string, right: AccessRight) => void;
 } {
   let tokens: AccessToken[] = demo ? demoTokens(now) : [];
 
@@ -247,6 +252,13 @@ export function createMockAccessTokens({
             token.lastUsed = new Date(first).toISOString();
         }
       }
+      if (refusedAfterMs !== null) {
+        for (const token of tokens) {
+          const first = Date.parse(token.created) + refusedAfterMs;
+          if (token.refused === null && !token.rights.includes('see_mode') && first <= Date.now())
+            token.refused = { right: 'see_mode', at: new Date(first).toISOString() };
+        }
+      }
       return ok(200, { items: tokens.map(copy) });
     },
     'POST access-tokens': (request) => {
@@ -298,6 +310,10 @@ export function createMockAccessTokens({
     use: (id) => {
       const token = tokens.find((each) => each.id === id);
       if (token !== undefined) token.lastUsed = new Date().toISOString();
+    },
+    refuse: (id, right) => {
+      const token = tokens.find((each) => each.id === id);
+      if (token !== undefined) token.refused = { right, at: new Date().toISOString() };
     },
   };
 }

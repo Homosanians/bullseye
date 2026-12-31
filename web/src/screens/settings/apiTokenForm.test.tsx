@@ -2,9 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fetch } from '../../api/client';
-import type { AccessTokenCreated } from '../../api/types';
+import type { AccessTokenCreated, Device } from '../../api/types';
 import { listingOne, openTokenPanel, renderApi, tokenRow } from '../../test/apiSettings';
 import { setBoxFormat } from '../../time/boxTime';
+import { draftOf } from './api/tokenDraft';
 
 /*
  * Making an access token on Settings › API: the form, the key that is shown once, the wait for its first use, a token in the
@@ -687,4 +688,129 @@ test('once the token could not be made, nothing holds the page', async () => {
   await waitFor(() => {
     expect(unload()).toBe(false);
   });
+});
+
+test.each([
+  ['a year, its end counted a moment before it was made', 365 * 86_400_000 - 40, 365],
+  ['a year', 365 * 86_400_000, 365],
+  ['what an extension left of it', 700 * 86_400_000, 365],
+  ['a day less than a year', 364 * 86_400_000, 30],
+  ['60 days', 60 * 86_400_000, 30],
+  ['30 days', 30 * 86_400_000, 30],
+])('Replace of a token for %s fills in no longer time than it had', (_what, span, days) => {
+  const created = Date.parse('2026-10-13T08:00:00Z');
+  expect(
+    draftOf({
+      id: 'one',
+      name: 'Porch light',
+      rights: ['read'],
+      cameras: null,
+      createdBy: 'Admin',
+      created: new Date(created).toISOString(),
+      expires: new Date(created + span).toISOString(),
+      lastUsed: null,
+      replacedBy: null,
+      refused: null,
+    }).expiresInDays,
+  ).toBe(days);
+});
+
+test('a camera deleted meanwhile is offered no more once the server refused it', async () => {
+  const user = userEvent.setup();
+  let deleted = false;
+  renderApi({}, (fetch) => async (input, init) => {
+    if (init?.method === 'POST') {
+      deleted = true;
+      return Response.json(
+        {
+          type: 'urn:bullseye:problem:validation',
+          title: 'Some values are not valid',
+          status: 422,
+          errors: [{ path: 'cameras', message: 'One of these cameras does not exist.' }],
+        },
+        { status: 422, headers: { 'content-type': 'application/problem+json' } },
+      );
+    }
+    const answer = await fetch(input, init);
+    if (!deleted || !input.endsWith('/devices')) return answer;
+    const { items, ...rest } = (await answer.json()) as { items: Device[] };
+    return Response.json({ ...rest, items: items.filter((device) => device.id !== 'gate') });
+  });
+  const dialog = await newToken(user);
+  await user.type(nameField(dialog), 'Porch light');
+  await user.click(choice(dialog, 'Cameras', 'Chosen'));
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Gate' }));
+  await user.click(create(dialog));
+
+  await waitFor(() => {
+    expect(within(dialog).queryByRole('checkbox', { name: 'Gate' })).not.toBeInTheDocument();
+  });
+  expect(within(dialog).getByRole('checkbox', { name: 'Yard' })).toBeInTheDocument();
+  // What was ticked is gone with it, so there is nothing to make a token of yet.
+  expect(create(dialog)).toBeDisabled();
+});
+
+test('a program that is refused while the dialog waits is said there, in the words of the panel', async () => {
+  const { box: server, user, dialog, pass, id } = await madeWithClock();
+  server.refuseAccessToken(id, 'see_mode');
+  await pass(2100);
+  expect(dialog).toHaveTextContent('Refused');
+  expect(dialog).toHaveTextContent('See the mode, today');
+  expect(dialog).not.toHaveTextContent('Waiting for its first use');
+
+  // It goes on looking: the program may ask for what it may have next.
+  server.useAccessToken(id);
+  await pass(2100);
+  expect(dialog).toHaveTextContent('It works');
+  expect(dialog).toHaveTextContent('See the mode, today');
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a program that was refused has the key: the dialog closes at once', async () => {
+  const { box: server, user, dialog, pass, id } = await madeWithClock();
+  server.refuseAccessToken(id, 'see_mode');
+  await pass(2100);
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a list that cannot be read again after a token was made says so, and keeps what it shows', async () => {
+  const user = userEvent.setup();
+  let down = false;
+  renderApi(undefined, (fetch) => (input, init) => {
+    if (init?.method === 'POST') down = true;
+    else if (down && input.endsWith('/access-tokens')) return Promise.reject(new TypeError('down'));
+    return fetch(input, init);
+  });
+  await tokenRow('Gate opener');
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Porch light');
+  await user.click(create(form));
+  const dialog = await screen.findByRole('dialog', { name: KEY_DIALOG });
+  await copyKey(user, dialog);
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+  expect(await screen.findByText('The tokens could not be read')).toBeVisible();
+  expect(await tokenRow('Gate opener')).toBeInTheDocument();
+  down = false;
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await tokenRow('Porch light')).toBeInTheDocument();
+  expect(screen.queryByText('The tokens could not be read')).not.toBeInTheDocument();
+});
+
+test('the cameras ticked are there again after a look at All and at a token that does not read', async () => {
+  const user = userEvent.setup();
+  renderApi({});
+  const dialog = await newToken(user);
+  await user.click(choice(dialog, 'Cameras', 'Chosen'));
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Gate' }));
+  await user.click(choice(dialog, 'Cameras', 'All'));
+  await user.click(box(dialog, 'Read cameras and events'));
+  await user.click(box(dialog, 'Read cameras and events'));
+
+  expect(choice(dialog, 'Cameras', 'All')).toBeChecked();
+  await user.click(choice(dialog, 'Cameras', 'Chosen'));
+  expect(within(dialog).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
+  expect(within(dialog).getByRole('checkbox', { name: 'Yard' })).not.toBeChecked();
 });

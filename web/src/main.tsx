@@ -144,6 +144,14 @@ async function start() {
             ),
           }
         : {}),
+      // ?tokenRefused=<ms>: its program asks for the mode after that long, which most tokens may not see.
+      ...(new URLSearchParams(window.location.search).has('tokenRefused')
+        ? {
+            accessTokenRefusedAfterMs: Number(
+              new URLSearchParams(window.location.search).get('tokenRefused'),
+            ),
+          }
+        : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },

@@ -29,6 +29,7 @@ import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import { rowEvent } from '../feed/feedRows';
 import {
+  type AccessRight,
   PROBLEM_CAMERA_SETTINGS_REFUSED,
   type PtzCapabilities,
   PROBLEM_ADOPTION_NOT_TESTED,
@@ -561,6 +562,8 @@ export interface MockControlPlane {
   requirePasswordChange(userId: string, required?: boolean): void;
   /** Has a program use an access token, as its first request that is let in does, for tests. */
   useAccessToken(tokenId: string): void;
+  /** Has the program of an access token ask for a right the token does not have, for tests. */
+  refuseAccessToken(tokenId: string, right: AccessRight): void;
   /**
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
@@ -679,6 +682,8 @@ export interface MockOptions {
   accessTokens?: 'demo';
   /** A new access token is first used this many ms after it was made (`?tokenUsed=<ms>`), to see its dialog say so. */
   accessTokenUsedAfterMs?: number;
+  /** Its program is refused the mode this many ms after it was made (`?tokenRefused=<ms>`). */
+  accessTokenRefusedAfterMs?: number;
   /**
    * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
    * recording camera's does, instead of the moment the box was made.
@@ -788,6 +793,7 @@ export function createMockControlPlane(
     cameraIds: () => devices.map((device) => device.id),
     demo: options.accessTokens === 'demo',
     usedAfterMs: options.accessTokenUsedAfterMs ?? null,
+    refusedAfterMs: options.accessTokenRefusedAfterMs ?? null,
   });
   const phase1b = createMockPhase1b({
     now,
@@ -2545,6 +2551,7 @@ export function createMockControlPlane(
       phase1b.requirePasswordChange(userId, required);
     },
     useAccessToken: accessTokens.use,
+    refuseAccessToken: accessTokens.refuse,
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);
     },
