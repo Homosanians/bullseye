@@ -32,6 +32,8 @@ const API_ONLY: readonly string[] = [
   // The body matching measurement: an admin starts and reads it through the API, with no card in the app yet.
   'POST faces/body-matching',
   'GET faces/body-matching',
+  // The server's local CA as text, for the program that calls the API: the docs name it, the app links the phones' form.
+  'GET network/ca.pem',
 ];
 
 /**

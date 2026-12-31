@@ -105,7 +105,8 @@ public sealed class NetworkApiTests
 
         Assert.Equal(HttpStatusCode.OK, download.StatusCode);
         Assert.Equal("application/x-pem-file", download.Content.Headers.ContentType!.ToString());
-        Assert.Equal("attachment; filename=\"bullseye-ca.pem\"", download.Content.Headers.ContentDisposition!.ToString());
+        Assert.Equal("attachment", download.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("bullseye-ca.pem", download.Content.Headers.ContentDisposition.FileName);
 
         // One certificate and nothing after it: never the key that the authority signs with.
         Assert.Matches("^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----\n$", text);

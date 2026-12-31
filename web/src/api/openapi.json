@@ -17846,6 +17846,29 @@
         }
       }
     },
+    "/api/v1/network/ca.pem": {
+      "get": {
+        "tags": [
+          "Network"
+        ],
+        "operationId": "DownloadLocalCaAsText",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search/events": {
       "get": {
         "tags": [
