@@ -1456,6 +1456,9 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 
+        builder.Services.AddSingleton<Integration.ProgramStreams>();
+        builder.Services.AddSingleton<Integration.IntegrationStream>();
+
         // Who or what a module recognised, for programs: found by what a module declares, so the core names none. One that declares no feature
         // has no rule for who is told, and registers nothing.
         builder.Services.AddSingleton(services =>

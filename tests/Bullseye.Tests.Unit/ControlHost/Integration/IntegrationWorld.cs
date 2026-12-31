@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
@@ -97,6 +98,22 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
     public BoxEvent Put(BoxEvent e, bool past = false)
     {
         Events.Insert(e, past);
+        return e;
+    }
+
+    /// <summary>Writes an event, or a change of one, and says so as the server does.</summary>
+    public BoxEvent Tell(BoxEvent e, bool past = false, bool update = false)
+    {
+        if (update)
+        {
+            Events.Update(e, past);
+        }
+        else
+        {
+            Events.Insert(e, past);
+        }
+
+        Host.Services.GetRequiredService<IEventBus>().Publish(new EventChange(e, update ? EventPhase.Updated : EventPhase.Started));
         return e;
     }
 

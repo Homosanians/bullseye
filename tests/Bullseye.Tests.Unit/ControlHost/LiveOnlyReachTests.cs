@@ -142,7 +142,10 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         {
             RouteEndpoint get = Assert.Single(routes, route => RouteRequests.MethodOf(route) == "GET" && RouteRequests.PathOf(route) == RouteRequests.PathOf(twin));
             Assert.Equal(get.Metadata.GetMetadata<Access.ActionMetadata>(), twin.Metadata.GetMetadata<Access.ActionMetadata>());
-            Assert.NotNull(twin.Metadata.GetMetadata<Access.ActionMetadata>());
+
+            // A program's socket states what its token needs instead: no session opens it.
+            Assert.Equal(get.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>(), twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>());
+            Assert.True(twin.Metadata.GetMetadata<Access.ActionMetadata>() is not null || twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is not null);
         }
     }
 

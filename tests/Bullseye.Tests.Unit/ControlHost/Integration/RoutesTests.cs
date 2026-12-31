@@ -25,6 +25,8 @@ public sealed class RoutesTests
         ("GET api/integration/v1/cameras", TokenRights.Read),
         ("GET api/integration/v1/events", TokenRights.Read),
         ("GET api/integration/v1/events/{id}", TokenRights.Read),
+        ("GET api/integration/v1/events/stream", TokenRights.Read),
+        ("CONNECT api/integration/v1/events/stream", TokenRights.Read),
     ];
 
     private static RouteEndpoint[] Mapped(ControlHostFixture host) =>
@@ -206,9 +208,13 @@ public sealed class RoutesTests
         Assert.All(await ListedAsync(), camera => Assert.Equal((false, false), (camera.Item3, camera.Item4)));
     }
 
-    /// <summary>The answers of every route a program can read over plain HTTP, the refusals among them: the address asked and the body.</summary>
-    internal static async Task<List<(string Asked, string Body)>> EverythingAsync(HttpClient program, IEnumerable<string> eventIds, string beginning)
+    /// <summary>
+    /// What every route answers a program, the refusals among it: what was asked, and all that came. Of the stream it is every message from the
+    /// first event kept, one that comes live and one that is refused.
+    /// </summary>
+    private static async Task<List<(string Asked, string Body)>> EverythingAsync(IntegrationWorld world, string key, IEnumerable<string> eventIds, string beginning)
     {
+        HttpClient program = world.Program(key);
         string[] paths =
         [
             "me", "cameras", "events", $"events?after={beginning}", "events?after=nonsense", "events?limit=0", $"events?camera={One}", $"events?camera={Two}", "events?camera=cam-9",
@@ -221,6 +227,19 @@ public sealed class RoutesTests
             answers.Add((path, $"{(int)response.StatusCode} {string.Join(' ', response.Headers.Select(header => $"{header.Key}: {string.Join(',', header.Value)}"))} {await response.Content.ReadAsStringAsync()}"));
         }
 
+        using ProgramStream stream = await ProgramStream.OpenAsync(world, key, beginning);
+        await stream.ToLiveAsync();
+        world.Tell(world.Event(50, Two));
+        world.Tell(world.Plate(51, Two));
+        BoxEvent last = world.Tell(world.Event(52));
+        while ((await stream.NextAsync("event")).EventId() != last.Id)
+        {
+        }
+
+        world.Host.Time.Advance(IntegrationStream.Heartbeat);
+        await stream.NextAsync("heartbeat");
+        answers.AddRange(stream.Received.Select(message => ("the stream", message)));
+        answers.Add(("the stream with a bad cursor", (await ProgramStream.RefusedAsync(world, key, "nonsense")).Body));
         return answers;
     }
 
@@ -247,9 +266,10 @@ public sealed class RoutesTests
         string health = await world.Host.Client.GetStringAsync("api/v1/health");
         Assert.Contains(Two, health, StringComparison.Ordinal);
 
-        List<(string Asked, string Body)> answers = await EverythingAsync(world.Program(TokenRightRules.All, One), [mine.Id, .. others.Select(e => e.Id)], beginning);
+        List<(string Asked, string Body)> answers = await EverythingAsync(world, world.Token(TokenRightRules.All, [One]).Key, [mine.Id, .. others.Select(e => e.Id)], beginning);
 
         Assert.Contains(answers, answer => answer.Asked == "events" && answer.Body.Contains(mine.Id, StringComparison.Ordinal));
+        Assert.Contains(answers, answer => answer.Asked == "the stream" && answer.Body.Contains(mine.Id, StringComparison.Ordinal));
         foreach ((string asked, string body) in answers)
         {
             foreach (string hidden in (string[])[Two, "Camera 2", PersonName, PlateText, "storage_problem", "recorder_unreachable", "mode_changed", "camera_offline", .. others.Select(e => e.Id)])
@@ -263,8 +283,10 @@ public sealed class RoutesTests
     public async Task A_camera_out_of_scope_answers_as_one_that_does_not_exist()
     {
         await using IntegrationWorld world = await StartAsync();
+        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
         BoxEvent hidden = world.Put(world.Event(1, Two));
-        HttpClient program = world.Program(TokenRights.Read, One);
+        (_, string key) = world.Token(TokenRights.Read, [One]);
+        HttpClient program = world.Program(key);
         string noCamera = await RawAsync(program, "events?camera=cam-9");
         Assert.StartsWith("404 ", noCamera, StringComparison.Ordinal);
         Assert.Equal(noCamera, await RawAsync(program, $"events?camera={Two}"));
@@ -277,10 +299,17 @@ public sealed class RoutesTests
         Assert.StartsWith("404 ", noEvent, StringComparison.Ordinal);
         Assert.Equal(noEvent, await RawAsync(program, $"events/{hidden.Id}"));
 
+        // The stream says nothing of it, no more than of an event that is not there.
+        using ProgramStream stream = await ProgramStream.OpenAsync(world, key, beginning);
+        Assert.Equal(["hello", "live"], (await stream.ToLiveAsync()).Select(message => message.Type()));
+        world.Tell(world.Event(2, Two));
+        BoxEvent own = world.Tell(world.Event(3));
+        Assert.Equal(own.Id, (await stream.NextAsync("event")).EventId());
+
         // The log knows the difference the answer keeps to itself.
         Assert.Contains(world.Host.Logs.Lines, line => line.Message.Contains("the camera is not one of its own", StringComparison.Ordinal));
 
-        Assert.Empty(Ids(await OkAsync(program, "events")));
+        Assert.Equal([own.Id], Ids(await OkAsync(program, "events")));
         Assert.Equal([One], (await OkAsync(program, "cameras")).GetProperty("items").EnumerateArray().Select(camera => camera.GetProperty("id").GetString()));
     }
 
@@ -298,12 +327,16 @@ public sealed class RoutesTests
         ];
         string[] never = [Address, Login, MadeUpPassword, Serial, Words, "A rule of the camera", "tns1:Topic", world.Admin.Id, "object-of-the-plate"];
 
-        List<(string Asked, string Body)> named = await EverythingAsync(world.Program(TokenRightRules.All), ids, beginning);
-        List<(string Asked, string Body)> unnamed = await EverythingAsync(world.Program(TokenRightRules.All & ~TokenRights.Names), ids, beginning);
+        List<(string Asked, string Body)> named = await EverythingAsync(world, world.Token(TokenRightRules.All).Key, ids, beginning);
+        List<(string Asked, string Body)> unnamed = await EverythingAsync(world, world.Token(TokenRightRules.All & ~TokenRights.Names).Key, ids, beginning);
 
         // The right tells them, so what is looked for below would be found.
-        Assert.Contains(named, answer => answer.Body.Contains(PersonName, StringComparison.Ordinal));
-        Assert.Contains(named, answer => answer.Body.Contains(PlateText, StringComparison.Ordinal));
+        foreach (string asked in new[] { "events", $"events?after={beginning}", "the stream" })
+        {
+            Assert.Contains(named, answer => answer.Asked == asked && answer.Body.Contains(PersonName, StringComparison.Ordinal));
+            Assert.Contains(named, answer => answer.Asked == asked && answer.Body.Contains(PlateText, StringComparison.Ordinal));
+        }
+
         foreach ((string asked, string body) in named.Concat(unnamed))
         {
             Assert.All(never, value => Assert.False(body.Contains(value, StringComparison.OrdinalIgnoreCase), $"{asked} holds {value}: {body}"));
