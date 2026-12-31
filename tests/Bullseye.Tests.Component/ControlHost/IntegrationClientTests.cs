@@ -265,6 +265,43 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         Assert.DoesNotContain(last.Id, await acted.Reader.ReadAllAsync().ToListAsync());
     }
 
+    [Fact]
+    public async Task The_documented_example_says_that_it_was_refused_also_when_its_work_fails_on_being_cancelled()
+    {
+        bool failed = false;
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        Task program = new GateLight(_line.Address, NewToken(), Gate, async (id, cancellation) =>
+        {
+            long began = Stopwatch.GetTimestamp();
+            await using CancellationTokenRegistration onCancel = cancellation.Register(() =>
+            {
+                // Only when the program ends: at its time limit of ten seconds this would throw on a timer, where nobody can catch it.
+                if (Stopwatch.GetElapsedTime(began) < TimeSpan.FromSeconds(9))
+                {
+                    failed = true;
+                    throw new IOException("The light cannot be let go of.");
+                }
+            });
+            acted.Writer.TryWrite(id);
+            await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None);
+        }).RunAsync(CancellationToken.None);
+        await StreamsAsync(1, program);
+
+        // The refusal comes some seconds after the token's end, and one of these is being worked on then.
+        for (int car = 1; car <= 5; car++)
+        {
+            _ = Comes($"car {car}");
+        }
+
+        _ = await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient);
+        AccessTokens tokens = _app.Services.GetRequiredService<AccessTokens>();
+        Assert.NotNull(tokens.Revoke(Assert.Single(tokens.List()).Id));
+
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => program.WaitAsync(Patient));
+        Assert.Contains("401", refused.Message, StringComparison.Ordinal);
+        Assert.True(failed, "Nothing was being worked on when the program ended.");
+    }
+
     /// <summary>What no waiting mends: a name the server does not go by, a way round its proxy, an address that is not there.</summary>
     [Theory]
     [InlineData("400 Bad Request")]
