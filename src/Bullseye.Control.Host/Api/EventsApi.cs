@@ -414,7 +414,7 @@ public static class EventsApi
 
     /// <summary>
     /// Closes a stream that has ended, telling the other side why, and answers what it was told. <paramref name="why"/> is asked once the last
-    /// send is over, or was given up.
+    /// send is over, or was given up. The last send and the close have <see cref="CloseGrace"/> each to go out; then the socket is aborted.
     /// </summary>
     /// <param name="sending">The last send, which may still be going; null when nothing was sent.</param>
     /// <param name="listening"><see cref="ListenAsync"/>, until <paramref name="stopListening"/>.</param>
@@ -450,7 +450,12 @@ public static class EventsApi
         {
             try
             {
-                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).ConfigureAwait(false);
+                // The close needs room on the way as every message does, and the other side may have stopped reading just now.
+                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).WaitAsync(CloseGrace, time, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                socket.Abort();
             }
             catch (Exception error) when (error is WebSocketException or OperationCanceledException)
             {

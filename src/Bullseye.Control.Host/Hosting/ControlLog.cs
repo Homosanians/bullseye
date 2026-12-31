@@ -503,6 +503,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "{Path} did not hold a media ticket key; it was moved to {SetAside} and a new key was made. Tickets signed with the old key are refused until they expire")]
     public static partial void TicketKeySetAside(ILogger logger, string path, string setAside);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} did not hold the key of the event cursors; it was moved to {SetAside} and a new key was made. Programs that read events with a cursor given before read their list again")]
+    public static partial void CursorKeySetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The key of the event cursors, {Path}, could not be read or made: {Problem} A key held in memory is used until the next start; programs that read events with a cursor given under another key read their list again")]
+    public static partial void CursorKeyUnusable(ILogger logger, string path, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The media core refused a media ticket; {Path} was read again (the key changed: {Changed})")]
     public static partial void TicketKeyReloaded(ILogger logger, string path, bool changed);
 

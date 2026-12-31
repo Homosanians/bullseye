@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Text;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Security;
 
 namespace Bullseye.Control.Host.Integration;
@@ -18,6 +20,31 @@ public sealed class EventCursors(SecretBox box)
 
     /// <summary>The longest word that is looked at. A cursor is far shorter.</summary>
     private const int MostCharacters = 256;
+
+    /// <summary>
+    /// The cursors under the key in the file at <paramref name="path"/>. Never fails: the key opens nothing but cursors, so without its file
+    /// the programs read their lists again, and the events are not kept from them. A file that is not a key is set aside and replaced. One
+    /// that cannot be read or made is left alone, and a key held in memory does for this run.
+    /// </summary>
+    public static EventCursors Load(string path, TimeProvider time, ILogger logger)
+    {
+        byte[] key;
+        try
+        {
+            (key, string? aside) = KeyFile.LoadOrReplace(path, time);
+            if (aside is not null)
+            {
+                ControlLog.CursorKeySetAside(logger, path, aside);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ControlLog.CursorKeyUnusable(logger, path, error.Message);
+            key = RandomNumberGenerator.GetBytes(32);
+        }
+
+        return new EventCursors(new SecretBox(key, SecretPurposes.EventCursor));
+    }
 
     /// <summary>The cursor as a program gets it, fit for an address as it is.</summary>
     public string Seal(EventCursor cursor)

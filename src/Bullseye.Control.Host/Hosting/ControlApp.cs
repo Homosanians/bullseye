@@ -1457,7 +1457,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 
         // A key file of its own, made for the first program: a cursor is sealed with every message, and the cameras' key is not worn by that.
-        builder.Services.AddSingleton(_ => new Integration.EventCursors(new SecretBox(KeyFile.LoadOrCreate(Path.Combine(options.Keys, Integration.EventCursors.KeyFileName)), SecretPurposes.EventCursor)));
+        builder.Services.AddSingleton(services => Integration.EventCursors.Load(
+            Path.Combine(options.Keys, Integration.EventCursors.KeyFileName),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(Integration.StreamPing.Default);
         builder.Services.AddSingleton<Integration.ProgramStreams>();
         builder.Services.AddSingleton<Integration.IntegrationStream>();

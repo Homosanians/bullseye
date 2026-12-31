@@ -34,6 +34,9 @@ public static class IntegrationApi
     /// <summary>The most changes that are read for one answer, told or not: a filter that lets nothing through may not hold the database.</summary>
     internal const int MostRead = 10_000;
 
+    /// <summary>How many of them are read of the store at once.</summary>
+    private const int ReadAtOnce = 200;
+
     /// <summary>The seconds after which it is worth a token's while to ask again when it has too many streams. No promise that one has ended by then.</summary>
     private const string RetryStreamAfter = "30";
 
@@ -154,12 +157,51 @@ public static class IntegrationApi
         IReadOnlyList<IntegrationEvent> Told(IEnumerable<BoxEvent> events) => [.. events.Select(e => teller.Tell(who, e)).OfType<IntegrationEvent>()];
     }
 
+    /// <summary>
+    /// Reads the changes after <paramref name="place"/> until <paramref name="limit"/> events are told and it is known whether there is
+    /// another. What is not told is passed over without a word: a page that was short or empty because of it would say how much happens at
+    /// cameras the token may not see. Only at <see cref="MostRead"/> does a page end early.
+    /// </summary>
+    /// <param name="last">
+    /// The journal's last number when the program asked, and the end of what it is answered. An event that changes meanwhile has a higher
+    /// one, so it is not told twice in one answer, and the cursor leaves it to the next.
+    /// </param>
+    /// <param name="tell">The event as the program is told it; null for one it is not to know of, or did not ask for.</param>
+    /// <returns>The events, how far the program has now read, and whether it is to ask again at once.</returns>
     internal static (IReadOnlyList<IntegrationEvent> Told, long Read, bool More) ReadChanges(
         EventStore store, long place, long last, int limit, Func<BoxEvent, IntegrationEvent?> tell)
     {
-        _ = last;
-        EventPage page = store.ChangedAfter(place, limit, live: false);
-        return ([.. page.Items.Select(item => tell(item.Event)).OfType<IntegrationEvent>()], page.Scanned, page.More);
+        var told = new List<IntegrationEvent>();
+        long lastTold = place;
+        for (int left = MostRead; left > 0;)
+        {
+            EventPage page = store.ChangedAfter(place, Math.Min(ReadAtOnce, left), live: false);
+            foreach ((BoxEvent e, long change) in page.Items.TakeWhile(item => item.Change <= last))
+            {
+                if (tell(e) is not { } known)
+                {
+                    continue;
+                }
+
+                if (told.Count == limit)
+                {
+                    return (told, lastTold, true);
+                }
+
+                told.Add(known);
+                lastTold = change;
+            }
+
+            if (!page.More || page.Scanned >= last)
+            {
+                return (told, last, false);
+            }
+
+            place = page.Scanned;
+            left -= page.Items.Count;
+        }
+
+        return (told, place, true);
     }
 
     private static IResult OneEvent(string id, HttpContext context, EventStore store, EventSubjects subjects)

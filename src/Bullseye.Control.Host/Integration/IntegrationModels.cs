@@ -63,6 +63,6 @@ public sealed record IntegrationMessage(
 
 /// <summary>A page of events.</summary>
 /// <param name="Cursor">Where to go on reading what changed. It is good also when the page is empty.</param>
-/// <param name="More">There is a next page.</param>
+/// <param name="More">There is a next page. Of a very long run of changes a page can be empty and have a next one all the same.</param>
 /// <param name="Oldest">When the oldest event began that is kept and the token may see; null when there is none.</param>
 public sealed record IntegrationEvents(IReadOnlyList<IntegrationEvent> Items, string Cursor, bool More, DateTimeOffset? Oldest);
