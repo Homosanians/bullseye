@@ -12,7 +12,7 @@ import { CellStack } from '../../components/CellStack';
 import { CopyButton } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { EmptyState } from '../../components/EmptyState';
-import { Group, Groups } from '../../components/Grouping';
+import { Group } from '../../components/Grouping';
 import { SettingGroup } from '../../components/SettingRow';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Table, type TableColumn } from '../../components/Table';
@@ -26,7 +26,6 @@ import { TokenForm } from './api/TokenForm';
 import { TokenKeyDialog } from './api/TokenKeyDialog';
 import { TokenPanel } from './api/TokenPanel';
 import { camerasShort, dayTitle, expiryNotice, rightsShort } from './api/tokenWords';
-import settingsStyles from './settings.module.css';
 
 /** The docs' page for whoever writes the program. */
 const DOCS_URL = 'https://homosanians.github.io/bullseye/api/';
@@ -39,10 +38,10 @@ function ForPrograms({ base }: { base: string }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const address = useRef<HTMLElement>(null);
-  const link = cx(buttonStyles.button, buttonStyles.link, settingsStyles.touchLink);
+  const link = cx(buttonStyles.button, buttonStyles.link, styles.link);
   return (
     <SettingGroup title={t('accessTokens.forPrograms')}>
-      <Groups>
+      <div className={styles.withLinks}>
         <Group label={t('accessTokens.address')}>
           <div className={styles.line}>
             <code ref={address} className={styles.code}>
@@ -59,7 +58,7 @@ function ForPrograms({ base }: { base: string }) {
             {t('accessTokens.openApi')}
           </a>
         </ActionLinks>
-      </Groups>
+      </div>
     </SettingGroup>
   );
 }

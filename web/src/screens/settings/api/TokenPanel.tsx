@@ -12,7 +12,6 @@ import { KeyValueList, SidePanel } from '../../../components/SidePanel';
 import { formatDate } from '../../../time/boxTime';
 import { areaHref } from '../../areas';
 import { describeError } from '../../errors';
-import settingsStyles from '../settings.module.css';
 import styles from './api.module.css';
 import { ExtendDialog } from './ExtendDialog';
 import { camerasWhole, dayWords, lastUsedWhole, rightsWhole, rightWords } from './tokenWords';
@@ -45,11 +44,11 @@ export function TokenPanel({
   const api = useApi();
   const failures = useSaveFailures();
   const [extending, setExtending] = useState(false);
-  const link = cx(buttonStyles.button, buttonStyles.link, settingsStyles.touchLink);
+  const link = cx(buttonStyles.button, buttonStyles.link, styles.link);
 
   return (
     <SidePanel title={token.name} mode={docks ? 'docked' : 'modal'} onClose={onClose}>
-      <div className={styles.panel}>
+      <div className={styles.withLinks}>
         <KeyValueList
           items={[
             { key: 'may', label: t('accessTokens.itMay'), value: rightsWhole(t, token.rights) },
@@ -95,7 +94,7 @@ export function TokenPanel({
           {token.expires !== null && (
             <Button
               variant="link"
-              className={settingsStyles.touchLink}
+              className={styles.link}
               aria-haspopup="dialog"
               onClick={() => {
                 setExtending(true);
@@ -104,12 +103,7 @@ export function TokenPanel({
               {t('accessTokens.extend')}
             </Button>
           )}
-          <Button
-            variant="link"
-            className={settingsStyles.touchLink}
-            aria-haspopup="dialog"
-            onClick={onReplace}
-          >
+          <Button variant="link" className={styles.link} aria-haspopup="dialog" onClick={onReplace}>
             {t('accessTokens.replace')}
           </Button>
           <a
@@ -123,7 +117,7 @@ export function TokenPanel({
             title={t('accessTokens.revokeTitle', { name: token.name })}
             confirmLabel={t('accessTokens.revoke')}
             destructive
-            className={settingsStyles.touchLink}
+            className={styles.link}
             saveFailure={failures.of(REVOKE_FAILURE)}
             onConfirm={() =>
               api.revokeAccessToken(token.id).then(
