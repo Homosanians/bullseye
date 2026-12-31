@@ -249,6 +249,11 @@ public sealed class FeatureAccessApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await PreviewAsync(faces)).Status);
         // A list of the same module that the filter never held is refused as ever.
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(faces, hidden, other)).Status);
+
+        // Every module with lists is off: the condition stands under "Kept as it is", and the rest of the filter still saves.
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(faces, "l-gone", other)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SaveAsync(faces, "l-gone", other, plates)).Status);
     }
 
     [Fact]
