@@ -266,6 +266,7 @@ public sealed class RoutesTests
         {
         }
 
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         await stream.NextAsync("heartbeat");
         answers.AddRange(stream.Received.Select(message => ("the stream", message)));

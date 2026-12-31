@@ -70,6 +70,7 @@ public sealed class StreamTests
         Assert.All(missed.Skip(1).Take(2), message => Assert.Equal([.. Plain, "event", "replayed"], Fields(message)));
         Assert.All(missed.Skip(1).Take(2), message => Assert.True(message.Replayed()));
         Assert.Equal(("event", now.Id, false), (told.Type(), told.EventId(), told.Replayed()));
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         await stream.NextAsync("heartbeat");
     }
@@ -343,6 +344,7 @@ public sealed class StreamTests
         world.Tell(world.Event(1, Two));
         world.Tell(world.Event(2, Two));
 
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         JsonElement beat = await stream.NextAsync("heartbeat");
 
@@ -351,6 +353,7 @@ public sealed class StreamTests
 
         // On the word of the clock alone, too: a change nobody told of is found at the next beat, before it.
         BoxEvent untold = world.Put(world.Event(3));
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         Assert.Equal(untold.Id, (await stream.NextAsync("event")).EventId());
     }
@@ -394,17 +397,26 @@ public sealed class StreamTests
     public async Task A_token_that_expires_closes_its_stream_within_5_seconds_and_one_given_more_time_goes_on()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
-        (_, string endsKey) = world.Token(TokenRights.Read, expires: world.Start.AddMinutes(1));
-        (AccessToken longer, string longerKey) = world.Token(TokenRights.Read, expires: world.Start.AddMinutes(1));
+        (_, string endsKey) = world.Token(TokenRights.Read, expires: world.Start.AddSeconds(40));
+        (AccessToken longer, string longerKey) = world.Token(TokenRights.Read, expires: world.Start.AddSeconds(40));
         using ProgramStream ends = await ProgramStream.OpenAsync(world, endsKey);
         using ProgramStream goesOn = await ProgramStream.OpenAsync(world, longerKey);
         await ends.ToLiveAsync();
         await goesOn.ToLiveAsync();
         world.Tokens.Extend(longer.Id, world.Start.AddDays(1));
 
-        world.Host.Time.Advance(TimeSpan.FromMinutes(1) + TokenWatch.Interval);
+        // In steps, so that the clock never moves on while a heartbeat is on its way: both live at the first, one after the end they had in common.
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(IntegrationStream.Heartbeat);
+        await ends.NextAsync("heartbeat");
+        await goesOn.NextAsync("heartbeat");
 
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(TimeSpan.FromSeconds(10) + TokenWatch.Interval);
         Assert.Equal((4401, "expired"), await ends.ClosedAsync());
+
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(IntegrationStream.Heartbeat);
         await goesOn.NextAsync("heartbeat");
     }
 
@@ -624,6 +636,7 @@ public sealed class StreamTests
             return command.ExecuteNonQuery();
         });
 
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
 
         Assert.Equal((1011, "internal error"), await stream.ClosedAsync());

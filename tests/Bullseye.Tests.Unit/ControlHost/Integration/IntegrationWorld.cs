@@ -14,7 +14,10 @@ using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Control.Host.Tokens;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Bullseye.Tests.Unit.ControlHost.Integration;
 
@@ -49,7 +52,14 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
 
     public static async Task<IntegrationWorld> StartAsync(Action<IServiceCollection>? services = null, bool modules = true)
     {
-        var world = new IntegrationWorld(await ControlHostFixture.StartAsync(services));
+        var world = new IntegrationWorld(await ControlHostFixture.StartAsync(all =>
+        {
+            all.AddSingleton(host => new StreamWaits(host.GetRequiredService<TimeProvider>(), host.GetRequiredService<EventBus>()));
+            all.AddSingleton(host => new IntegrationStream(
+                host.GetRequiredService<EventStore>(), host.GetRequiredService<EventSubjects>(), host.GetRequiredService<EventCursors>(), host.GetRequiredService<ProgramReads>(),
+                host.GetRequiredService<StreamWaits>(), host.GetRequiredService<StreamWaits>(), host.GetRequiredService<IOptions<JsonOptions>>(), host.GetRequiredService<ILoggerFactory>()));
+            services?.Invoke(all);
+        }));
         world.Start = world.Host.Time.GetUtcNow();
         world.AddCamera(One, "Camera 1");
         world.AddCamera(Two, "Camera 2");
@@ -96,6 +106,9 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
     /// <summary>Sets how much programs may ask for, as an administrator does; what is left out stays at its default.</summary>
     public void Limit(int? requests = null, int? images = null, int? streams = null) =>
         Host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { ApiRequestsPerMinute = requests, ApiImagesAtOnce = images, ApiStreamsPerToken = streams });
+
+    /// <summary>Waits until every open stream does nothing but wait for its heartbeat: a test that moves the clock by one does this first.</summary>
+    public Task StreamsStandAsync() => Host.Services.GetRequiredService<StreamWaits>().AllStandAsync();
 
     public EventCursors Cursors => Host.Services.GetRequiredService<EventCursors>();
 
