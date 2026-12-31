@@ -63,7 +63,7 @@ public static class IntegrationApi
             .WithDescription("The cameras the token may read.")
             .Produces<IntegrationCameras>()
             .RequireToken(AccessAction.ViewEvents);
-        api.MapGet("events", ListEvents)
+        api.MapGet("events", ListEventsAsync)
             .WithDescription("The events, newest first, a page at a time with before. With after: what changed since that cursor, in the order it changed.")
             .Produces<IntegrationEvents>()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -165,7 +165,7 @@ public static class IntegrationApi
     /// The events newest first, or, with <paramref name="after"/>, what changed since that cursor in the order it changed, corrections of the
     /// past among it.
     /// </summary>
-    private static IResult ListEvents(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects, EventCursors cursors,
+    private static async Task<IResult> ListEventsAsync(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects, EventCursors cursors, ProgramReads reads,
         [Description("Only events that started then or later.")] string? from,
         [Description("Only events that started before then.")] string? to,
         [Description("Only events of the camera with this id.")] string? camera,
@@ -199,18 +199,49 @@ public static class IntegrationApi
             return refusal;
         }
 
+        try
+        {
+            using IDisposable? turn = await reads.EnterAsync(context.RequestAborted).ConfigureAwait(false);
+            return turn is null
+                ? TooManyReads(context)
+                : ReadEvents(context, store, subjects, cursors, who, new Asked(start, end, camera, kind, count, before, after));
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The program hung up; nobody reads an answer.
+            return Results.Empty;
+        }
+    }
+
+    /// <summary>What a program asks of the event log, looked over.</summary>
+    private sealed record Asked(DateTimeOffset? From, DateTimeOffset? To, string? Camera, string? Kind, int Limit, string? Before, string? After);
+
+    /// <summary>The 429 for a read that found no turn in time.</summary>
+    private static IResult TooManyReads(HttpContext context)
+    {
+        context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("event_reads");
+        context.Response.Headers.RetryAfter = Math.Ceiling(ProgramReads.Patience.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return Problems.Of(
+            StatusCodes.Status429TooManyRequests,
+            Problems.TooManyRequests,
+            "Programs read too much at once",
+            $"Bullseye reads the events for {ProgramReads.AtOnce.ToString(CultureInfo.InvariantCulture)} requests of programs at once, and this one's turn did not come. Wait as long as Retry-After says, then ask again.");
+    }
+
+    private static IResult ReadEvents(HttpContext context, EventStore store, EventSubjects subjects, EventCursors cursors, Principal who, Asked asked)
+    {
         // Taken before any row is read: what changes meanwhile is told twice, and never missed.
         (string journal, long last) = store.Changes();
         IReadOnlyList<string>? reach = Reach(context.Token()!, who);
         EventTeller teller = subjects.Now();
-        if (after is null)
+        if (asked.After is not { } after)
         {
             // An empty list of cameras would ask the store for every camera's events.
             IReadOnlyList<BoxEvent> rows = reach is { Count: 0 }
                 ? []
-                : store.List(new EventQuery(start, end, null, kind, camera, before, count + 1) { AnyCameraOf = reach, OfACamera = true });
+                : store.List(new EventQuery(asked.From, asked.To, null, asked.Kind, asked.Camera, asked.Before, asked.Limit + 1) { AnyCameraOf = reach, OfACamera = true });
             return Results.Ok(new IntegrationEvents(
-                Told(rows.Take(count)), cursors.Seal(new EventCursor(journal, last)), rows.Count > count, store.Oldest(reach)));
+                Told(rows.Take(asked.Limit)), cursors.Seal(new EventCursor(journal, last)), rows.Count > asked.Limit, store.Oldest(reach)));
         }
 
         if (PlaceOf(cursors, after, journal, last) is not { } place)
@@ -218,11 +249,11 @@ public static class IntegrationApi
             return CursorGone(cursors, journal, last);
         }
 
-        (IReadOnlyList<IntegrationEvent> told, long read, bool more) = ReadChanges(store, place, last, count, e =>
-            (start is null || e.StartUtc >= start)
-            && (end is null || e.StartUtc < end)
-            && (camera is null || string.Equals(e.CameraId, camera, StringComparison.Ordinal))
-            && (kind is null || string.Equals(e.Kind, kind, StringComparison.Ordinal))
+        (IReadOnlyList<IntegrationEvent> told, long read, bool more) = ReadChanges(store, place, last, asked.Limit, e =>
+            (asked.From is null || e.StartUtc >= asked.From)
+            && (asked.To is null || e.StartUtc < asked.To)
+            && (asked.Camera is null || string.Equals(e.CameraId, asked.Camera, StringComparison.Ordinal))
+            && (asked.Kind is null || string.Equals(e.Kind, asked.Kind, StringComparison.Ordinal))
                 ? teller.Tell(who, e)
                 : null, context.RequestAborted);
         return Results.Ok(new IntegrationEvents(told, cursors.Seal(new EventCursor(journal, read)), more, store.Oldest(reach)));
@@ -240,6 +271,7 @@ public static class IntegrationApi
     /// one, so it is not told twice in one answer, and the cursor leaves it to the next.
     /// </param>
     /// <param name="tell">The event as the program is told it; null for one it is not to know of, or did not ask for.</param>
+    /// <param name="cancellation">The program hung up: no further page is read for it.</param>
     /// <returns>The events, how far the program has now read, and whether it is to ask again at once.</returns>
     internal static (IReadOnlyList<IntegrationEvent> Told, long Read, bool More) ReadChanges(
         EventStore store, long place, long last, int limit, Func<BoxEvent, IntegrationEvent?> tell, CancellationToken cancellation)
@@ -248,6 +280,7 @@ public static class IntegrationApi
         long lastTold = place;
         for (int left = MostRead; left > 0;)
         {
+            cancellation.ThrowIfCancellationRequested();
             EventPage page = store.ChangedAfter(place, Math.Min(ReadAtOnce, left), live: false);
             foreach ((BoxEvent e, long change) in page.Items.TakeWhile(item => item.Change <= last))
             {

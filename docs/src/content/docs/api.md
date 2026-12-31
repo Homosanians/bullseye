@@ -321,6 +321,9 @@ Recording comes first, so programs may ask for only so much:
 | `api.images_at_once` | 2 | Pictures being answered at once, for all programs together |
 | `api.streams_per_token` | 4 | Open streams of one token |
 
+One more limit is no setting: Bullseye reads the events for 2 requests of `GET /events` at once, for all programs
+together. The next ones wait for their turn, 5 seconds at most. The stream does not wait in that line.
+
 Beyond a limit the answer is 429. **Wait as many seconds as `Retry-After` says**, then ask again. An administrator can
 change the three settings. The older addresses `/api/v1/modes` do not count toward the 120.
 
