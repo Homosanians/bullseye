@@ -9,7 +9,9 @@ using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
 using Bullseye.Control.Host.Tokens;
+using Bullseye.Security;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -33,7 +35,7 @@ public sealed class EventsTests
         (await OkAsync(program, $"events?after={beginning}")).GetProperty("items").EnumerateArray().Single(item => item.GetProperty("id").GetString() == id),
     ];
 
-    private static string Beginning(IntegrationWorld world) => new EventCursor(world.Events.Changes().Journal, 0).ToString();
+    private static string Beginning(IntegrationWorld world) => world.CursorAt(0);
 
     [Fact]
     public async Task An_event_is_told_with_its_own_facts_and_nothing_else()
@@ -93,6 +95,30 @@ public sealed class EventsTests
             }
 
             Assert.All(await EverywhereAsync(program, car.Id, beginning), item => Assert.Equal(Always, Fields(item)));
+        }
+    }
+
+    [Fact]
+    public async Task A_cameras_own_face_or_plate_is_withheld_too_and_with_the_right_names_nobody()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        BoxEvent[] own =
+        [
+            world.Put(world.Event(1, kind: CameraEventKinds.Face, source: CameraEventSources.ProfileM)),
+            world.Put(world.Event(2, kind: CameraEventKinds.Plate, source: CameraEventSources.ProfileM)),
+
+            // Even with a module's own fact in it: the module did not make this event.
+            world.Put(world.Event(3, kind: CameraEventKinds.Plate, source: CameraEventSources.ProfileM, data: [(EnrichmentIngest.TextData, PlateText)])),
+            world.Put(world.NamedFace(4) with { Source = CameraEventSources.ProfileM }),
+        ];
+        HttpClient unnamed = world.Program(TokenRights.Read);
+        HttpClient named = world.Program(TokenRights.Read | TokenRights.Names);
+        string beginning = Beginning(world);
+
+        foreach (BoxEvent e in own)
+        {
+            Assert.All(await EverywhereAsync(unnamed, e.Id, beginning), item => Assert.Equal([.. Always, "subjectWithheld"], Fields(item)));
+            Assert.All(await EverywhereAsync(named, e.Id, beginning), item => Assert.Equal(Always, Fields(item)));
         }
     }
 
@@ -283,7 +309,7 @@ public sealed class EventsTests
         while (more)
         {
             JsonElement page = await OkAsync(program, $"events?limit=5&after={cursor}");
-            Assert.NotEqual(cursor, CursorOf(page));
+            Assert.True(world.ChangeIn(CursorOf(page)) > world.ChangeIn(cursor), "The page did not move the cursor.");
             (cursor, more) = (CursorOf(page), page.GetProperty("more").GetBoolean());
             read.AddRange(Ids(page));
             empty += Ids(page).Length == 0 ? 1 : 0;
@@ -294,7 +320,10 @@ public sealed class EventsTests
 
         // Nothing changed since: an empty page has a cursor as well, and it is good for the next.
         JsonElement quiet = await OkAsync(program, $"events?after={cursor}");
-        Assert.Equal((0, cursor, false), (Ids(quiet).Length, CursorOf(quiet), quiet.GetProperty("more").GetBoolean()));
+        Assert.Equal((0, world.ChangeIn(cursor), false), (Ids(quiet).Length, world.ChangeIn(CursorOf(quiet)), quiet.GetProperty("more").GetBoolean()));
+
+        // Nor does the word say that nothing changed, or how much did: each is sealed anew.
+        Assert.NotEqual(cursor, CursorOf(quiet));
     }
 
     [Fact]
@@ -365,20 +394,45 @@ public sealed class EventsTests
         await using IntegrationWorld world = await StartAsync();
         world.Put(world.Event(1));
         HttpClient program = world.Program(TokenRights.Read);
-        (string journal, long last) = world.Events.Changes();
-        string good = new EventCursor(journal, last).ToString();
+        long last = world.Events.Changes().Last;
+        string good = world.CursorAt(last);
+        string foreign = new EventCursors(new SecretBox(new byte[32], SecretPurposes.EventCursor)).Seal(new EventCursor(world.Events.Changes().Journal, last));
 
-        foreach (string bad in new[] { new EventCursor("another", 1).ToString(), new EventCursor(journal, last + 1).ToString(), good[..^1], "nonsense", string.Empty })
+        foreach (string bad in new[] { world.CursorAt(1, "another"), world.CursorAt(last + 1), foreign, good[..^1], (good[0] == 'B' ? "C" : "B") + good[1..], "nonsense", string.Empty })
         {
             (HttpStatusCode status, JsonElement problem) = await GetAsync(program, $"events?after={bad}");
             Assert.Equal((bad, HttpStatusCode.Gone), (bad, status));
             Assert.Equal(Problems.CursorGone, problem.GetProperty("type").GetString());
-            Assert.Equal(good, CursorOf(problem));
+            Assert.Equal(last, world.ChangeIn(CursorOf(problem)));
         }
 
         // The last number itself is a place in it.
         BoxEvent next = world.Put(world.Event(2));
         Assert.Equal([next.Id], Ids(await OkAsync(program, $"events?after={good}")));
+    }
+
+    [Fact]
+    public async Task A_cursor_is_good_after_the_server_was_started_again()
+    {
+        using var directory = new TempDirectory();
+        string key = string.Empty, cursor = string.Empty;
+        for (int start = 0; start < 2; start++)
+        {
+            await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
+            await app.StartAsync();
+            if (start == 0)
+            {
+                UserRecord admin = app.Services.GetRequiredService<AccountStore>().ListUsers()[0];
+                key = app.Services.GetRequiredService<AccessTokens>().Create("Program", TokenRights.Read, null, null, admin.Id, admin.Name, out _)!.Value.Key;
+            }
+
+            using HttpClient program = app.GetTestClient();
+            program.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            JsonElement page = await OkAsync(program, start == 0 ? "events" : $"events?after={cursor}");
+            Assert.Empty(Ids(page));
+            cursor = CursorOf(page);
+            await app.StopAsync();
+        }
     }
 
     [Fact]
@@ -389,7 +443,7 @@ public sealed class EventsTests
         HttpClient wide = world.Program(TokenRights.Read);
         JsonElement page = await OkAsync(narrow, "events");
         Assert.Equal((0, false, JsonValueKind.Null), (Ids(page).Length, page.GetProperty("more").GetBoolean(), page.GetProperty("oldest").ValueKind));
-        Assert.NotNull(EventCursor.Read(CursorOf(page)));
+        Assert.Equal(world.Events.Changes().Last, world.ChangeIn(CursorOf(page)));
 
         world.AddCamera("cam-3", "Camera 3");
         world.Put(world.Event(1, camera: null, kind: SystemEventKinds.StorageProblem, source: EventSources.System));
@@ -435,7 +489,7 @@ public sealed class EventsTests
         using HttpClient program = app.GetTestClient();
         program.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
-        foreach (string path in new[] { "events", "events/x", $"events?after={new EventCursor("x", 1)}" })
+        foreach (string path in new[] { "events", "events/x", "events?after=x" })
         {
             (HttpStatusCode status, JsonElement problem) = await GetAsync(program, path);
             Assert.Equal((path, HttpStatusCode.ServiceUnavailable, Problems.LogsOff), (path, status, problem.GetProperty("type").GetString()));

@@ -16,6 +16,9 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
 
     public int? CloseCode => _closed.Task.IsCompletedSuccessfully ? _closed.Task.Result.Item1 : null;
 
+    /// <summary>Whether the line is found dead just as the server closes.</summary>
+    public bool DiesInClose { get; init; }
+
     public override WebSocketCloseStatus? CloseStatus => null;
 
     public override string? CloseStatusDescription => null;
@@ -61,6 +64,12 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
 
     public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
     {
+        if (DiesInClose)
+        {
+            Die();
+            throw new OperationCanceledException();
+        }
+
         _state = WebSocketState.CloseSent;
         _closed.TrySetResult(((int)closeStatus, statusDescription));
         return Task.CompletedTask;

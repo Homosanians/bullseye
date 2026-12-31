@@ -9,6 +9,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
+using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Control.Host.Tokens;
@@ -70,6 +71,14 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
             Host.Services.GetRequiredService<SettingsStore>().SaveCamera(camera, new SettingsLayer { Plates = on, FaceRecognition = on });
         }
     }
+
+    public EventCursors Cursors => Host.Services.GetRequiredService<EventCursors>();
+
+    /// <summary>The cursor of a change in this journal, or in one of another name.</summary>
+    public string CursorAt(long change, string? journal = null) => Cursors.Seal(new EventCursor(journal ?? Events.Changes().Journal, change));
+
+    /// <summary>The number of the change a cursor stands at, which nobody else can read.</summary>
+    public long ChangeIn(string cursor) => Cursors.Open(cursor)!.Change;
 
     public (AccessToken Token, string Key) Token(TokenRights rights, IReadOnlyList<string>? cameras = null, DateTimeOffset? expires = null, string? by = null) =>
         Tokens.Create($"Program {++_programs}", rights, cameras, expires, by ?? Admin.Id, "Ann", out TokenNotMade? why)

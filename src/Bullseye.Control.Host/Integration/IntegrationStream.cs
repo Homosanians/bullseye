@@ -79,6 +79,14 @@ public sealed class ProgramStreams
     }
 }
 
+/// <summary>How a program's socket is asked whether the line still stands.</summary>
+public sealed record StreamPing(TimeSpan Interval, TimeSpan Timeout)
+{
+    public static readonly StreamPing Default = new(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(10));
+
+    public WebSocketAcceptContext ToAcceptContext() => new() { KeepAliveInterval = Interval, KeepAliveTimeout = Timeout };
+}
+
 /// <summary>
 /// The stream of events for programs. It reads the journal from the program's cursor on and sends each event that changed, as it is now; then
 /// it waits for the next change. The bus only wakes it: nothing is queued, so a program that falls behind costs no memory and misses nothing,
@@ -88,7 +96,7 @@ public sealed class ProgramStreams
 /// What had changed when the stream opened is marked as replayed, and <c>live</c> comes once after it: a program acts on nothing before that.
 /// </para>
 /// </summary>
-internal sealed class IntegrationStream(EventStore store, EventSubjects subjects, IEventBus bus, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
+internal sealed class IntegrationStream(EventStore store, EventSubjects subjects, EventCursors cursors, IEventBus bus, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
 {
     /// <summary>The most a stream is silent: a heartbeat is sent then, with the cursor as far as the journal was read.</summary>
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
@@ -101,6 +109,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
 
     private readonly EventStore _store = store;
     private readonly EventSubjects _subjects = subjects;
+    private readonly EventCursors _cursors = cursors;
     private readonly IEventBus _bus = bus;
     private readonly TimeProvider _time = time;
     private readonly JsonSerializerOptions _json = json.Value.SerializerOptions;
@@ -257,7 +266,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
             done.ThrowIfCancellationRequested();
             _sentAt = stream._time.GetTimestamp();
             var message = new IntegrationMessage(
-                type, stream._time.GetUtcNow(), (start with { Change = cursor }).ToString(), told, told is not null && !_live ? true : null);
+                type, stream._time.GetUtcNow(), stream._cursors.Seal(start with { Change = cursor }), told, told is not null && !_live ? true : null);
 
             // Neither the end of the stream nor the limit cancels the send: that would abort the socket, and the close must still go out.
             Sending = socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, stream._json), WebSocketMessageType.Text, true, cut);

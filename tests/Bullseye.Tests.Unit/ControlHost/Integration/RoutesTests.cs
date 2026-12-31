@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text.Json;
 using Bullseye.Contracts.Media;
@@ -247,7 +248,7 @@ public sealed class RoutesTests
     public async Task An_admins_token_limited_to_one_camera_sees_nothing_more_than_that_camera()
     {
         await using IntegrationWorld world = await StartAsync();
-        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
+        string beginning = world.CursorAt(0);
         OpenEvents open = world.Host.Services.GetRequiredService<OpenEvents>();
         BoxEvent mine = world.Put(world.Event(1));
         BoxEvent[] others =
@@ -280,10 +281,36 @@ public sealed class RoutesTests
     }
 
     [Fact]
+    public async Task A_request_without_a_token_is_counted_under_a_reason_the_counter_names()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        Meter meter = world.Host.Services.GetRequiredService<Meter>();
+        using var measured = new MeterReadings(meter);
+        string? described = null;
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (ReferenceEquals(instrument.Meter, meter) && instrument.Name == "bullseye.control.api.refusals")
+                {
+                    described = instrument.Description;
+                }
+            },
+        };
+        listener.Start();
+
+        using HttpResponseMessage refused = await world.Host.Client.GetAsync($"{Root}/me");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal(1, measured.Sum("bullseye.control.api.refusals", "reason", "token_required"));
+        Assert.Contains(" token_required,", described, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_camera_out_of_scope_answers_as_one_that_does_not_exist()
     {
         await using IntegrationWorld world = await StartAsync();
-        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
+        string beginning = world.CursorAt(0);
         BoxEvent hidden = world.Put(world.Event(1, Two));
         (_, string key) = world.Token(TokenRights.Read, [One]);
         HttpClient program = world.Program(key);
@@ -317,7 +344,7 @@ public sealed class RoutesTests
     public async Task No_answer_holds_what_a_token_must_never_see()
     {
         await using IntegrationWorld world = await StartAsync();
-        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
+        string beginning = world.CursorAt(0);
         string[] ids =
         [
             world.Put(world.Event(1, data: [("rule", "A rule of the camera"), ("topic", "tns1:Topic/Made/Up")])).Id,

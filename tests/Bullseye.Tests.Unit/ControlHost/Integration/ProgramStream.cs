@@ -147,5 +147,5 @@ internal static class StreamMessages
     public static string Cursor(this JsonElement message) => message.GetProperty("cursor").GetString()!;
 
     /// <summary>The number in a message's cursor.</summary>
-    public static long Change(this JsonElement message) => EventCursor.Read(message.Cursor())!.Change;
+    public static long Change(this JsonElement message, IntegrationWorld world) => world.ChangeIn(message.Cursor());
 }

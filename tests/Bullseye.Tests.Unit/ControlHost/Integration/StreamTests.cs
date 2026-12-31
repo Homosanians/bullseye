@@ -20,8 +20,6 @@ namespace Bullseye.Tests.Unit.ControlHost.Integration;
 /// <summary>The stream of events: what was missed, then what happens, and how it ends.</summary>
 public sealed class StreamTests
 {
-    private static string CursorAt(IntegrationWorld world, long change) => new EventCursor(world.Events.Changes().Journal, change).ToString();
-
     private static readonly string[] Plain = ["type", "at", "cursor"];
 
     private static string[] Fields(JsonElement message) => [.. message.EnumerateObject().Select(property => property.Name)];
@@ -40,9 +38,9 @@ public sealed class StreamTests
         JsonElement told = await stream.NextAsync("event");
 
         Assert.All([hello, live], message => Assert.Equal(Plain, Fields(message)));
-        Assert.Equal((last, last), (hello.Change(), live.Change()));
+        Assert.Equal((last, last), (hello.Change(world), live.Change(world)));
         Assert.Equal([.. Plain, "event"], Fields(told));
-        Assert.Equal((car.Id, last + 1, world.Host.Time.GetUtcNow()), (told.EventId(), told.Change(), told.GetProperty("at").GetDateTimeOffset()));
+        Assert.Equal((car.Id, last + 1, world.Host.Time.GetUtcNow()), (told.EventId(), told.Change(world), told.GetProperty("at").GetDateTimeOffset()));
         Assert.Equal(
             (await OkAsync(world.Program(TokenRights.Read), $"events/{car.Id}")).GetRawText(),
             told.GetProperty("event").GetRawText());
@@ -58,7 +56,7 @@ public sealed class StreamTests
         world.Put(world.Event(3, Two));
         world.Events.Update(open with { EndUtc = open.StartUtc.AddMinutes(1) });
         long last = world.Events.Changes().Last;
-        using ProgramStream stream = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read, [One]).Key, CursorAt(world, before));
+        using ProgramStream stream = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read, [One]).Key, world.CursorAt(before));
 
         List<JsonElement> missed = await stream.ToLiveAsync();
         BoxEvent now = world.Tell(world.Event(4));
@@ -66,7 +64,7 @@ public sealed class StreamTests
 
         // Each once, as it is now, in the order it last changed; the hello has the cursor that was sent, so a line cut there loses nothing.
         Assert.Equal(["hello", "event", "event", "live"], missed.Select(message => message.Type()));
-        Assert.Equal((before, last), (missed[0].Change(), missed[^1].Change()));
+        Assert.Equal((before, last), (missed[0].Change(world), missed[^1].Change(world)));
         Assert.Equal([second.Id, open.Id], missed.Skip(1).Take(2).Select(message => message.EventId()));
         Assert.All(missed.Skip(1).Take(2), message => Assert.Equal([.. Plain, "event", "replayed"], Fields(message)));
         Assert.All(missed.Skip(1).Take(2), message => Assert.True(message.Replayed()));
@@ -120,9 +118,9 @@ public sealed class StreamTests
 
         Assert.Equal("hello", sent[0].Type());
         Assert.All(sent.Skip(1).Take(300), message => Assert.True(message.Replayed()));
-        Assert.Equal(("live", boundary), (sent[301].Type(), sent[301].Change()));
+        Assert.Equal(("live", boundary), (sent[301].Type(), sent[301].Change(world)));
         Assert.All(sent.Skip(302), message => Assert.Equal(("event", false), (message.Type(), message.Replayed())));
-        Assert.Equal(sent.Select(message => message.Change()).Order(), sent.Select(message => message.Change()));
+        Assert.Equal(sent.Select(message => message.Change(world)).Order(), sent.Select(message => message.Change(world)));
     }
 
     [Fact]
@@ -132,7 +130,7 @@ public sealed class StreamTests
         var random = new Random(20_261_230);
         await using IntegrationWorld world = await StartAsync(modules: false);
         (_, string key) = world.Token(TokenRights.Read, [One]);
-        string cursor = CursorAt(world, world.Events.Changes().Last);
+        string cursor = world.CursorAt(world.Events.Changes().Last);
         var live = new ConcurrentDictionary<string, bool>();
         using var allowed = new SemaphoreSlim(0);
         using var stop = new CancellationTokenSource();
@@ -186,7 +184,7 @@ public sealed class StreamTests
 
         void Take(JsonElement message, ref bool isLive)
         {
-            Assert.True(message.Change() >= EventCursor.Read(cursor)!.Change, "A cursor went back.");
+            Assert.True(message.Change(world) >= world.ChangeIn(cursor), "A cursor went back.");
             cursor = message.Cursor();
             switch (message.Type())
             {
@@ -256,7 +254,7 @@ public sealed class StreamTests
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
         (_, string key) = world.Token(TokenRights.Read);
-        string start = CursorAt(world, world.Events.Changes().Last);
+        string start = world.CursorAt(world.Events.Changes().Last);
         using ProgramStream stream = await ProgramStream.OpenAsync(world, key, start);
         await stream.ToLiveAsync();
 
@@ -277,7 +275,7 @@ public sealed class StreamTests
         await using IntegrationWorld world = await StartAsync(modules: false);
         (_, string key) = world.Token(TokenRights.Read);
         BoxEvent old = world.Put(world.Event(1));
-        string start = CursorAt(world, world.Events.Changes().Last);
+        string start = world.CursorAt(world.Events.Changes().Last);
         using ProgramStream stream = await ProgramStream.OpenAsync(world, key, start);
         await stream.ToLiveAsync();
 
@@ -297,13 +295,13 @@ public sealed class StreamTests
         long before = world.Events.Changes().Last;
         BoxEvent[] events = [.. Enumerable.Range(0, Missed).Select(n => world.Event(n))];
         world.Host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) => events.Sum(e => world.Events.InsertIn(connection, transaction, e)));
-        using ProgramStream stream = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read).Key, CursorAt(world, before));
+        using ProgramStream stream = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read).Key, world.CursorAt(before));
 
         List<JsonElement> messages = await stream.ToLiveAsync();
 
         Assert.Equal(events.Select(e => e.Id), messages.Skip(1).SkipLast(1).Select(message => message.EventId()));
         Assert.All(messages.Skip(1).SkipLast(1), message => Assert.True(message.Replayed()));
-        Assert.Equal(before + Missed, messages[^1].Change());
+        Assert.Equal(before + Missed, messages[^1].Change(world));
     }
 
     [Fact]
@@ -345,7 +343,7 @@ public sealed class StreamTests
         JsonElement beat = await stream.NextAsync("heartbeat");
 
         Assert.Equal(Plain, Fields(beat));
-        Assert.Equal((live.Change() + 2, world.Events.Changes().Last), (beat.Change(), beat.Change()));
+        Assert.Equal((live.Change(world) + 2, world.Events.Changes().Last), (beat.Change(world), beat.Change(world)));
 
         // On the word of the clock alone, too: a change nobody told of is found at the next beat, before it.
         BoxEvent untold = world.Put(world.Event(3));
@@ -485,15 +483,15 @@ public sealed class StreamTests
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
         world.Put(world.Event(1));
-        (string journal, long last) = world.Events.Changes();
+        long last = world.Events.Changes().Last;
         (_, string key) = world.Token(TokenRights.Read);
 
-        foreach (string bad in new[] { new EventCursor("another", 1).ToString(), new EventCursor(journal, last + 1).ToString(), "nonsense", string.Empty })
+        foreach (string bad in new[] { world.CursorAt(1, "another"), world.CursorAt(last + 1), "nonsense", string.Empty })
         {
             (HttpStatusCode status, _, string body) = await ProgramStream.RefusedAsync(world, key, bad);
             using JsonDocument problem = JsonDocument.Parse(body);
             Assert.Equal((bad, HttpStatusCode.Gone, Problems.CursorGone), (bad, status, problem.RootElement.GetProperty("type").GetString()));
-            Assert.Equal(CursorAt(world, last), CursorOf(problem.RootElement));
+            Assert.Equal(last, world.ChangeIn(CursorOf(problem.RootElement)));
         }
 
         Assert.Equal(0, world.Host.Services.GetRequiredService<ProgramStreams>().Open);
@@ -535,6 +533,46 @@ public sealed class StreamTests
 
         // Nothing was to send and the clock stood still: its place is free at once.
         await served.Serving.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task A_line_that_dies_as_the_stream_is_closed_is_no_error()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        long last = world.Events.Changes().Last;
+        var socket = new BlockingSocket { DiesInClose = true };
+        await using Served served = Serve(world, socket, last, last, TokenRights.Read);
+        await socket.SentAsync();
+        await socket.SentAsync();
+
+        world.Tokens.Revoke(served.TokenId);
+
+        await served.Serving.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task A_stalled_program_is_let_go_within_5_seconds_of_its_tokens_end()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        long last = world.Events.Changes().Last;
+        ManualTimeProvider time = world.Host.Time;
+        var socket = new BlockingSocket(sends: 1);
+        await using Served served = Serve(world, socket, last, last, TokenRights.Read, expires: world.Start.AddTicks(1));
+        await socket.WaitingAsync();
+        while (await time.NextDelayAsync() != IntegrationStream.SendWithin)
+        {
+        }
+
+        // It ends just after a look, so the next one finds it, and the message that is stuck is given its moment on top.
+        time.Advance(TimeSpan.FromSeconds(3));
+        Assert.True(served.Watch.Ended.IsCancellationRequested, "The end of the token was not found.");
+        while (await time.NextDelayAsync() != TimeSpan.FromSeconds(2))
+        {
+        }
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        await served.Serving.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(WebSocketState.Aborted, socket.State);
     }
 
     [Fact]
@@ -592,7 +630,7 @@ public sealed class StreamTests
     }
 
     /// <summary>A stream served to a socket of the test's own.</summary>
-    private sealed record Served(Task Serving, TokenWatch Watch, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
+    private sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -603,13 +641,14 @@ public sealed class StreamTests
         }
     }
 
-    private static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights)
+    private static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null)
     {
         int timers = world.Host.Time.ActiveTimers;
-        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), world.Token(rights).Token.Id, world.Host.Time);
+        string token = world.Token(rights, expires: expires).Token.Id;
+        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, world.Host.Time);
         var aborted = new CancellationTokenSource();
         Task serving = Task.Run(() => world.Host.Services.GetRequiredService<IntegrationStream>()
             .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, aborted.Token, CancellationToken.None));
-        return new Served(serving, watch, aborted, timers);
+        return new Served(serving, watch, token, aborted, timers);
     }
 }

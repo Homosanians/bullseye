@@ -31,14 +31,8 @@ public static class IntegrationApi
     /// <summary>The most events a page holds, and how many it holds when nothing is said.</summary>
     public const int MaxLimit = 100;
 
-    /// <summary>The seconds after which a token with too many streams may ask again: a dead line has been noticed by then (<see cref="Alive"/>).</summary>
+    /// <summary>The seconds after which a token with too many streams may ask again: a dead line has been noticed by then (<see cref="StreamPing"/>).</summary>
     private const string RetryStreamAfter = "30";
-
-    /// <summary>
-    /// The program's socket is pinged and must answer. A line that dies without a word would otherwise hold its place for as long as TCP hopes,
-    /// and a program that comes again on a bad network would soon be refused for its own dead streams.
-    /// </summary>
-    private static readonly WebSocketAcceptContext Alive = new() { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(10) };
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -98,7 +92,7 @@ public static class IntegrationApi
     /// The events newest first, or, with <paramref name="after"/>, what changed since that cursor in the order it changed, corrections of the
     /// past among it.
     /// </summary>
-    private static IResult ListEvents(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects,
+    private static IResult ListEvents(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects, EventCursors cursors,
         string? from, string? to, string? camera, string? kind, string? limit, string? before, string? after)
     {
         List<FieldError> errors = [];
@@ -137,12 +131,12 @@ public static class IntegrationApi
                 ? []
                 : store.List(new EventQuery(start, end, null, kind, camera, before, count + 1) { AnyCameraOf = reach, OfACamera = true });
             return Results.Ok(new IntegrationEvents(
-                Told(rows.Take(count)), new EventCursor(journal, last).ToString(), rows.Count > count, store.Oldest(reach)));
+                Told(rows.Take(count)), cursors.Seal(new EventCursor(journal, last)), rows.Count > count, store.Oldest(reach)));
         }
 
-        if (PlaceOf(after, journal, last) is not { } place)
+        if (PlaceOf(cursors, after, journal, last) is not { } place)
         {
-            return CursorGone(journal, last);
+            return CursorGone(cursors, journal, last);
         }
 
         // The filters choose among what changed, and the cursor goes past all of it: so a page may be short, or empty, with more to come.
@@ -153,7 +147,7 @@ public static class IntegrationApi
                 && (end is null || e.StartUtc < end)
                 && (camera is null || string.Equals(e.CameraId, camera, StringComparison.Ordinal))
                 && (kind is null || string.Equals(e.Kind, kind, StringComparison.Ordinal)))),
-            new EventCursor(journal, page.Scanned).ToString(),
+            cursors.Seal(new EventCursor(journal, page.Scanned)),
             page.More,
             store.Oldest(reach)));
 
@@ -178,7 +172,7 @@ public static class IntegrationApi
     /// The stream from <paramref name="after"/> on, or from now without it. Everything that can refuse it does so before the socket is one, so
     /// the program is told by an answer it can read.
     /// </summary>
-    private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, ProgramStreams streams, IntegrationStream stream,
+    private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, EventCursors cursors, ProgramStreams streams, IntegrationStream stream, StreamPing ping,
         AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, string? after)
     {
         if (!context.WebSockets.IsWebSocketRequest)
@@ -187,9 +181,9 @@ public static class IntegrationApi
         }
 
         (string journal, long last) = store.Changes();
-        if ((after is null ? last : PlaceOf(after, journal, last)) is not { } from)
+        if ((after is null ? last : PlaceOf(cursors, after, journal, last)) is not { } from)
         {
-            return CursorGone(journal, last);
+            return CursorGone(cursors, journal, last);
         }
 
         string token = context.Token()!.Id;
@@ -205,7 +199,7 @@ public static class IntegrationApi
         }
 
         using var watch = new TokenWatch(tokens, accounts, token, time);
-        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(Alive).ConfigureAwait(false);
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(ping.ToAcceptContext()).ConfigureAwait(false);
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.ProgramStreamOpened(logger, token);
         await stream.ServeAsync(socket, watch, new EventCursor(journal, from), last, context.RequestAborted, lifetime.ApplicationStopping).ConfigureAwait(false);
@@ -216,16 +210,16 @@ public static class IntegrationApi
     /// Where <paramref name="after"/> is in the journal; null when it is no place there: not a cursor, one of another journal, or one past the
     /// last number, from after a copy that was put back.
     /// </summary>
-    private static long? PlaceOf(string after, string journal, long last) =>
-        EventCursor.Read(after) is { } cursor && string.Equals(cursor.Journal, journal, StringComparison.Ordinal) && cursor.Change <= last ? cursor.Change : null;
+    private static long? PlaceOf(EventCursors cursors, string after, string journal, long last) =>
+        cursors.Open(after) is { } cursor && string.Equals(cursor.Journal, journal, StringComparison.Ordinal) && cursor.Change <= last ? cursor.Change : null;
 
     /// <summary>The answer to a cursor that is no place in the journal, with one that is.</summary>
-    private static IResult CursorGone(string journal, long last) => Problems.Of(
+    private static IResult CursorGone(EventCursors cursors, string journal, long last) => Problems.Of(
         StatusCodes.Status410Gone,
         Problems.CursorGone,
         "This cursor cannot be read on from",
         "It is not from this event journal as it is now. Read the list of events again, then go on from the cursor in this answer.",
-        extensions: new Dictionary<string, object?> { ["cursor"] = new EventCursor(journal, last).ToString() });
+        extensions: new Dictionary<string, object?> { ["cursor"] = cursors.Seal(new EventCursor(journal, last)) });
 
     private static bool MayRead(Principal who, string camera) => AccessControl.Decide(who, AccessAction.ViewEvents, camera).Allowed;
 
