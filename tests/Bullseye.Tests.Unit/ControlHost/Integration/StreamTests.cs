@@ -76,6 +76,29 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task An_event_the_server_opens_changes_and_ends_is_sent_each_time_at_once()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        OpenEvents events = world.Host.Services.GetRequiredService<OpenEvents>();
+        using ProgramStream stream = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read).Key);
+        await stream.ToLiveAsync();
+        BoxEvent like = world.Event(-5);
+
+        // The clock stands still, so each comes because it was told, not because the journal was looked at again.
+        BoxEvent opened = events.Ensure(like.Source, like.Kind, One, "1", like.Severity, "Seen", like.StartUtc);
+        JsonElement first = await stream.NextAsync("event");
+        events.Mark(like.Source, like.Kind, One, "1", new Dictionary<string, string> { [CameraEventData.Confidence] = "0.8" });
+        JsonElement second = await stream.NextAsync("event");
+        events.Close(like.Source, like.Kind, One, "1", like.StartUtc.AddMinutes(1));
+        JsonElement third = await stream.NextAsync("event");
+
+        Assert.All([first, second, third], message => Assert.Equal((opened.Id, false), (message.EventId(), message.Replayed())));
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("event").GetProperty("confidence").ValueKind);
+        Assert.Equal((0.8, JsonValueKind.Null), (second.GetProperty("event").GetProperty("confidence").GetDouble(), second.GetProperty("event").GetProperty("end").ValueKind));
+        Assert.Equal(like.StartUtc.AddMinutes(1), third.GetProperty("event").GetProperty("end").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task What_changes_while_the_backlog_is_sent_is_live()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
@@ -115,7 +138,9 @@ public sealed class StreamTests
         using var stop = new CancellationTokenSource();
 
         // Two writers, each with events of its own: they begin, change, end, are corrected quietly, and old ones are found, on both cameras.
-        Task[] writers = [.. Enumerable.Range(1, 2).Select(writer => Task.Run(() => WriteAsync(writer, random.Next())))];
+        // Their seeds are drawn here, before either starts: what each writes, and where the line is cut, is the same in every run.
+        int[] seeds = [random.Next(), random.Next()];
+        Task[] writers = [.. seeds.Select((seed, writer) => Task.Run(() => WriteAsync(writer + 1, seed)))];
         var state = new Dictionary<string, string>();
         for (int cut = 0; cut < Cuts; cut++)
         {
