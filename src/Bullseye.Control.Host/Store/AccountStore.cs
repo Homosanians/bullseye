@@ -1022,9 +1022,18 @@ public sealed class AccountStore
                 Features = new FeatureLevelDictionary(features),
             }, sessions);
         });
-        EndedOnPurpose(ended, EndedByUserChange);
         revokedTokens = revoked;
-        TellOfTokens(revoked);
+
+        // As for a deleted user: a listener that fails on the sessions never keeps the end of the tokens from being told.
+        try
+        {
+            EndedOnPurpose(ended, EndedByUserChange);
+        }
+        finally
+        {
+            TellOfTokens(revoked);
+        }
+
         return updated;
     }
 

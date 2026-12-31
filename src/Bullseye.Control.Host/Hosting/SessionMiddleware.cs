@@ -298,11 +298,14 @@ public static class SessionMiddleware
         { } hours => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(int)hours.TotalHours} h {hours.Minutes} min"),
     };
 
-    /// <summary>The session cookie's value as the request carried it, or null.</summary>
+    /// <summary>
+    /// The session cookie's value as the request carried it, or null. Null too once the request was let in as an access token's: a cookie
+    /// that came beside the token opens nothing for it and holds nothing open.
+    /// </summary>
     public static string? SessionToken(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return PlainHttpCookies.Read(context, CookieName);
+        return context.Token() is null ? PlainHttpCookies.Read(context, CookieName) : null;
     }
 
     /// <summary>The known-browser cookie's value as the request carried it, or null. Only the session route receives it.</summary>

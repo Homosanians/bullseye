@@ -245,7 +245,8 @@ public static class ModuleGate
             return false;
         }
 
-        if (context.Principal() is not { } principal)
+        // A token's request has no session's user: it is judged as the token, or its change would pass a module that is off.
+        if ((context.TokenPrincipal() ?? context.Principal()) is not { } principal)
         {
             return true;
         }
