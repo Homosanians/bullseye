@@ -1,11 +1,14 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Fetch } from '../../api/client';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
 import type { AccessTokenCreated, Device } from '../../api/types';
 import { listingOne, openTokenPanel, renderApi, tokenRow } from '../../test/apiSettings';
 import { setBoxFormat } from '../../time/boxTime';
 import { draftOf } from './api/tokenDraft';
+import { TokenKeyDialog } from './api/TokenKeyDialog';
 
 /*
  * Making an access token on Settings › API: the form, the key that is shown once, the wait for its first use, a token in the
@@ -815,4 +818,154 @@ test('the cameras ticked are there again after a look at All and at a token that
   await user.click(choice(dialog, 'Cameras', 'Chosen'));
   expect(within(dialog).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
   expect(within(dialog).getByRole('checkbox', { name: 'Yard' })).not.toBeChecked();
+});
+
+/** The key's dialog of a server at another address than the test's own page. */
+async function keyDialogAt(address: string) {
+  const api = createApiClient({ fetch: createMockControlPlane(Date.now(), {}).fetch });
+  const created = await api.createAccessToken({
+    name: 'Porch light',
+    rights: ['read'],
+    cameras: null,
+    expiresInDays: null,
+  });
+  render(
+    <ApiContext value={api}>
+      <TokenKeyDialog
+        created={created}
+        address={address}
+        now={Date.now()}
+        safe={false}
+        onCopied={() => undefined}
+        onSeen={() => undefined}
+        onClose={() => undefined}
+      />
+    </ApiContext>,
+  );
+  return screen.getByRole('dialog', { name: KEY_DIALOG });
+}
+
+test('over HTTPS the dialog says what to do when curl refuses the certificate', async () => {
+  const dialog = await keyDialogAt('https://bullseye.example/api/integration/v1');
+  expect(dialog).toHaveTextContent('Does curl refuse the certificate?');
+  expect(within(dialog).getByRole('link', { name: "Give it the server's own" })).toHaveAttribute(
+    'href',
+    'https://homosanians.github.io/bullseye/api/#when-the-certificate-is-refused',
+  );
+});
+
+test('over plain HTTP there is no certificate to speak of', async () => {
+  const dialog = await keyDialogAt('http://192.0.2.20/api/integration/v1');
+  expect(dialog).not.toHaveTextContent('certificate');
+});
+
+test.each([
+  ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'curl.exe -H'],
+  ['Mozilla/5.0 (X11; Linux x86_64)', 'curl -H'],
+])('the command runs where the person is: %s', async (agent, begins) => {
+  vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(agent);
+  const user = userEvent.setup();
+  const dialog = await keyDialogAt('https://bullseye.example/api/integration/v1');
+  await user.click(within(dialog).getByRole('button', { name: 'Copy command' }));
+  const command = await navigator.clipboard.readText();
+  expect(command.startsWith(begins)).toBe(true);
+  expect(command).not.toContain('-k');
+  expect(dialog.textContent.includes(command)).toBe(true);
+});
+
+test('the command copied after the key takes its place on the clipboard, so closing asks again', async () => {
+  const { user, dialog } = await made();
+  await copyKey(user, dialog);
+  await user.click(within(dialog).getByRole('button', { name: 'Copy command' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(await screen.findByRole('dialog', { name: CLOSE_QUESTION })).toBeInTheDocument();
+});
+
+test('but not once the program has called: then it has the key', async () => {
+  const { box: server, user, dialog, pass, id } = await madeWithClock();
+  server.useAccessToken(id);
+  await pass(2100);
+  await user.click(within(dialog).getByRole('button', { name: 'Copy command' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a question that was answered by a copy does not come back with the next token', async () => {
+  const user = userEvent.setup();
+  const { over, release } = holding();
+  renderApi({}, over);
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Porch light');
+  await user.click(create(form));
+  await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  await go('#/settings/users');
+  await screen.findByRole('dialog', { name: LEAVE_QUESTION });
+  // The answer comes while the question is open, and the key's dialog stands over it.
+  await release();
+  const key = await screen.findByRole('dialog', { name: KEY_DIALOG });
+  await copyKey(user, key);
+  await user.click(within(key).getByRole('button', { name: 'Done' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  const next = await newToken(user);
+  await user.type(nameField(next), 'Hall light');
+  await user.click(create(next));
+  await screen.findByRole('dialog', { name: 'Token for Hall light' });
+  expect(screen.queryByRole('dialog', { name: LEAVE_QUESTION })).not.toBeInTheDocument();
+});
+
+test('a question answered by the program itself does not come back when the clipboard is overwritten', async () => {
+  const { user, dialog } = await made();
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  await screen.findByRole('dialog', { name: CLOSE_QUESTION });
+  // The copy that was still on its way when Done was pressed ends now.
+  await act(async () => {
+    within(dialog).getByRole('button', { name: 'Copy token', hidden: true }).click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(screen.queryByRole('dialog', { name: CLOSE_QUESTION })).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Copy command' }));
+  expect(screen.queryByRole('dialog', { name: CLOSE_QUESTION })).not.toBeInTheDocument();
+});
+
+test('a refusal in the dialog says that Replace gives the token more', async () => {
+  const { box: server, dialog, pass, id } = await madeWithClock();
+  expect(dialog).not.toHaveTextContent('Replace the token to give it more.');
+  server.refuseAccessToken(id, 'see_mode');
+  await pass(2100);
+  expect(dialog).toHaveTextContent('Replace the token to give it more.');
+});
+
+test('a form a link filled in says so, and one opened here does not', async () => {
+  window.location.hash = '#/settings/api?new=1&name=Porch%20light&rights=read,names';
+  const user = userEvent.setup();
+  renderApi({});
+  const linked = await screen.findByRole('dialog', { name: 'New token' });
+  expect(linked).toHaveTextContent('Filled in by a link. Check the rights.');
+  await user.click(within(linked).getByRole('button', { name: 'Cancel' }));
+  expect(await newToken(user)).not.toHaveTextContent('Filled in by a link');
+});
+
+test('cameras that could not be read are read again from the form', async () => {
+  const user = userEvent.setup();
+  let down = true;
+  renderApi(
+    {},
+    (fetch) => (input, init) =>
+      down && input.endsWith('/devices')
+        ? Promise.reject(new TypeError('down'))
+        : fetch(input, init),
+  );
+  const dialog = await newToken(user);
+  await user.click(choice(dialog, 'Cameras', 'Chosen'));
+  const again = await within(dialog).findByRole('button', { name: 'Try again' });
+  await user.click(again);
+  // It failed again: it is said again.
+  await within(dialog).findByRole('button', { name: 'Try again' });
+  down = false;
+  await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  expect(await within(dialog).findByRole('checkbox', { name: 'Gate' })).toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 });
