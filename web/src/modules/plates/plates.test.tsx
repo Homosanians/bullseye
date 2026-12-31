@@ -7,7 +7,6 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane, type MockOptions } from '../../api/mock';
 import { PERMISSIONS, type Me } from '../../api/types';
 import { leadInOf, playFromMs } from '../../events/playFrom';
-import { forgetFilters } from '../../filters/useFilters';
 import { filterHref } from '../../screens/events/eventsAddress';
 import { liveHref } from '../../screens/liveAddress';
 import { AREAS } from '../../screens/areas';
@@ -368,29 +367,17 @@ test("a vehicle's card offers New filter to one who only views plates", async ()
   expect(window.location.hash).toBe('#/events?newFilterFor=vehicle-van&newFilterName=Grey+van');
 });
 
-test('deleting a vehicle says what comes of the filters that name it, when there are any', async () => {
-  const words = 'Filters that name Grey van stay, and find nothing new for that name.';
-  const { api } = await box();
-  const asked = async () => {
+test('deleting a vehicle says what comes of any filter that names it, whatever is read of them', async () => {
+  // Always, so that the open question never grows or shrinks while the filters are read.
+  const words = 'Any filter that names Grey van stays, and finds nothing new for that name.';
+  for (const slow of [false, true]) {
+    const { api } = await box();
+    if (slow) api.listFilters = () => new Promise(() => undefined);
     const user = renderPlates(api, 'vehicles', ADMIN_ME);
     const card = await screen.findByRole('region', { name: 'Grey van' });
-    // Once the filters are read, which New filter waits for too.
-    await within(card).findByRole('button', { name: 'New filter for Grey van' });
     await user.click(within(card).getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete Grey van' });
-    const said = within(dialog).queryByText(new RegExp(words)) !== null;
+    expect(dialog).toHaveTextContent(words);
     cleanup();
-    return said;
-  };
-  expect(await asked()).toBe(false);
-  await api.createFilter({
-    name: 'Van or Person A',
-    visibility: 'private',
-    conditions: {
-      version: 1,
-      all: [{ kind: 'identity_match', identities: ['person-a', 'vehicle-van'] }],
-    },
-  });
-  forgetFilters(api);
-  expect(await asked()).toBe(true);
+  }
 });

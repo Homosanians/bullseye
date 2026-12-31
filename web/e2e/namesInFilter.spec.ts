@@ -271,7 +271,7 @@ test('a tablet that is turned keeps a closed editor closed, and a filter that is
   });
   await card.getByRole('button', { name: 'Delete' }).click();
   await expect(
-    page.getByText('Filters that name Grey van stay, and find nothing new for that name.'),
+    page.getByText('Any filter that names Grey van stays, and finds nothing new for that name.'),
   ).toBeVisible();
   await shoot(page, 'delete-820');
 });

@@ -6,7 +6,6 @@ import { ApiContext } from '../api/context';
 import type { FilterCondition, FilterSubscription, SavedFilter } from '../api/types';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { NamedFilterAction, freeName } from './NamedFilterAction';
-import { NamedFiltersStay } from './NamedFiltersStay';
 
 /*
  * New filter where a person or a vehicle is shown: it opens the editor with them ticked, or the
@@ -90,7 +89,6 @@ function renderAction(
     <ApiContext value={api}>
       <AsAdmin me={me}>
         <NamedFilterAction id="van" name="Grey van" />
-        <NamedFiltersStay id="van" name="Grey van" />
       </AsAdmin>
     </ApiContext>,
   );
@@ -197,30 +195,4 @@ test('a free name of a long one is no longer than a name may be', () => {
   const free = freeName(long, [filter('long', [VAN], { name: long })], ADMIN_ME.id);
   expect(free).toHaveLength(60);
   expect(free).toMatch(/ 2$/);
-});
-
-/** What the question before a deletion says of the filters that name the thing. */
-async function staySaid(
-  filters: Parameters<typeof renderAction>[0],
-  others: SavedFilter[] = [],
-  me = ADMIN_ME,
-) {
-  renderAction(filters, others, [], me);
-  await screen.findByRole('button', { name: /filter for Grey van$/ });
-  const said = screen.queryByText(
-    'Filters that name Grey van stay, and find nothing new for that name.',
-  );
-  cleanup();
-  return said !== null;
-}
-
-test('before a deletion the filters that name the thing are said, or that there may be some', async () => {
-  const both: FilterCondition = { kind: 'identity_match', identities: ['van', 'person-a'] };
-  expect(await staySaid([filter('mine', [both])])).toBe(true);
-  expect(await staySaid([], [filter('theirs', [VAN], { ownerUserId: 'someone' })])).toBe(true);
-  // An administrator sees every filter, so none means none.
-  expect(await staySaid([filter('other', [{ kind: 'list_match', lists: ['l'] }])])).toBe(false);
-  // Someone else cannot know of other users' own filters, nor anyone of what was not read.
-  expect(await staySaid([], [], { ...ADMIN_ME, isAdmin: false })).toBe(true);
-  expect(await staySaid('broken')).toBe(true);
 });
