@@ -262,6 +262,31 @@ test('a link to the audit tab with a user opens with that user chosen', async ()
   expect(sent.some((url) => url.includes('logs/audit') && !url.includes('actor='))).toBe(false);
 });
 
+test("a token's lines say that an access token did them, by its name", async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  renderLogs({ path: 'audit', fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  const row = bodyRows(table).find((candidate) =>
+    candidate.textContent.includes('Home automation switched the mode to Away.'),
+  ) as HTMLElement;
+
+  expect(within(row).getByText('Access token')).toBeInTheDocument();
+  expect(within(row).queryByText('Server')).not.toBeInTheDocument();
+  expect(within(row).getByText('Home automation')).toBeInTheDocument();
+});
+
+test("a link to a token's lines names the token in the filter, and lists its lines alone", async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const [token] = await createApiClient({ fetch }).listAccessTokens();
+  renderLogs({ path: `audit?user=${token?.id ?? ''}`, fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+
+  await waitFor(() => {
+    expect(screen.getByRole('combobox', { name: 'User' })).toHaveTextContent('Home automation');
+  });
+  expect(bodyRows(table)).toHaveLength(1);
+});
+
 test('the events tab has no user filter and never sends one', async () => {
   const { sent } = renderLogs({ path: '?user=ann' });
   await eventsTable();
