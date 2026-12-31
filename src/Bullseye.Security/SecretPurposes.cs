@@ -23,4 +23,7 @@ public static class SecretPurposes
 
     /// <summary>A token in a cookie that crosses the network over plain HTTP, sealed by the control plane, with the cookie's name as associated data.</summary>
     public const string PlainHttpCookie = "plain-http-cookie";
+
+    /// <summary>The place in the event journal that a program is given to go on from, sealed by the control plane, with no associated data.</summary>
+    public const string EventCursor = "event-cursor";
 }

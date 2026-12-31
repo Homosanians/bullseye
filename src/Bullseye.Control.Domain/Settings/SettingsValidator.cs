@@ -61,6 +61,12 @@ public static class SettingLimits
 
     public static TimeSpan MaxStreamDownAfter { get; } = TimeSpan.FromSeconds(3600);
 
+    /// <summary>What a program that asks now and then needs at least; fewer would only break it.</summary>
+    public const int MinApiRequestsPerMinute = 10;
+    public const int MaxApiRequestsPerMinute = 6000;
+    public const int MaxApiImagesAtOnce = 8;
+    public const int MaxApiStreamsPerToken = 32;
+
     /// <summary><c>health.flap_count</c>: 2 to 100 session ends.</summary>
     public const int MinFlapCount = 2;
 
@@ -503,6 +509,13 @@ public static class SettingsValidator
         check.Level(SettingCatalog.UpdatesMinAgeDays, layer.UpdatesMinAgeDays is not null);
         check.Whole(SettingPaths.UpdatesMinAgeDays, layer.UpdatesMinAgeDays, 0, 30, "days");
         check.Defined(SettingPaths.UpdatesAuto, layer.UpdatesAuto);
+
+        check.Level(SettingCatalog.ApiRequestsPerMinute, layer.ApiRequestsPerMinute is not null);
+        check.Whole(SettingPaths.ApiRequestsPerMinute, layer.ApiRequestsPerMinute, SettingLimits.MinApiRequestsPerMinute, SettingLimits.MaxApiRequestsPerMinute, string.Empty);
+        check.Level(SettingCatalog.ApiImagesAtOnce, layer.ApiImagesAtOnce is not null);
+        check.Whole(SettingPaths.ApiImagesAtOnce, layer.ApiImagesAtOnce, 1, SettingLimits.MaxApiImagesAtOnce, string.Empty);
+        check.Level(SettingCatalog.ApiStreamsPerToken, layer.ApiStreamsPerToken is not null);
+        check.Whole(SettingPaths.ApiStreamsPerToken, layer.ApiStreamsPerToken, 1, SettingLimits.MaxApiStreamsPerToken, string.Empty);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);

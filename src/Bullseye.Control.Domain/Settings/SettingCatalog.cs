@@ -155,6 +155,9 @@ public static class SettingPaths
     public const string UpdatesAuto = "updates.auto";
     public const string UpdatesWindow = "updates.window";
     public const string UpdatesMinAgeDays = "updates.min_age_days";
+    public const string ApiRequestsPerMinute = "api.requests_per_minute";
+    public const string ApiImagesAtOnce = "api.images_at_once";
+    public const string ApiStreamsPerToken = "api.streams_per_token";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -636,6 +639,16 @@ public static class SettingCatalog
     public static SettingInfo UpdatesWindow { get; } = new(
         SettingPaths.UpdatesWindow, GlobalOnly, "HH:MM", "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.");
 
+    // The API for programs: how much an access token may ask for. The server's alone, like the tokens.
+    public static SettingInfo ApiRequestsPerMinute { get; } = new(
+        SettingPaths.ApiRequestsPerMinute, GlobalOnly, "requests", "How many requests one access token may make in a minute, 10 to 6000. An open stream of events counts once, when it opens.");
+
+    public static SettingInfo ApiImagesAtOnce { get; } = new(
+        SettingPaths.ApiImagesAtOnce, GlobalOnly, "pictures", "How many pictures are answered to programs at once, all access tokens together, 1 to 8. More lets more requests wait and lets pictures that are ready through side by side; it does not make more pictures at once.");
+
+    public static SettingInfo ApiStreamsPerToken { get; } = new(
+        SettingPaths.ApiStreamsPerToken, GlobalOnly, "streams", "How many streams of events one access token may have open at once, 1 to 32.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -781,6 +794,9 @@ public static class SettingCatalog
         UpdatesAuto,
         UpdatesWindow,
         UpdatesMinAgeDays,
+        ApiRequestsPerMinute,
+        ApiImagesAtOnce,
+        ApiStreamsPerToken,
     ];
 }
 

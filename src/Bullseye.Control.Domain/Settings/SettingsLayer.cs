@@ -426,6 +426,15 @@ public sealed record SettingsLayer
     /// <summary><c>updates.min_age_days</c>: days a release must have been out before the schedule installs it, 0 to 30. Global only.</summary>
     public int? UpdatesMinAgeDays { get; init; }
 
+    /// <summary><c>api.requests_per_minute</c>: requests one access token may make in a minute, 10 to 6000. Global only.</summary>
+    public int? ApiRequestsPerMinute { get; init; }
+
+    /// <summary><c>api.images_at_once</c>: pictures answered to programs at once, all access tokens together, 1 to 8. Global only.</summary>
+    public int? ApiImagesAtOnce { get; init; }
+
+    /// <summary><c>api.streams_per_token</c>: streams of events one access token may have open at once, 1 to 32. Global only.</summary>
+    public int? ApiStreamsPerToken { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -776,6 +785,15 @@ public sealed record EffectiveSettings
     /// <summary>How many days a release must have been out before the schedule installs it (<c>updates.min_age_days</c>).</summary>
     public required int UpdatesMinAgeDays { get; init; }
 
+    /// <summary>How many requests one access token may make in a minute (<c>api.requests_per_minute</c>).</summary>
+    public required int ApiRequestsPerMinute { get; init; }
+
+    /// <summary>How many pictures are answered to programs at once, all access tokens together (<c>api.images_at_once</c>).</summary>
+    public required int ApiImagesAtOnce { get; init; }
+
+    /// <summary>How many streams of events one access token may have open at once (<c>api.streams_per_token</c>).</summary>
+    public required int ApiStreamsPerToken { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -956,6 +974,9 @@ public sealed record EffectiveSettings
         UpdatesAuto = UpdatesAuto,
         UpdatesWindow = UpdatesWindow,
         UpdatesMinAgeDays = UpdatesMinAgeDays,
+        ApiRequestsPerMinute = ApiRequestsPerMinute,
+        ApiImagesAtOnce = ApiImagesAtOnce,
+        ApiStreamsPerToken = ApiStreamsPerToken,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -1159,6 +1180,9 @@ public static class BuiltInDefaults
         UpdatesAuto = UpdateAuto.Notify,
         UpdatesMinAgeDays = 3,
         UpdatesWindow = "03:00",
+        ApiRequestsPerMinute = 120,
+        ApiImagesAtOnce = 2,
+        ApiStreamsPerToken = 4,
     };
 }
 

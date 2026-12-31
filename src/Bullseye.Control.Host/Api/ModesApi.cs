@@ -71,8 +71,8 @@ public static class ModesApi
     /// <summary>The largest body these routes read: 168 ids of a few characters each fit many times over.</summary>
     public const int MaxBodyBytes = 16 * 1024;
 
-    private const string HoldSchedule = "schedule";
-    private const string HoldIndefinite = "indefinite";
+    internal const string HoldSchedule = "schedule";
+    internal const string HoldIndefinite = "indefinite";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -319,20 +319,26 @@ public static class ModesApi
             return body.Problem;
         }
 
-        SwitchModeRequest request = body.Value!;
+        return Switch(context, clock, body.Value!.Mode, body.Value.Hold) ?? Answer(context, clock);
+    }
+
+    /// <summary>Switches to <paramref name="mode"/> for whoever asks, a user or a token, and audits it. The API for programs switches with this too.</summary>
+    /// <returns>Null when it is switched; else what is wrong with the request, and nothing has changed.</returns>
+    internal static IResult? Switch(HttpContext context, ModeClock clock, string? mode, string? hold)
+    {
         var errors = new List<FieldError>();
-        if (request.Mode is null || !BuiltInModes.All.Contains(request.Mode, StringComparer.Ordinal))
+        if (mode is null || !BuiltInModes.All.Contains(mode, StringComparer.Ordinal))
         {
             errors.Add(new FieldError("mode", $"Choose one of: {string.Join(", ", BuiltInModes.All)}."));
         }
 
-        ManualHold? hold = request.Hold switch
+        ManualHold? held = hold switch
         {
             null or HoldSchedule => ManualHold.UntilNextScheduledChange,
             HoldIndefinite => ManualHold.Indefinite,
             _ => null,
         };
-        if (hold is null)
+        if (held is null)
         {
             errors.Add(new FieldError("hold", "Choose schedule or indefinite."));
         }
@@ -342,8 +348,8 @@ public static class ModesApi
             return Problems.Invalid([.. errors]);
         }
 
-        clock.Switch(request.Mode!, hold!.Value, ActorOf(context));
-        return Answer(context, clock);
+        clock.Switch(mode!, held!.Value, ActorOf(context));
+        return null;
     }
 
     private static async Task<IResult> SaveScheduleAsync(HttpContext context, ModeClock clock, ModeStore store)
@@ -375,7 +381,8 @@ public static class ModesApi
         return bracket >= 0 ? "hours" + path[bracket..] : "hours";
     }
 
-    private static ModeActor ActorOf(HttpContext context)
+    /// <summary>Who a switch is written down under: the token of the request, else its user.</summary>
+    internal static ModeActor ActorOf(HttpContext context)
     {
         if (context.Token() is { } token)
         {

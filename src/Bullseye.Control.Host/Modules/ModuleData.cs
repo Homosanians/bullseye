@@ -238,6 +238,8 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
+
+            // No event takes a change number (EventStore) for it: it may be the whole log, and nothing happened to the events themselves.
             command.CommandText = "UPDATE events SET data = json_remove(data, $path) WHERE json_extract(data, $path) IS NOT NULL;";
             command.Parameters.AddWithValue("$path", EventFacts.PathOf(EventEnrichment.KeyOf(module.Id)));
             command.ExecuteNonQuery();

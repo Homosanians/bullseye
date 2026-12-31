@@ -62,6 +62,8 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         route.Metadata.GetMetadata<Footage.ServesFootageMetadata>() is not null
         || (route.Metadata.GetMetadata<Access.ActionMetadata>() is { } stated && Footage.PlaybackActions.Contains(stated.Action));
 
+    private static bool ForPrograms(RouteEndpoint route) => route.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>() is not null;
+
     [Fact]
     public async Task A_live_only_user_is_refused_every_route_that_serves_footage()
     {
@@ -75,7 +77,10 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
             using HttpRequestMessage request = RouteRequests.RequestFor(route, "gate");
             using HttpResponseMessage response = await ben.SendAsync(request);
             tried.Add(RouteRequests.KeyOf(route));
-            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{RouteRequests.KeyOf(route)} answered {(int)response.StatusCode} to a live-only user");
+
+            // The routes for programs let no session in at all.
+            HttpStatusCode refused = ForPrograms(route) ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden;
+            Assert.True(response.StatusCode == refused, $"{RouteRequests.KeyOf(route)} answered {(int)response.StatusCode} to a live-only user");
         }
 
         foreach (string key in tried)
@@ -87,6 +92,8 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         Assert.Contains("GET api/v1/devices/{id}/recordings/{stream}/{start:long}.mp4", tried);
         Assert.Contains("GET api/v1/devices/{id}/coverage", tried);
         Assert.Contains("GET api/v1/devices/{id}/segments", tried);
+        Assert.Contains("GET api/integration/v1/events/{id}/image", tried);
+        Assert.Contains("GET api/integration/v1/cameras/{id}/image", tried);
     }
 
     /// <summary>
@@ -123,6 +130,9 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         {
             bool needsPlayback = route.Metadata.GetMetadata<Access.ActionMetadata>() is { } stated && Footage.PlaybackActions.Contains(stated.Action);
 
+            // A program's token states what it needs in the same words.
+            needsPlayback |= route.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is { } forToken && Footage.PlaybackActions.Contains(forToken);
+
             // A shared route is open on purpose and says so with SharedRouteMetadata: its proof is the share token, not a session.
             bool sharedAndOpen = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null && route.Metadata.GetMetadata<Footage.SharedRouteMetadata>() is not null;
             Assert.True(needsPlayback || sharedAndOpen, $"{RouteRequests.KeyOf(route)} serves footage and must state an action that needs Playback");
@@ -142,7 +152,10 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         {
             RouteEndpoint get = Assert.Single(routes, route => RouteRequests.MethodOf(route) == "GET" && RouteRequests.PathOf(route) == RouteRequests.PathOf(twin));
             Assert.Equal(get.Metadata.GetMetadata<Access.ActionMetadata>(), twin.Metadata.GetMetadata<Access.ActionMetadata>());
-            Assert.NotNull(twin.Metadata.GetMetadata<Access.ActionMetadata>());
+
+            // A program's socket states what its token needs instead: no session opens it.
+            Assert.Equal(get.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>(), twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>());
+            Assert.True(twin.Metadata.GetMetadata<Access.ActionMetadata>() is not null || twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is not null);
         }
     }
 

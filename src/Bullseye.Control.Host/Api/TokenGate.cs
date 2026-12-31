@@ -22,6 +22,7 @@ namespace Bullseye.Control.Host.Api;
 /// <item>Any other live token is the request's (<see cref="TokenPrincipal"/>), a session beside it is left out, and the route's access filter
 /// decides (<see cref="Access.RequireAccess"/>, <see cref="Refusal"/>): 403 for a right it was not given. None of this is counted as a
 /// guess at a key. Only a token that is let in there is written as used.</item>
+/// <item>The routes for programs (<see cref="RequireToken"/>) are for tokens alone: without one they answer 401, whoever is signed in.</item>
 /// </list>
 /// Each refusal is logged once per <see cref="TokenGuard.LogWindow"/>, and audited as "Access refused", folded within a minute: as the
 /// token's when it is known, else as the system's, per source, an IPv4 address or an IPv6 /64 (<see cref="SignInThrottle.BucketOf"/>).
@@ -49,25 +50,75 @@ public static class TokenGate
     public static AccessToken? Token(this HttpContext context) => LetInOf(context)?.Token;
 
     /// <summary>
-    /// Marks a route a token may call. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without it, or with an
-    /// action no token may do, no token is taken after all.
+    /// Marks a route of the app a token may call as well. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without
+    /// it, or with an action no token may do, no token is taken after all.
     /// </summary>
     public static RouteHandlerBuilder AcceptsToken(this RouteHandlerBuilder route) => route.WithMetadata(new AcceptsTokenMetadata());
 
-    /// <summary>True when the route the request was sent to takes tokens: it is marked so, and its access filter decides on an action a token may be given.</summary>
+    /// <summary>
+    /// A route for programs, which no session opens. The token needs the right to <paramref name="action"/>, and is refused by its name
+    /// without it; null lets any live token in. The filter knows no camera: a route that tells of cameras asks
+    /// <see cref="AccessControl.Decide"/> about each, and answers one the token may not read as one that does not exist
+    /// (<see cref="RefuseHidden"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">No token may do <paramref name="action"/>.</exception>
+    public static RouteHandlerBuilder RequireToken(this RouteHandlerBuilder route, AccessAction? action)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        if (action is { } stated && TokenRightRules.NeededFor(stated) == TokenRights.None)
+        {
+            throw new ArgumentException("No token may do this, so the route would let nobody in.", nameof(action));
+        }
+
+        route
+            .AcceptsToken()
+            .WithMetadata(new TokenRouteMetadata(action))
+            .AddEndpointFilter(async (context, next) => RightRefusal(context.HttpContext, action) ?? await next(context).ConfigureAwait(false))
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        return action is null ? route : route.ProducesProblem(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>
+    /// True when the route the request was sent to takes tokens: it is marked so, and its access filter decides on an action a token may be
+    /// given, or it is for tokens alone.
+    /// </summary>
     public static bool Accepts(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.GetEndpoint()?.Metadata is { } metadata
             && metadata.GetMetadata<AcceptsTokenMetadata>() is not null
-            && Access.DecidedAction(metadata) is { } action
-            && TokenRightRules.NeededFor(action) != TokenRights.None;
+            && (metadata.GetMetadata<TokenRouteMetadata>() is not null
+                || (Access.DecidedAction(metadata) is { } action && TokenRightRules.NeededFor(action) != TokenRights.None));
+    }
+
+    /// <summary>
+    /// Whom a live token acts for: its maker as they are now, with the token. Null while they are no active administrator, and the token is
+    /// then refused.
+    /// </summary>
+    internal static Principal? PrincipalOf(AccessToken token, AccountStore accounts)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(accounts);
+        return accounts.FindUser(token.CreatedBy) is { Role: Role.Admin, Status: UserStatus.Active } maker
+            ? new Principal(maker.ToAccessUser(), token.ToApiToken())
+            : null;
     }
 
     public static IApplicationBuilder UseTokens(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         if (Presented(context.Request) is not { } presented)
         {
+            if (context.GetEndpoint()?.Metadata.GetMetadata<TokenRouteMetadata>() is not null)
+            {
+                context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("token_required");
+                await Problems.Of(
+                    StatusCodes.Status401Unauthorized,
+                    Problems.TokenRefused,
+                    "An access token is needed",
+                    "This address is for programs. Send an access token as Authorization: Bearer.").ExecuteAsync(context).ConfigureAwait(false);
+                return;
+            }
+
             await next(context).ConfigureAwait(false);
             return;
         }
@@ -84,7 +135,7 @@ public static class TokenGate
             return;
         }
 
-        if (context.RequestServices.GetRequiredService<AccountStore>().FindUser(token.CreatedBy) is not { Role: Role.Admin, Status: UserStatus.Active } maker)
+        if (PrincipalOf(token, context.RequestServices.GetRequiredService<AccountStore>()) is not { } principal)
         {
             await RefuseToken(
                 context,
@@ -96,7 +147,7 @@ public static class TokenGate
         }
 
         context.LeaveSessionOut();
-        context.Items[LetInKey] = new LetIn(token, new Principal(maker.ToAccessUser(), token.ToApiToken()));
+        context.Items[LetInKey] = new LetIn(token, principal);
         await next(context).ConfigureAwait(false);
     });
 
@@ -110,28 +161,58 @@ public static class TokenGate
         AccessDecision decision = AccessControl.Decide(who.Principal, action, cameraId);
         if (decision.Allowed)
         {
-            // It may have been revoked while the request was on its way here.
-            return context.RequestServices.GetRequiredService<AccessTokens>().Use(who.Token) is not null
-                ? null
-                : RefuseToken(context, who.Token, "it was revoked or has expired", cameraId, Refused(NotValid));
+            return EndedRefusal(context, who.Token, cameraId);
         }
 
         // A stored set of rights that is not closed allows nothing, so for it too the answer is the right that is missing.
         if (decision.Reason is AccessReason.TokenRightMissing or AccessReason.TokenTooNarrow)
         {
-            TokenRights needed = TokenRightRules.NeededFor(action);
-            string right = TokenRightRules.WireName(needed);
-            context.RequestServices.GetRequiredService<RefusedRights>().Note(who.Token.Id, needed);
-            return RefuseToken(context, who.Token, $"it lacks the right {right}", cameraId, Problems.Of(
-                StatusCodes.Status403Forbidden,
-                Problems.TokenRightMissing,
-                "This token lacks a right",
-                $"The token was not given the right {right}. A token's rights never change: an administrator can make a new one that has it.",
-                extensions: new Dictionary<string, object?> { ["right"] = right }));
+            return RefuseRight(context, who.Token, action, cameraId);
         }
 
         return RefuseToken(context, who.Token, "it may not do this there", cameraId, Problems.Of(
             StatusCodes.Status403Forbidden, Problems.Forbidden, "This token may not do this", decision.Reason.ToString()));
+    }
+
+    /// <summary>
+    /// <see cref="Refusal"/> for a route for tokens alone: only the right is asked for, as the route is about every camera the token may read.
+    /// The token acts for an active administrator, who may do all that a right opens.
+    /// </summary>
+    private static IResult? RightRefusal(HttpContext context, AccessAction? action)
+    {
+        LetIn who = LetInOf(context) ?? throw new InvalidOperationException("The request brought no token.");
+        return action is { } needed && !TokenRightRules.Allows(who.Token.Rights, needed)
+            ? RefuseRight(context, who.Token, needed, cameraId: null)
+            : EndedRefusal(context, who.Token, cameraId: null);
+    }
+
+    /// <summary>
+    /// Answers <paramref name="missing"/> to a token that asked for a camera it may not read, or for what is that camera's: word for word the
+    /// answer when there is no such thing. That it was refused is known to the log and the audit alone.
+    /// </summary>
+    internal static IResult RefuseHidden(HttpContext context, string cameraId, IResult missing)
+    {
+        LetIn who = LetInOf(context) ?? throw new InvalidOperationException("The request brought no token.");
+        return RefuseToken(context, who.Token, "the camera is not one of its own", cameraId, missing);
+    }
+
+    /// <summary>Writes the token's use; the refusal when it was revoked or expired while the request was on its way here.</summary>
+    private static IResult? EndedRefusal(HttpContext context, AccessToken token, string? cameraId) =>
+        context.RequestServices.GetRequiredService<AccessTokens>().Use(token) is not null
+            ? null
+            : RefuseToken(context, token, "it was revoked or has expired", cameraId, Refused(NotValid));
+
+    private static IResult RefuseRight(HttpContext context, AccessToken token, AccessAction action, string? cameraId)
+    {
+        TokenRights needed = TokenRightRules.NeededFor(action);
+        string right = TokenRightRules.WireName(needed);
+        context.RequestServices.GetRequiredService<RefusedRights>().Note(token.Id, needed);
+        return RefuseToken(context, token, $"it lacks the right {right}", cameraId, Problems.Of(
+            StatusCodes.Status403Forbidden,
+            Problems.TokenRightMissing,
+            "This token lacks a right",
+            $"The token was not given the right {right}. A token's rights never change: an administrator can make a new one that has it.",
+            extensions: new Dictionary<string, object?> { ["right"] = right }));
     }
 
     private const string NotValid = "The token is not valid. It may have been revoked.";
@@ -257,6 +338,9 @@ public static class TokenGate
 
     /// <summary>A route marked for tokens.</summary>
     public sealed class AcceptsTokenMetadata;
+
+    /// <summary>A route for tokens alone, with the action the token needs the right to; null when any live token may call it.</summary>
+    public sealed record TokenRouteMetadata(AccessAction? Action);
 
     /// <summary>The live token a request came with, and who it acts for.</summary>
     private sealed record LetIn(AccessToken Token, Principal Principal);

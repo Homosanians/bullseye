@@ -1455,6 +1455,33 @@ public static class ControlApp
         });
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
+
+        // A key file of its own, made for the first program: a cursor is sealed with every message, and the cameras' key is not worn by that.
+        builder.Services.AddSingleton(services => Integration.EventCursors.Load(
+            Path.Combine(options.Keys, Integration.EventCursors.KeyFileName),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(Integration.StreamPing.Default);
+        builder.Services.AddSingleton(services => Integration.ProgramLimits.Follow(services.GetRequiredService<SettingsStore>()));
+        builder.Services.AddSingleton<Integration.TokenBudget>();
+        builder.Services.AddSingleton<Integration.ProgramStreams>();
+        builder.Services.AddSingleton<Integration.IntegrationStream>();
+        builder.Services.AddSingleton<Integration.ProgramPictures>();
+        builder.Services.AddSingleton<Integration.ProgramReads>();
+
+        // Who or what a module recognised, for programs. Which module that is, is found by what it declares and never by its id. The code that reads
+        // a face's name is the faces' own, though, and is named here, where the host is put together: the API itself knows neither. A module of
+        // read text that declares no feature has no rule for who is told, and registers nothing.
+        builder.Services.AddSingleton(services =>
+        {
+            ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+            return new Integration.EventSubjects([.. registry.All.SelectMany(module =>
+                (module.Tier2?.Kind == FaceSightingStore.Kind ? new Faces.FaceSubjects(module, services.GetRequiredService<IdentityStore>())
+                    : module is { Tier2: { Text: true, Event: not null }, UserAccess: { } access } ? new Tier2.ReadSubjects(module, access.ToFeature())
+                    : (Integration.IEventSubjects?)null) is { } subjects
+                    ? new[] { new Integration.RegisteredSubjects(subjects, () => ModuleGate.IsOn(services, registry, module)) }
+                    : [])]);
+        });
         builder.Services.AddSingleton(services => new HomeAway.ModeClock(
             services.GetRequiredService<ModeStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1572,6 +1599,12 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<SeenKindStore>(),
             services.GetRequiredService<BasicNotificationSubscriptions>()));
+        builder.Services.AddSingleton(services => new EventJournalMark(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new EventLogPurge(
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -1740,62 +1773,11 @@ public static class ControlApp
             }
         });
         builder.Services.AddExceptionHandler<RequestFailureHandler>();
-        builder.Services.AddOpenApi("v1", openApi =>
+        builder.Services.AddOpenApi("v1", DescribeApi);
+        builder.Services.AddOpenApi(Integration.IntegrationApi.DocumentName, openApi =>
         {
-            openApi.AddDocumentTransformer((document, _, _) =>
-            {
-                // The same document whatever address it was asked at, so the checked-in copy is stable.
-                document.Info.Title = "Bullseye API";
-                document.Info.Version = "v1";
-                document.Servers = [];
-                return Task.CompletedTask;
-            });
-            openApi.AddSchemaTransformer((schema, context, _) =>
-            {
-                // Times are written by UtcMillisecondsConverter, which the generator cannot see into: still ISO 8601 strings.
-                Type type = context.JsonTypeInfo.Type;
-                if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
-                {
-                    schema.Type = type == typeof(DateTimeOffset) ? Microsoft.OpenApi.JsonSchemaType.String : Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
-                    schema.Format = "date-time";
-                }
-
-                return Task.CompletedTask;
-            });
-            openApi.AddOperationTransformer(async (operation, context, cancellation) =>
-            {
-                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
-                {
-                    operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
-                    {
-                        Required = body.Required,
-                        Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
-                        {
-                            ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
-                        },
-                    };
-                }
-
-                // The old alert rules and feed views routes answer for one release, marked deprecated.
-                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
-                {
-                    operation.Deprecated = true;
-                }
-
-                // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
-                foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
-                {
-                    operation.Parameters ??= [];
-                    operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
-                    {
-                        Name = header.Name,
-                        In = Microsoft.OpenApi.ParameterLocation.Header,
-                        Required = false,
-                        Description = header.Description,
-                        Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
-                    });
-                }
-            });
+            DescribeApi(openApi);
+            Integration.IntegrationDocument.Describe(openApi);
         });
         builder.Services.ConfigureHttpJsonOptions(json =>
         {
@@ -1959,6 +1941,7 @@ public static class ControlApp
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);
+        Integration.IntegrationApi.Map(app);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -1966,6 +1949,65 @@ public static class ControlApp
             .WithMetadata(new Access.FallbackMetadata())
             .ExcludeFromDescription();
         return app;
+    }
+
+    /// <summary>What every OpenAPI document of this host is written with, the app's and the programs'.</summary>
+    private static void DescribeApi(Microsoft.AspNetCore.OpenApi.OpenApiOptions openApi)
+    {
+        openApi.AddDocumentTransformer((document, _, _) =>
+        {
+            // The same document whatever address it was asked at, so the checked-in copy is stable.
+            document.Info.Title = "Bullseye API";
+            document.Info.Version = "v1";
+            document.Servers = [];
+            return Task.CompletedTask;
+        });
+        openApi.AddSchemaTransformer((schema, context, _) =>
+        {
+            // Times are written by UtcMillisecondsConverter, which the generator cannot see into: still ISO 8601 strings.
+            Type type = context.JsonTypeInfo.Type;
+            if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
+            {
+                schema.Type = type == typeof(DateTimeOffset) ? Microsoft.OpenApi.JsonSchemaType.String : Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
+                schema.Format = "date-time";
+            }
+
+            return Task.CompletedTask;
+        });
+        openApi.AddOperationTransformer(async (operation, context, cancellation) =>
+        {
+            if (context.Description.ActionDescriptor.EndpointMetadata.OfType<JsonBody.BodyMetadata>().FirstOrDefault() is { } body)
+            {
+                operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
+                {
+                    Required = body.Required,
+                    Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
+                    {
+                        ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
+                    },
+                };
+            }
+
+            // The old alert rules and feed views routes answer for one release, marked deprecated.
+            if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
+            {
+                operation.Deprecated = true;
+            }
+
+            // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
+            foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
+            {
+                operation.Parameters ??= [];
+                operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+                {
+                    Name = header.Name,
+                    In = Microsoft.OpenApi.ParameterLocation.Header,
+                    Required = false,
+                    Description = header.Description,
+                    Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String },
+                });
+            }
+        });
     }
 
     /// <summary>
@@ -1995,6 +2037,9 @@ public static class ControlApp
 
             // The modules, read and checked now: a manifest that does not pass is logged at start, its module off and failed.
             app.Services.GetRequiredService<ModuleRegistry>();
+
+            // The event journal against its mark, before anything can write an event: a copy put back takes another name now.
+            app.Services.GetRequiredService<EventJournalMark>().Settle();
 
             // The logs database and the events left open by the last run, now: a lock held by another process stops the start.
             app.Services.GetRequiredService<OpenEvents>();

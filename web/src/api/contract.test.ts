@@ -34,6 +34,7 @@ const API_ONLY: readonly string[] = [
   'GET faces/body-matching',
   // Access tokens: an admin makes and manages them through the API, with no screen in the app yet.
   'GET access-tokens',
+  'GET access-tokens/openapi.json',
   'POST access-tokens',
   'PUT access-tokens/{tokenId}/expiry',
   'POST access-tokens/{tokenId}/replacement',

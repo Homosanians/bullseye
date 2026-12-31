@@ -910,6 +910,10 @@ public sealed class RecheckTests : IDisposable
         Assert.NotNull(row.ReviewItemId);
         BoxEvent e = _logs.Events.Find(row.EventId!)!;
         Assert.True(FoundLater.Of(e.Data));
+
+        // It was never live: a program that reads every change finds it, one that follows live does not.
+        Assert.DoesNotContain(_logs.Events.ChangedAfter(0, 1000, live: true).Items, item => item.Event.Id == e.Id);
+        Assert.Contains(_logs.Events.ChangedAfter(0, 1000, live: false).Items, item => item.Event.Id == e.Id);
         Assert.Equal((AnalysisSources.ServerAnalytics, "person", T0.AddSeconds(10), T0.AddSeconds(14)), (e.Source, e.Kind, e.StartUtc, e.EndUtc!.Value));
         RecheckStatus status = _store.Status();
         Assert.Equal((0, 1, 1), (status.Waiting, status.Looked, status.Found));
@@ -921,7 +925,7 @@ public sealed class RecheckTests : IDisposable
     [InlineData(FeedShow.All)]
     public async Task A_recheck_answered_three_days_after_its_moment_is_in_that_days_feed(FeedShow show)
     {
-        // PR 460 review: a past day's feed bounds the id key by its time (FeedStore.IdTimeSlack). A recheck's event and object are made
+        // A past day's feed bounds the id key by its time (EventIds.TimeSlack). A recheck's event and object are made
         // long after their start; their ids still begin with the start, so the day's feed has them.
         QueuedSpan();
         _logs.Time.Advance(TimeSpan.FromDays(3));

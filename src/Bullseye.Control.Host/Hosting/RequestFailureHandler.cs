@@ -37,8 +37,9 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         // Not a failure of this request: the logs database was refused at the start, which its own Error line and health already say.
         if (exception is Store.LogDatabaseRefusedException && !httpContext.Response.HasStarted)
         {
-            // The reason as health says it, without the file's path; the web app puts it in the (i) of "Event log unavailable".
-            string? reason = httpContext.RequestServices.GetService<Store.LogDatabase>()?.Problem;
+            // The reason as health says it, without the file's path; the web app puts it in the (i) of "Event log unavailable". It tells of the
+            // disk and the version of the server, which no right of a token covers, so a program is told only where a person can read it.
+            string? reason = httpContext.Token() is null ? httpContext.RequestServices.GetService<Store.LogDatabase>()?.Problem : null;
             httpContext.Response.Clear();
             await Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.LogsOff, "The event log is unavailable", Sentence(reason))
                 .ExecuteAsync(httpContext)

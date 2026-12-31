@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Security;
@@ -149,7 +148,12 @@ public sealed class MediaTickets
     /// <summary>The signer, and a hash of its key that tells two keys apart without keeping the key twice.</summary>
     private (MediaTicketSigner Signer, byte[] Fingerprint) Load()
     {
-        byte[] key = LoadOrReplace();
+        (byte[] key, string? aside) = KeyFile.LoadOrReplace(_path, _time, KeyLength);
+        if (aside is not null)
+        {
+            ControlLog.TicketKeySetAside(_logger, _path, aside);
+        }
+
         try
         {
             return (new MediaTicketSigner(key, _time), SHA256.HashData(key));
@@ -157,44 +161,6 @@ public sealed class MediaTickets
         finally
         {
             CryptographicOperations.ZeroMemory(key);
-        }
-    }
-
-    private byte[] LoadOrReplace()
-    {
-        try
-        {
-            return KeyFile.LoadOrCreate(_path, KeyLength);
-        }
-        catch (InvalidDataException)
-        {
-            string stamp = _time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
-            string? aside = null;
-            KeyFile.ReplaceWhenStale(
-                _path,
-                current =>
-                {
-                    if (current.Length == KeyLength)
-                    {
-                        return false;
-                    }
-
-                    aside = $"{_path}.unusable-{stamp}";
-                    for (int again = 2; File.Exists(aside); again++)
-                    {
-                        aside = $"{_path}.unusable-{stamp}-{again.ToString(CultureInfo.InvariantCulture)}";
-                    }
-
-                    File.WriteAllBytes(aside, current);
-                    return true;
-                },
-                () => RandomNumberGenerator.GetBytes(KeyLength));
-            if (aside is not null)
-            {
-                ControlLog.TicketKeySetAside(_logger, _path, aside);
-            }
-
-            return KeyFile.LoadOrCreate(_path, KeyLength);
         }
     }
 }

@@ -206,7 +206,7 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
 
         // Written by the store, which throws when the write fails: B is never removed while an event still names them.
         BoxEvent revised = face with { Data = data };
-        events.Update(revised);
+        events.Update(revised, past: true);
         bus?.Publish(new EventChange(revised, EventPhase.Updated) { Quiet = true });
     }
 

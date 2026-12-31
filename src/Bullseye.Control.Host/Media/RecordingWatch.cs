@@ -52,6 +52,15 @@ public sealed class RecordingWatch
         return new Unsubscriber(this, listener);
     }
 
+    /// <summary>True while a stream of the camera is known to be writing; false also while that is not known yet.</summary>
+    public bool IsWriting(string cameraId)
+    {
+        lock (_gate)
+        {
+            return _streams.Any(stream => stream.Value.Writing == true && string.Equals(stream.Key.Camera, cameraId, StringComparison.Ordinal));
+        }
+    }
+
     /// <summary>Compares a status with the last ones and tells what started and what stopped writing.</summary>
     public IReadOnlyList<RecordingChange> Observe(Wire.StatusReply status, DateTimeOffset at)
     {

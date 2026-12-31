@@ -417,14 +417,14 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             command.Parameters.AddWithValue("$before", before);
         }
 
-        // The start is the exact test; the same time, IdTimeSlack wider, is a range of the id key (no table has an index on its start), so a
+        // The start is the exact test; the same time, EventIds.TimeSlack wider, is a range of the id key (no table has an index on its start), so a
         // past day reads its own rows rather than every row since it.
         if (query.From is { } from)
         {
             where.Add($"{start} >= $from");
             where.Add($"{id} >= $fromId");
             command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$fromId", EventIds.Prefix(from - IdTimeSlack));
+            command.Parameters.AddWithValue("$fromId", EventIds.NoneBelow(from));
         }
 
         if (query.To is { } to)
@@ -432,7 +432,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add($"{start} < $to");
             where.Add($"{id} < $toId");
             command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$toId", EventIds.Prefix(to + IdTimeSlack));
+            command.Parameters.AddWithValue("$toId", EventIds.AllBelow(to));
         }
 
         if (query.TimeOfDay is { } window)
@@ -543,13 +543,6 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         FeedRow last = found[^1];
         return (found, (last.Urgency == FeedFilter.UrgencyName(NoticeLevel.Critical) ? CriticalCursor : NormalCursor) + last.Id);
     }
-
-    /// <summary>
-    /// How far an id's time may be from its row's start: a <c>from</c> or <c>to</c> is also a range of the id key, this much wider either
-    /// side, and the start is the exact test. Ids are made from the start (events, objects and alert rows alike), so the
-    /// margin is spare; an hour of rows costs little to read past.
-    /// </summary>
-    internal static readonly TimeSpan IdTimeSlack = TimeSpan.FromHours(1);
 
     private const string CriticalCursor = "u:";
     private const string NormalCursor = "n:";

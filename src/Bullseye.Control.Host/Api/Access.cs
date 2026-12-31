@@ -15,7 +15,8 @@ namespace Bullseye.Control.Host.Api;
 /// The OpenAPI document, the one route outside <c>/api</c>, states <see cref="AccessAction.ChangeSystemSettings"/>: admins only.</item>
 /// <item>A request with <c>Authorization: Bearer</c> is an access token's: <see cref="TokenGate"/> refuses it on every route but those marked
 /// <see cref="TokenGate.AcceptsToken"/>. On those this gate lets a live one through, and <see cref="RequireAccess"/> decides for it as for a
-/// user, with <see cref="TokenGate.TokenPrincipal"/>. No other filter here knows of tokens, so each refuses them.</item>
+/// user, with <see cref="TokenGate.TokenPrincipal"/>. No other filter here knows of tokens, so each refuses them. The routes for programs
+/// (<see cref="TokenGate.RequireToken"/>) are the other way round: they know tokens alone.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a
 /// camera, the route's <c>id</c>. With one admin user the answer is yes, but

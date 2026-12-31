@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace Bullseye.Security;
@@ -65,6 +66,61 @@ public static class KeyFile
         int found = key.Length;
         CryptographicOperations.ZeroMemory(key);
         throw new InvalidDataException($"The key file {full} holds {found} bytes, not {length}. It is left as it is; restore it from a backup or remove it to make a new key.");
+    }
+
+    /// <summary>
+    /// The key in the file at <paramref name="path"/>, made first when there is no such file, for a key whose loss costs little: a file that
+    /// is not a key (another length) is copied to <c>&lt;path&gt;.unusable-&lt;ms&gt;</c> and replaced, under the file's own lock, so that
+    /// two processes that find it damaged at once replace it once.
+    /// </summary>
+    /// <returns>The key, and where the file that was not one is now; null when none was set aside by this call.</returns>
+    /// <exception cref="IOException">The file could not be read or written, or the lock beside it stayed taken.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file may not be read or written.</exception>
+    public static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length = 32) => LoadOrReplace(path, time, length, LoadOrCreate);
+
+    /// <param name="load">How the file is read: <see cref="LoadOrCreate"/>, but for a test whose file cannot be read a second time.</param>
+    internal static (byte[] Key, string? SetAside) LoadOrReplace(string path, TimeProvider time, int length, Func<string, int, byte[]> load)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(load);
+        try
+        {
+            return (load(path, length), null);
+        }
+        catch (InvalidDataException)
+        {
+            string stamp = time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+            string? aside = null;
+            byte[] made = [];
+            bool replaced = ReplaceWhenStale(
+                path,
+                current =>
+                {
+                    if (current.Length == length)
+                    {
+                        return false;
+                    }
+
+                    aside = $"{path}.unusable-{stamp}";
+                    for (int again = 2; File.Exists(aside); again++)
+                    {
+                        aside = $"{path}.unusable-{stamp}-{again.ToString(CultureInfo.InvariantCulture)}";
+                    }
+
+                    File.WriteAllBytes(aside, current);
+                    return true;
+                },
+                () =>
+                {
+                    // A copy: what is given to be written is wiped afterwards.
+                    byte[] key = RandomNumberGenerator.GetBytes(length);
+                    made = [.. key];
+                    return key;
+                });
+
+            // The key just written is not read back: were that to fail, nobody would learn where the old file is now.
+            return (replaced ? made : load(path, length), aside);
+        }
     }
 
     /// <summary>

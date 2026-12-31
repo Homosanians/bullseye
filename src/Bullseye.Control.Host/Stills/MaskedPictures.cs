@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Stills;
 
@@ -45,7 +46,14 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
     /// The picture at <paramref name="path"/>, cut from <paramref name="window"/> of a frame of <paramref name="cameraId"/> (the whole
     /// frame when null), as a viewer is given it: the masks laid over the part of it they reach, the file as it is when none does.
     /// </summary>
-    public async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation)
+    public Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation) =>
+        GetAsync(cameraId, path, window, null, cancellation);
+
+    /// <summary>
+    /// The picture for a caller that has only <paramref name="places"/> to make pictures in: one whose masked copy is not kept yet is made once it
+    /// has a place, and is <see cref="MaskedPicture.Busy"/> when none comes free.
+    /// </summary>
+    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, Places? places, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(path);
@@ -79,6 +87,12 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return new MaskedPicture.Unavailable();
+        }
+
+        using IDisposable? held = places is null ? null : await places.EnterAsync(cancellation).ConfigureAwait(false);
+        if (places is not null && held is null)
+        {
+            return new MaskedPicture.Busy();
         }
 
         switch (await encoder.MaskAsync(jpeg, address, cancellation).ConfigureAwait(false))

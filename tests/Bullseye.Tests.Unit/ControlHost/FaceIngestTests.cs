@@ -304,6 +304,44 @@ public sealed class FaceIngestTests : IDisposable
         public void Dispose() => _subscription.Dispose();
     }
 
+    [Theory]
+    [InlineData(Tier2Classes.Reindex)]
+    [InlineData(Tier2Classes.Catchup)]
+    public void A_face_read_from_old_footage_is_no_live_change_of_the_journal(string klass)
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        long before = _harness.Events.Changes().Last;
+
+        // It makes the event of an unknown face; then the face is enrolled, and read again it is given its name.
+        _faces.Accept(job with { Klass = klass }, Reply(job, Crop(Ann)));
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Empty(_harness.Events.ChangedAfter(before, 100, live: true).Items);
+        Assert.Equal(face.Id, Assert.Single(_harness.Events.ChangedAfter(before, 100, live: false).Items).Event.Id);
+        long made = _harness.Events.Changes().Last;
+        (string ann, _) = Enrol(Ann, "Ann", onList: false);
+        _faces.Accept(job with { Klass = klass }, Reply(job, Crop(Ann)));
+
+        Assert.Equal(ann, Assert.Single(FaceEvents()).Data[FaceIngest.IdentityData]);
+        Assert.Empty(_harness.Events.ChangedAfter(before, 100, live: true).Items);
+        Assert.Equal(face.Id, Assert.Single(_harness.Events.ChangedAfter(made, 100, live: false).Items).Event.Id);
+    }
+
+    [Fact]
+    public void A_first_name_is_a_live_change_of_the_journal_and_a_name_overturned_is_not()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        long before = _harness.Events.Changes().Last;
+        Tier2QueuedJob second = NamedThenSecondPass();
+        string face = Assert.Single(FaceEvents()).Id;
+        Assert.Contains(_harness.Events.ChangedAfter(before, 100, live: true).Items, item => item.Event.Id == face);
+        long told = _harness.Events.Changes().Last;
+
+        _faces.Accept(second, Reply(second, Crop(Stranger), Crop(Stranger), Crop(Stranger)));
+
+        Assert.DoesNotContain(_harness.Events.ChangedAfter(told, 100, live: true).Items, item => item.Event.Id == face);
+        Assert.Contains(_harness.Events.ChangedAfter(told, 100, live: false).Items, item => item.Event.Id == face);
+    }
+
     [Fact]
     public void A_face_decided_after_its_person_was_deleted_names_no_one()
     {

@@ -670,6 +670,19 @@ public sealed class LogDatabase : IDisposable
         DROP INDEX IF EXISTS tier2_jobs_next;
         DROP INDEX IF EXISTS tier2_jobs_by_module;
         """,
+
+        // Every change of an event takes the next number, so a program that lost its connection goes on after the last one it has. An event
+        // keeps the number of its last change of any kind, and of the last one that was no correction of the past. The last number given is
+        // kept apart from the events: once the newest are deleted it cannot be told from them. The journal's random name says whose numbers they
+        // are. Events from before have none (zero), so the indexes begin empty.
+        """
+        ALTER TABLE events ADD COLUMN change INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE events ADD COLUMN live_change INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX events_changes ON events (change) WHERE change > 0 AND weak = 0;
+        CREATE INDEX events_live_changes ON events (live_change) WHERE live_change > 0 AND weak = 0;
+        CREATE TABLE event_changes (journal TEXT NOT NULL, last INTEGER NOT NULL);
+        INSERT INTO event_changes (journal, last) VALUES (lower(hex(randomblob(16))), 0);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

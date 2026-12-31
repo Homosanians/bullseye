@@ -255,7 +255,7 @@ public static class ZonesApi
         long? atMs;
         try
         {
-            atMs = await NewestClosedKeyframeAsync(media, id, time.GetUtcNow(), context.RequestAborted).ConfigureAwait(false);
+            (atMs, _) = await NewestClosedKeyframeAsync(media, id, Wire.StreamRole.Sub, time.GetUtcNow(), context.RequestAborted).ConfigureAwait(false);
         }
         catch (MediaUnavailableException)
         {
@@ -278,44 +278,46 @@ public static class ZonesApi
     }
 
     /// <summary>
-    /// The last millisecond of the newest closed sub-stream segment, the moment whose keyframe at or before it is that segment's last;
-    /// null when there is none. The newest footage is found with the footage lookup before now (however long ago it was), then the
-    /// segments near its end are listed and the open one is passed over. When the newest stretch holds only the open segment, the
-    /// stretch before it is looked at once more.
+    /// The last millisecond of the newest closed segment of a stream, the moment whose keyframe at or before it is that segment's last;
+    /// null when there is none, with whether one is being written. The newest footage is found with the footage lookup before now
+    /// (however long ago it was), then the segments near its end are listed and the open one is passed over. When the newest stretch
+    /// holds only the open segment, the stretch before it is looked at once more.
     /// </summary>
-    internal static async Task<long?> NewestClosedKeyframeAsync(IMediaCore media, string camera, DateTimeOffset now, CancellationToken cancellation)
+    internal static async Task<NewestKeyframe> NewestClosedKeyframeAsync(IMediaCore media, string camera, Wire.StreamRole role, DateTimeOffset now, CancellationToken cancellation)
     {
         long before = now.ToUnixTimeMilliseconds();
+        bool writing = false;
         for (int lookup = 0; lookup < 2; lookup++)
         {
             Wire.FootageReply footage = await media.GetPreviousFootageAsync(
-                new Wire.PreviousFootageRequest { CameraId = camera, Role = Wire.StreamRole.Sub, BeforeUnixMs = before, Count = 1 },
+                new Wire.PreviousFootageRequest { CameraId = camera, Role = role, BeforeUnixMs = before, Count = 1 },
                 cancellation).ConfigureAwait(false);
             if (footage.Ranges.Count == 0)
             {
-                return null;
+                return new NewestKeyframe(null, writing);
             }
 
             Wire.TimeRange range = footage.Ranges[^1];
             long from = Math.Max(range.StartUnixMs, range.EndUnixMs - (long)ClosedSegmentWindow.TotalMilliseconds);
             Wire.SegmentsReply segments = await media.ListSegmentsAsync(
                 // A picture to draw zones on: the newest closed segment the index holds is as good as any while it is rebuilt.
-                new Wire.SegmentsRequest { CameraId = camera, Role = Wire.StreamRole.Sub, FromUnixMs = from, ToUnixMs = range.EndUnixMs, AcceptIncomplete = true },
+                new Wire.SegmentsRequest { CameraId = camera, Role = role, FromUnixMs = from, ToUnixMs = range.EndUnixMs, AcceptIncomplete = true },
                 cancellation).ConfigureAwait(false);
+            writing |= segments.Segments.Any(segment => segment.Open);
             if (segments.Segments.Where(segment => !segment.Open).MaxBy(segment => segment.StartUnixMs) is { } closed)
             {
-                return closed.StartUnixMs + Math.Max(0, closed.DurationMs - 1);
+                return new NewestKeyframe(closed.StartUnixMs + Math.Max(0, closed.DurationMs - 1), writing);
             }
 
             if (segments.Segments.Where(segment => segment.Open).MinBy(segment => segment.StartUnixMs) is not { } open || open.StartUnixMs >= before)
             {
-                return null;
+                return new NewestKeyframe(null, writing);
             }
 
             before = open.StartUnixMs;
         }
 
-        return null;
+        return new NewestKeyframe(null, writing);
     }
 
     /// <summary>
@@ -354,3 +356,6 @@ public static class ZonesApi
             model.MinBoxHeight,
             model.Color);
 }
+
+/// <summary>The newest keyframe a picture can be made of; null when there is none, and then <paramref name="Writing"/> says whether one is on its way.</summary>
+internal readonly record struct NewestKeyframe(long? AtMs, bool Writing);

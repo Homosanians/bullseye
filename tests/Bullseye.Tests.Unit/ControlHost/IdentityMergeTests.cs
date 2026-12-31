@@ -443,6 +443,18 @@ public sealed class IdentityMergeTests : IDisposable
     }
 
     [Fact]
+    public void The_events_it_rewrites_are_corrections_of_the_past_in_the_journal()
+    {
+        long before = _logs.Events.Changes().Last;
+
+        Merge();
+
+        Assert.Empty(_logs.Events.ChangedAfter(before, 100, live: true).Items);
+        string[] faces = [EnrichmentIngest.EventIdOf(Module, "namedB"), EnrichmentIngest.EventIdOf(Module, "suggestB")];
+        Assert.Equal(faces.Order(StringComparer.Ordinal), _logs.Events.ChangedAfter(before, 100, live: false).Items.Select(item => item.Event.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void The_rewritten_events_are_told_quietly()
     {
         var told = new List<Bullseye.Control.Domain.Events.EventChange>();

@@ -11,6 +11,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
+using Bullseye.Tests.Unit.ControlHost.Integration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -29,8 +30,11 @@ public sealed class ModeTokensTests
     private const string Modes = "api/v1/modes";
     private const string Active = "api/v1/modes/active";
 
-    /// <summary>The routes a token may call; every other one refuses it.</summary>
+    /// <summary>The app's own routes a token may call; every other one of the app refuses it.</summary>
     private static readonly string[] TokenRoutes = ["GET api/v1/modes", "PUT api/v1/modes/active", "DELETE api/v1/modes/active"];
+
+    /// <summary>The routes for programs, with the right each needs.</summary>
+    private static readonly Dictionary<string, TokenRights> ForPrograms = RoutesTests.Routes.ToDictionary(route => route.Route, route => route.Needs);
 
     private static readonly string[] SwitchOnly = ["live", "switchMode"];
 
@@ -86,7 +90,7 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
-    public async Task ExactlyTheThreeModeRoutesAcceptAToken()
+    public async Task ExactlyTheThreeModeRoutesAndThoseForProgramsAcceptAToken()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         string[] marked =
@@ -97,7 +101,7 @@ public sealed class ModeTokensTests
                 .Order(StringComparer.Ordinal),
         ];
 
-        Assert.Equal(TokenRoutes.Order(StringComparer.Ordinal), marked);
+        Assert.Equal(TokenRoutes.Concat(ForPrograms.Keys).Order(StringComparer.Ordinal), marked);
     }
 
     [Fact]
@@ -116,7 +120,8 @@ public sealed class ModeTokensTests
         await UsersApiTests.SignInAdminAsync(host, both);
         both.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
 
-        // Every route of the host, open ones and the token routes themselves included: only the three answer the token.
+        // Every route of the host, open ones and the token routes themselves included: of the app's only the three answer the token, and of
+        // those for programs only the one that needs no right and the mode. The others there know the token and name the right it lacks.
         RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
         Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
         foreach (HttpClient client in new[] { keypad, both })
@@ -131,7 +136,7 @@ public sealed class ModeTokensTests
                 }
 
                 using HttpRequestMessage request = RouteRequests.RequestFor(route, "gate");
-                if (TokenRoutes.Contains(key) && request.Method == HttpMethod.Put)
+                if ((TokenRoutes.Contains(key) || ForPrograms.ContainsKey(key)) && request.Method == HttpMethod.Put)
                 {
                     request.Content = JsonContent.Create(new { mode = "away", hold = "schedule" });
                 }
@@ -141,6 +146,16 @@ public sealed class ModeTokensTests
                 {
                     allowed++;
                     Assert.True(response.StatusCode == HttpStatusCode.OK, $"{key} -> {(int)response.StatusCode}, but a token may call it");
+                }
+                else if (ForPrograms.TryGetValue(key, out TokenRights needs))
+                {
+                    bool has = needs is TokenRights.None or TokenRights.SeeMode or TokenRights.SwitchMode;
+                    (HttpStatusCode answered, JsonElement lacks) = await UsersApiTests.ReadAsync(response);
+                    Assert.Equal((key, has ? HttpStatusCode.OK : HttpStatusCode.Forbidden), (key, answered));
+                    if (!has)
+                    {
+                        Assert.Equal(Problems.TokenRightMissing, lacks.GetProperty("type").GetString());
+                    }
                 }
                 else
                 {

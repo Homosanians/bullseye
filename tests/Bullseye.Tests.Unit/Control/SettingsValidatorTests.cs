@@ -473,6 +473,33 @@ public class SettingsValidatorTests
     }
 
     [Theory]
+    [InlineData(SettingPaths.ApiRequestsPerMinute, 10, 6000)]
+    [InlineData(SettingPaths.ApiImagesAtOnce, 1, 8)]
+    [InlineData(SettingPaths.ApiStreamsPerToken, 1, 32)]
+    public void The_limits_of_the_api_for_programs_have_a_least_and_a_most_and_are_the_servers_alone(string path, int least, int most)
+    {
+        foreach (int allowed in new[] { least, most })
+        {
+            Assert.Empty(SettingsValidator.Validate(With(allowed), SettingLayer.Global));
+        }
+
+        foreach (int refused in new[] { least - 1, most + 1 })
+        {
+            SettingProblem problem = Assert.Single(SettingsValidator.Validate(With(refused), SettingLayer.Global));
+            Assert.Equal((path, $"Must be a whole number from {least} to {most}."), (problem.Path, problem.Message));
+        }
+
+        Assert.Equal(path, Assert.Single(SettingsValidator.Validate(With(least), SettingLayer.Camera)).Path);
+
+        SettingsLayer With(int value) => path switch
+        {
+            SettingPaths.ApiRequestsPerMinute => new SettingsLayer { ApiRequestsPerMinute = value },
+            SettingPaths.ApiImagesAtOnce => new SettingsLayer { ApiImagesAtOnce = value },
+            _ => new SettingsLayer { ApiStreamsPerToken = value },
+        };
+    }
+
+    [Theory]
     [InlineData(30, 30)]
     [InlineData(30, 14)]
     [InlineData(1, 1)]

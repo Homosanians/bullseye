@@ -46,20 +46,15 @@ public static class ObjectsApi
             return refused;
         }
 
-        if (row.BestFrameRef is not { } reference || frames.PathOf(reference) is not { } path)
+        // The camera's privacy masks are laid over it on the box: no answer has what is under one.
+        if (await BestFrameOfAsync(row, frames, context.RequestServices.GetService<MaskedPictures>(), null, context.RequestAborted).ConfigureAwait(false) is not { } picture)
         {
             return Problems.Missing("The best frame");
         }
 
         // A better frame can replace it while the object is open.
         context.Response.Headers.CacheControl = "private, no-cache";
-        if (context.RequestServices.GetService<MaskedPictures>() is not { } masked)
-        {
-            return Results.File(path, "image/jpeg");
-        }
-
-        // The camera's privacy masks are laid over it on the box: no answer has what is under one.
-        return await masked.GetAsync(row.CameraId, path, context.RequestAborted).ConfigureAwait(false) switch
+        return picture switch
         {
             MaskedPicture.AsKept kept => Results.File(kept.Path, "image/jpeg"),
             MaskedPicture.Masked made => Results.File(made.Jpeg, "image/jpeg"),
@@ -67,4 +62,13 @@ public static class ObjectsApi
             _ => Problems.Missing("The best frame"),
         };
     }
+
+    /// <summary>
+    /// The object's kept best frame, the whole of what the camera saw, with the camera's privacy masks laid over it; null when none is kept.
+    /// The API for programs shows it with this too, and has places of its own.
+    /// </summary>
+    internal static async Task<MaskedPicture?> BestFrameOfAsync(ObjectRow row, BestFrameStore frames, MaskedPictures? masked, Places? places, CancellationToken cancellation) =>
+        row.BestFrameRef is not { } reference || frames.PathOf(reference) is not { } path ? null
+        : masked is null ? new MaskedPicture.AsKept(path)
+        : await masked.GetAsync(row.CameraId, path, null, places, cancellation).ConfigureAwait(false);
 }

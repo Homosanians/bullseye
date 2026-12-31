@@ -457,8 +457,9 @@ public sealed class LogDatabaseTests
                 "enrichment_text_rows", "enrichment_texts", "enrichment_texts_add", "enrichment_texts_config", "enrichment_texts_content",
                 "enrichment_texts_data", "enrichment_texts_docsize", "enrichment_texts_drop", "enrichment_texts_idx",
                 "enrichments", "enrichments_by_crop", "enrichments_by_key", "enrichments_by_module", "enrichments_by_object",
+                "event_changes",
                 "event_verdicts", "event_verdicts_critical",
-                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_cameras", "events_kinds", "events_open",
+                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_cameras", "events_changes", "events_kinds", "events_live_changes", "events_open",
                 "faces_group_splits", "faces_group_splits_by_object", "faces_group_splits_with_objects",
                 "faces_matched_samples", "faces_matched_samples_by_identity", "faces_matched_samples_with_objects",
                 "faces_not_person", "faces_not_person_by_identity", "faces_not_person_with_objects",
@@ -475,7 +476,7 @@ public sealed class LogDatabaseTests
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(32, LogDatabase.SchemaVersion);
+        Assert.Equal(33, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -603,7 +604,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(32, LogDatabase.SchemaVersion);
+        Assert.Equal(33, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

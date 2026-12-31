@@ -141,7 +141,8 @@ public sealed class OpenEvents
 
     /// <summary>
     /// Keeps one fact with an open event, written to the log so that the next run reads it, and published to no one: bookkeeping such as
-    /// when a camera was last heard, which changes nothing a listener shows. The key cannot be replaced. False when none was open.
+    /// when a camera was last heard, which changes nothing a listener shows, and so no live change of the journal either. The key cannot be replaced.
+    /// False when none was open.
     /// </summary>
     public bool Note(string source, string kind, string? cameraId, string key, string name, string value)
     {
@@ -167,7 +168,7 @@ public sealed class OpenEvents
 
             BoxEvent noted = existing with { Data = new Dictionary<string, string>(existing.Data) { [name] = value } };
             _open[identity] = noted;
-            Write(noted, insert: false);
+            Write(noted, insert: false, past: true);
             return true;
         }
     }
@@ -241,8 +242,9 @@ public sealed class OpenEvents
     /// Keeps an event that is over by the time the box learns of it (an outage of the recorder), and publishes it as started. It is not held
     /// as open. An event of the same id already in the log is kept as it is and published to no one, so a fact reported twice is one event.
     /// </summary>
+    /// <param name="past">Found by reading old footage again: no live change of the journal (<see cref="EventStore.ChangedAfter"/>).</param>
     /// <returns>The event as the log holds it.</returns>
-    public BoxEvent Record(BoxEvent finished)
+    public BoxEvent Record(BoxEvent finished, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(finished);
         lock (_gate)
@@ -252,7 +254,7 @@ public sealed class OpenEvents
                 return held;
             }
 
-            Write(finished, insert: true);
+            Write(finished, insert: true, past);
             _bus.Publish(new EventChange(finished, EventPhase.Started));
             return finished;
         }
@@ -262,9 +264,11 @@ public sealed class OpenEvents
     /// Rewrites a recorded event that is not held as open (a plate read a later pass read better) and publishes it as updated,
     /// with the facts that changed since <paramref name="before"/>.
     /// </summary>
-    /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it.</param>
+    /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it, and it is no live change of
+    /// the journal.</param>
+    /// <param name="past">Old footage read again: no live change of the journal either, while who listens on the bus judges it as any update.</param>
     /// <returns>The event as it is now.</returns>
-    public BoxEvent Revise(BoxEvent before, BoxEvent revised, bool quiet = false)
+    public BoxEvent Revise(BoxEvent before, BoxEvent revised, bool quiet = false, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(revised);
@@ -275,7 +279,7 @@ public sealed class OpenEvents
 
         lock (_gate)
         {
-            Write(revised, insert: false);
+            Write(revised, insert: false, past: quiet || past);
             _bus.Publish(new EventChange(revised, EventPhase.Updated)
             {
                 NewFacts = [.. revised.Data.Where(fact => !before.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
@@ -290,8 +294,9 @@ public sealed class OpenEvents
     /// and publishes it as an enrichment update. Nothing else of the event changes; an open event's held copy takes the part too, so what the
     /// detector writes later keeps it. Nothing is written or published when the part is already so.
     /// </summary>
+    /// <param name="past">From old footage read again: no live change of the journal.</param>
     /// <returns>The event as it is now; null when the log holds no such event.</returns>
-    public BoxEvent? Enrich(string eventId, string key, string? value)
+    public BoxEvent? Enrich(string eventId, string key, string? value, bool past = false)
     {
         ArgumentNullException.ThrowIfNull(eventId);
         ArgumentNullException.ThrowIfNull(key);
@@ -325,7 +330,7 @@ public sealed class OpenEvents
             }
 
             BoxEvent enriched = existing with { Data = data };
-            if (!Write(enriched, insert: false))
+            if (!Write(enriched, insert: false, past))
             {
                 // Not in the log: no one is told of it, and the held copy stays what the log has.
                 return existing;
@@ -343,7 +348,7 @@ public sealed class OpenEvents
 
     /// <summary>
     /// A module's data was deleted: its part leaves every open event too, in the held copy and in the log, so the detector's next write does
-    /// not bring it back. Published to no one.
+    /// not bring it back. Published to no one, and no live change of the journal.
     /// </summary>
     public void DropEnrichment(string key)
     {
@@ -356,7 +361,7 @@ public sealed class OpenEvents
                 data.Remove(key);
                 BoxEvent dropped = open.Value with { Data = data };
                 _open[open.Key] = dropped;
-                Write(dropped, insert: false);
+                Write(dropped, insert: false, past: true);
             }
         }
     }
@@ -429,17 +434,18 @@ public sealed class OpenEvents
     private static DateTimeOffset Latest(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
 
     /// <summary>Writes the event; false when the log did not take it (logged).</summary>
-    private bool Write(BoxEvent e, bool insert)
+    /// <param name="past">Whether the change is no live one (<see cref="EventStore.Insert"/>).</param>
+    private bool Write(BoxEvent e, bool insert, bool past = false)
     {
         try
         {
             if (insert)
             {
-                _store.Insert(e);
+                _store.Insert(e, past);
             }
             else
             {
-                _store.Update(e);
+                _store.Update(e, past);
             }
 
             return true;

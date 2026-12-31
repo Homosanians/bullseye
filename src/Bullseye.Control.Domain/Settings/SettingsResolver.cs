@@ -186,6 +186,9 @@ public static class SettingsResolver
             UpdatesAuto = pass.Value(SettingCatalog.UpdatesAuto, layer => layer.UpdatesAuto, defaults.UpdatesAuto),
             UpdatesWindow = pass.Reference(SettingCatalog.UpdatesWindow, layer => layer.UpdatesWindow, defaults.UpdatesWindow) ?? defaults.UpdatesWindow,
             UpdatesMinAgeDays = pass.Value(SettingCatalog.UpdatesMinAgeDays, layer => layer.UpdatesMinAgeDays, defaults.UpdatesMinAgeDays),
+            ApiRequestsPerMinute = pass.Value(SettingCatalog.ApiRequestsPerMinute, layer => layer.ApiRequestsPerMinute, defaults.ApiRequestsPerMinute),
+            ApiImagesAtOnce = pass.Value(SettingCatalog.ApiImagesAtOnce, layer => layer.ApiImagesAtOnce, defaults.ApiImagesAtOnce),
+            ApiStreamsPerToken = pass.Value(SettingCatalog.ApiStreamsPerToken, layer => layer.ApiStreamsPerToken, defaults.ApiStreamsPerToken),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

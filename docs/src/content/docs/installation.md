@@ -198,6 +198,9 @@ Then add your cameras under **Devices › Add camera**.
 - `plain-http.key` seals the cookies of browsers signed in over
   [plain HTTP](#plain-http-on-the-local-network), and is there only once that was used. Losing it
   signs those browsers out.
+- `event-cursor.key` seals the marks that say how far a [program](./api.md#the-cursor) has read the
+  events, and is there only once a program did. Losing it makes every such mark useless: each
+  answers 410, and the programs read the list of events again.
 
 `logs.sqlite` in `/data` holds the [event log and the audit log](./logs.md), and the faces Bullseye
 has seen. Losing it breaks no feature: the server makes a new, empty one. The event history, the
@@ -206,10 +209,9 @@ ordinary ages. One that is there and cannot be used (a newer release wrote it, o
 never replaced: it is kept as it is, and the logs are off until it is fixed (see
 [the event log](./logs.md#how-long-they-are-kept)).
 
-A `media.key` or `media-ticket.key` that is not a key any more (a bad restore, a hand edit, a disk
-that filled up) is moved aside as `media.key.unusable-<milliseconds>` (or
-`media-ticket.key.unusable-<milliseconds>`) and a new one is made; the log says so. Nothing is
-deleted.
+A `media.key`, `media-ticket.key` or `event-cursor.key` that is not a key any more (a bad restore, a
+hand edit, a disk that filled up) is moved aside as `media.key.unusable-<milliseconds>` (the others
+by their own names) and a new one is made; the log says so. Nothing is deleted.
 
 **The recordings volume.** In `docker-compose.yml`, replace `recordings` under `volumes:` with a
 host path such as `/mnt/video`, owned by user id 1654 (`sudo chown 1654:1654 /mnt/video`): the

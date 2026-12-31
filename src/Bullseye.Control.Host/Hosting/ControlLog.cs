@@ -503,6 +503,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "{Path} did not hold a media ticket key; it was moved to {SetAside} and a new key was made. Tickets signed with the old key are refused until they expire")]
     public static partial void TicketKeySetAside(ILogger logger, string path, string setAside);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} did not hold the key of the event cursors; it was moved to {SetAside} and a new key was made. Programs that read events with a cursor given before read their list again")]
+    public static partial void CursorKeySetAside(ILogger logger, string path, string setAside);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The key of the event cursors, {Path}, could not be read or made: {Problem} A key held in memory is used until the next start; programs that read events with a cursor given under another key read their list again")]
+    public static partial void CursorKeyUnusable(ILogger logger, string path, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The media core refused a media ticket; {Path} was read again (the key changed: {Changed})")]
     public static partial void TicketKeyReloaded(ILogger logger, string path, bool changed);
 
@@ -640,6 +646,15 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
     public static partial void EventStreamOpened(ILogger logger, string user);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The access token {TokenId} asks too often: more than {Limit} requests in a minute")]
+    public static partial void ProgramAsksTooOften(ILogger logger, string tokenId, int limit);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The access token {TokenId} opened a stream of events")]
+    public static partial void ProgramStreamOpened(ILogger logger, string tokenId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A program's stream of events was closed: the events could not be read ({Error})")]
+    public static partial void ProgramStreamFailed(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
@@ -1320,4 +1335,19 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event journal is older than the one that ran here last: it was put back from a copy, or it is new. It has another name now, and programs that follow the events read them anew")]
+    public static partial void EventJournalRenamed(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The mark of the event journal in the control database is not a number. The journal has another name now, and programs that follow the events read them anew")]
+    public static partial void EventJournalMarkUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event journal may be older than the one that ran here last, and could not be given another name ({ErrorType}); it is tried again at the next start. Until then a program that follows the events may miss some")]
+    public static partial void EventJournalNotRenamed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The last number of the event journal could not be marked in the control database ({ErrorType}); it is tried again each hour and at the next start")]
+    public static partial void EventJournalNotMarked(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The numbers of the event journal could not go ahead at this start ({ErrorType}); if the last run lost writes, a program that follows the events may miss some")]
+    public static partial void EventJournalNotAhead(ILogger logger, string errorType);
 }

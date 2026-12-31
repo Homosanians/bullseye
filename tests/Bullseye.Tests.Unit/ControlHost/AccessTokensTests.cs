@@ -854,6 +854,23 @@ public sealed class AccessTokensTests : IDisposable
     }
 
     [Fact]
+    public void The_end_of_a_demoted_admins_tokens_is_told_though_a_listener_of_their_sessions_fails()
+    {
+        _accounts.CreateFirstAdmin("Root", Password);
+        UserRecord ada = Admin("Ada");
+        _accounts.OpenSession(ada.Id);
+        (AccessToken made, _) = Make(by: ada.Id);
+        int told = 0;
+        _accounts.SessionsEnded += () => throw new InvalidOperationException("A socket would not close.");
+        _accounts.TokensRevoked += () => told++;
+
+        Assert.Throws<InvalidOperationException>(() => _accounts.UpdateUser(ada.Id, new UserChange(Role: Role.Viewer)));
+
+        Assert.False(_tokens.IsLive(made.Id));
+        Assert.Equal(1, told);
+    }
+
+    [Fact]
     public void A_camera_that_is_gone_when_the_token_is_written_makes_no_token()
     {
         AddCamera("gate");

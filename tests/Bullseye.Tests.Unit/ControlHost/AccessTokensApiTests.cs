@@ -133,6 +133,7 @@ public sealed class AccessTokensApiTests
         foreach ((HttpClient client, HttpStatusCode refusal) in new[] { (fran, HttpStatusCode.Forbidden), (nobody, HttpStatusCode.Unauthorized) })
         {
             Assert.Equal(refusal, (await client.GetAsync(Tokens)).StatusCode);
+            Assert.Equal(refusal, (await client.GetAsync($"{Tokens}/openapi.json")).StatusCode);
             Assert.Equal(refusal, (await client.PostAsJsonAsync(Tokens, Body("Mine"))).StatusCode);
             Assert.Equal(refusal, (await client.PutAsJsonAsync($"{Tokens}/{id}/expiry", new { expiresInDays = 30 })).StatusCode);
             Assert.Equal(refusal, (await client.PostAsJsonAsync($"{Tokens}/{id}/replacement", Instead("now"))).StatusCode);

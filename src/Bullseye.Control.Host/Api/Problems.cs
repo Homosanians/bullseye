@@ -28,6 +28,22 @@ public static class Problems
 
     /// <summary>A live access token was not given the right the route needs (403); <c>right</c> is that right's name on the wire.</summary>
     public const string TokenRightMissing = "urn:bullseye:problem:token-right-missing";
+
+    /// <summary>
+    /// A program's cursor is no place in the event journal (410): it is of another journal, from after a copy that was put back, or no cursor
+    /// at all. <c>cursor</c> is one to go on from, once the program has read the list again.
+    /// </summary>
+    public const string CursorGone = "urn:bullseye:problem:cursor-gone";
+
+    /// <summary>An access token has as many event streams open as it may (429); <c>Retry-After</c> says when to ask again.</summary>
+    public const string TooManyStreams = "urn:bullseye:problem:too-many-streams";
+
+    /// <summary>An access token has made as many requests in a minute as it may (429); <c>Retry-After</c> says when it may go on.</summary>
+    public const string TooManyRequests = "urn:bullseye:problem:too-many-requests";
+
+    /// <summary>Programs have as many pictures in the making as they may, or the encoder has no place for one more (429, with <c>Retry-After</c>).</summary>
+    public const string TooManyPictures = "urn:bullseye:problem:too-many-pictures";
+
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>

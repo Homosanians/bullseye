@@ -237,6 +237,18 @@ public sealed class IdentityDeletionTests : IDisposable
     }
 
     [Fact]
+    public void The_events_it_rewrites_are_corrections_of_the_past_in_the_journal()
+    {
+        long before = _logs.Events.Changes().Last;
+
+        Delete();
+
+        Assert.Empty(_logs.Events.ChangedAfter(before, 100, live: true).Items);
+        Assert.Equal(ItsSightings.Select(id => EnrichmentIngest.EventIdOf(Module, id)).Order(StringComparer.Ordinal),
+            _logs.Events.ChangedAfter(before, 100, live: false).Items.Select(item => item.Event.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Events_of_its_sightings_remain_as_deleted_identity_without_a_crop()
     {
         long events = Logs("SELECT count(*) FROM events;");

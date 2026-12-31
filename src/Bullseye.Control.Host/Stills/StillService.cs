@@ -98,7 +98,15 @@ public sealed class StillService : IStillReadiness
     /// <param name="stream"><c>main</c> or <c>sub</c>.</param>
     /// <param name="atMs">The moment, in Unix milliseconds.</param>
     /// <param name="widthPx">The picture's width, one of <see cref="StillWidths"/>; each width is a picture of its own.</param>
-    public async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, CancellationToken cancellation)
+    public Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, CancellationToken cancellation) =>
+        GetAsync(viewer, camera, stream, atMs, widthPx, null, cancellation);
+
+    /// <summary>
+    /// The still for a caller that has only <paramref name="places"/> to make pictures in: one that is not kept yet is read and made once
+    /// it has a place, and is <see cref="StillResult.Busy"/> when none comes free. Nobody who asks without them waits for its run: the
+    /// pictures that are kept are all they share.
+    /// </summary>
+    internal async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, Places? places, CancellationToken cancellation)
     {
         if (!StillWidths.IsAllowed(widthPx))
         {
@@ -131,7 +139,7 @@ public sealed class StillService : IStillReadiness
             }
             // 3. The slice and the encoder, made once for all who ask for the same keyframe at the same time (single-flight): the
             // work has its own bounds (the slice and encoder timeouts), so one asker giving up does not stop the others.
-            var key = new Flight(camera, stream, keyframeMs, widthPx);
+            var key = new Flight(camera, stream, keyframeMs, widthPx, places);
             Lazy<Task<StillResult>> flight = _flights.GetOrAdd(key, _ => new Lazy<Task<StillResult>>(() => MakeAsync(key, viewer, atMs)));
             return await flight.Value.WaitAsync(cancellation).ConfigureAwait(false);
         }
@@ -143,7 +151,7 @@ public sealed class StillService : IStillReadiness
         }
     }
 
-    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs, int WidthPx);
+    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs, int WidthPx, Places? Places);
 
     /// <summary>The slice and the encoder for one keyframe; the one run that every waiting asker shares.</summary>
     private async Task<StillResult> MakeAsync(Flight key, string viewer, long atMs)
@@ -151,8 +159,15 @@ public sealed class StillService : IStillReadiness
         string camera = key.Camera;
         string stream = key.Stream;
         CancellationToken cancellation = CancellationToken.None;
+        IDisposable? held = null;
         try
         {
+            if (key.Places is { } places && (held = await places.EnterAsync(cancellation).ConfigureAwait(false)) is null)
+            {
+                _measurements.Refused("busy");
+                return new StillResult.Busy();
+            }
+
             using HttpResponseMessage slice = await AskAsync(camera, stream, atMs, head: false, cancellation).ConfigureAwait(false);
             if (Refusal(slice, camera, stream, atMs) is { } late)
             {
@@ -239,7 +254,9 @@ public sealed class StillService : IStillReadiness
         }
         finally
         {
+            // The flight first: at shutdown the places may be gone, and giving one back then throws.
             _flights.TryRemove(key, out _);
+            held?.Dispose();
         }
     }
 
