@@ -149,6 +149,9 @@ public class SettingsCodecTests
         [SettingPaths.UpdatesAuto] = "\"install\"",
         [SettingPaths.UpdatesMinAgeDays] = "5",
         [SettingPaths.UpdatesWindow] = "\"04:30\"",
+        [SettingPaths.ApiRequestsPerMinute] = "600",
+        [SettingPaths.ApiImagesAtOnce] = "3",
+        [SettingPaths.ApiStreamsPerToken] = "8",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.RetentionCapRegularHq, SettingPaths.RetentionCapRegularLq, SettingPaths.RetentionCapEventHq, SettingPaths.RetentionCapEventLq, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

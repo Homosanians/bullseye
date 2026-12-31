@@ -145,6 +145,9 @@ public class SettingsComparisonTests
         [SettingPaths.UpdatesAuto] = s => s with { UpdatesAuto = UpdateAuto.Install },
         [SettingPaths.UpdatesMinAgeDays] = s => s with { UpdatesMinAgeDays = 5 },
         [SettingPaths.UpdatesWindow] = s => s with { UpdatesWindow = "04:30" },
+        [SettingPaths.ApiRequestsPerMinute] = s => s with { ApiRequestsPerMinute = 600 },
+        [SettingPaths.ApiImagesAtOnce] = s => s with { ApiImagesAtOnce = 3 },
+        [SettingPaths.ApiStreamsPerToken] = s => s with { ApiStreamsPerToken = 8 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

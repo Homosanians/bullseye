@@ -187,6 +187,9 @@ public class SettingsResolverTests
         new(SettingCatalog.UpdatesAuto, (l, n) => l with { UpdatesAuto = n == 2 ? UpdateAuto.Off : UpdateAuto.Install }, s => s.UpdatesAuto, n => n == 2 ? UpdateAuto.Off : UpdateAuto.Install),
         new(SettingCatalog.UpdatesMinAgeDays, (l, n) => l with { UpdatesMinAgeDays = 5 + n }, s => s.UpdatesMinAgeDays, n => 5 + n),
         new(SettingCatalog.UpdatesWindow, (l, n) => l with { UpdatesWindow = $"0{n}:15" }, s => s.UpdatesWindow, n => $"0{n}:15"),
+        new(SettingCatalog.ApiRequestsPerMinute, (l, n) => l with { ApiRequestsPerMinute = 100 + n }, s => s.ApiRequestsPerMinute, n => 100 + n),
+        new(SettingCatalog.ApiImagesAtOnce, (l, n) => l with { ApiImagesAtOnce = 3 + n }, s => s.ApiImagesAtOnce, n => 3 + n),
+        new(SettingCatalog.ApiStreamsPerToken, (l, n) => l with { ApiStreamsPerToken = 5 + n }, s => s.ApiStreamsPerToken, n => 5 + n),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -324,6 +327,9 @@ public class SettingsResolverTests
         Assert.Equal(UpdateAuto.Notify, d.UpdatesAuto);
         Assert.Equal(3, d.UpdatesMinAgeDays);
         Assert.Equal("03:00", d.UpdatesWindow);
+
+        // What an access token may ask of the API for programs.
+        Assert.Equal((120, 2, 4), (d.ApiRequestsPerMinute, d.ApiImagesAtOnce, d.ApiStreamsPerToken));
 
         // Tiles seamless, sub in the grid and main in the large view.
         Assert.True(d.SeamlessTiles);
