@@ -289,10 +289,12 @@ public sealed partial class NotificationDispatcher
                 }
             }
 
-            // Critical before the rest of those that go: a normal notice the break holds must never take the channel from a critical one.
+            // Critical before the rest of those that go, then the ones about someone the filter names: a notice the camera's break holds must
+            // never take the channel from one it does not hold.
             foreach ((Subscription subscription, DeliveryPlan plan) in mine
                 .OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1)
-                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1))
+                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1)
+                .ThenBy(one => AboutFor(user, filters[one.Subscription.FilterId], e) is null ? 1 : 0))
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
@@ -385,7 +387,7 @@ public sealed partial class NotificationDispatcher
                     ? (TimeSpan.Zero, null)
                     : subscription.Break is { } own ? (own, filter.Id) : (_settings.Resolve(held).Settings.NotificationBreakTime, null);
                 bool critical = Urgencies.TimingLevel(subscription, subscription.Level) == NoticeLevel.Critical;
-                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, NamedByBoth(filter, e));
+                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, AboutFor(user, filter, e));
                 if (!decision.Send)
                 {
                     NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
@@ -825,11 +827,21 @@ public sealed partial class NotificationDispatcher
             return notice;
         }
 
-        bool may = ReaderOf(e) is { } module && Reading.Reads(new Domain.Access.Principal(user.ToAccessUser()), module.Id, e.CameraId);
+        bool may = ReadsWho(user, e);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         return NoticeTexts.WhoWasSeen(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may,
             may ? NameOf(NamedByBoth(filter, e) ?? e.Data.GetValueOrDefault(IdentityMatchCondition.DataKey)) : null, may ? CropOf(e) : null);
     }
+
+    /// <summary>Whether this recipient may read that module's reads on the event's camera, and so who it was.</summary>
+    private bool ReadsWho(UserRecord user, BoxEvent e) =>
+        ReaderOf(e) is { } module && Reading.Reads(new Domain.Access.Principal(user.ToAccessUser()), module.Id, e.CameraId);
+
+    /// <summary>
+    /// Whom or what the filter names a notice to this recipient is about, which has a break of its own; null for none, and for one they may not
+    /// see: a notice sent sooner would tell them that someone known was there.
+    /// </summary>
+    private string? AboutFor(UserRecord user, Filter filter, BoxEvent e) => NamedByBoth(filter, e) is { } named && ReadsWho(user, e) ? named : null;
 
     /// <summary>The known thing the filter names that this event names too; null for none.</summary>
     private static string? NamedByBoth(Filter filter, BoxEvent e) =>
