@@ -225,7 +225,7 @@ test("audit filters by user: the user's id is sent, the filter is counted and ke
     expect(sent.some((url) => /\/users$/.test(url))).toBe(true);
   });
 
-  await chooseOption('User', 'Ann', user);
+  await chooseOption('Who', 'Ann', user);
   await waitFor(() => {
     expect(sent.some((url) => url.includes('logs/audit') && url.includes('actor=ann'))).toBe(true);
   });
@@ -242,7 +242,7 @@ test("audit filters by user: the user's id is sent, the filter is counted and ke
 
   // Anyone again asks for every actor, the server's own actions among them.
   const asked = sent.length;
-  await chooseOption('User', 'Anyone', user);
+  await chooseOption('Who', 'Anyone', user);
   await waitFor(() => {
     expect(sent.slice(asked).some((url) => url.includes('logs/audit'))).toBe(true);
   });

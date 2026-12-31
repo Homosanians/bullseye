@@ -1844,6 +1844,7 @@
   "accessTokens": {
     "expiring": "Access token expiring",
     "one": "Access token",
+    "oneActor": "One user or access token",
     "title": "Access tokens",
     "info": "A token lets a home automation, or any other program, use Bullseye without a user's password. It never sees passwords or camera addresses, and never changes settings or deletes footage.",
     "name": "Name",

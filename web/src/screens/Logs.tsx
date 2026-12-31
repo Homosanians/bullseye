@@ -1,5 +1,6 @@
 import { Camera, KeyRound, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -292,9 +293,9 @@ function auditGlyph(entry: AuditEntryModel) {
   return <Glyph icon={Server} word="Server" />;
 }
 
-function actorName(entry: AuditEntryModel): string {
+function actorName(t: TFunction, entry: AuditEntryModel): string {
   if (entry.actorName) return entry.actorName;
-  if (entry.actorKind === 'token') return 'Access token';
+  if (entry.actorKind === 'token') return t('accessTokens.one');
   return entry.actorKind === 'share' ? 'Share link' : 'Server';
 }
 
@@ -400,6 +401,7 @@ export function Logs(props: ScreenProps) {
 }
 
 function LogsView({ path }: ScreenProps) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
   // The filter column sits beside the table from 1024 px, as Search's does; narrower, the table
@@ -468,8 +470,8 @@ function LogsView({ path }: ScreenProps) {
     };
   }, [api]);
 
-  // The audit tab's User filter picks from the box's users; the id goes to the server, so a name's
-  // case never matters. A deleted user is not listed, and the entries do not carry ids.
+  // The audit tab's Who filter picks from the box's users; the id goes to the server, so a name's
+  // case never matters. A deleted user is not listed.
   const [users, setUsers] = useState<UserSummary[]>([]);
   // A link from Settings › API opens the lines of one access token: the tokens give its name.
   const [tokens, setTokens] = useState<AccessToken[]>([]);
@@ -493,16 +495,6 @@ function LogsView({ path }: ScreenProps) {
       current = false;
     };
   }, [api, auditTab]);
-  const userOptions = useMemo(() => {
-    const named = users.map((each) => ({ value: each.id, label: each.name }));
-    // A link's token shows by its name, and an actor the server no longer lists by its id.
-    const token = tokens.find((each) => each.id === filters.actor);
-    const unknown =
-      filters.actor === '' || users.some((each) => each.id === filters.actor)
-        ? []
-        : [{ value: filters.actor, label: token?.name ?? filters.actor }];
-    return [{ value: '', label: 'Anyone' }, ...named, ...unknown];
-  }, [users, tokens, filters.actor]);
 
   const cameraNames = useMemo(
     () => new Map(devices.map((device) => [device.id, device.name])),
@@ -543,6 +535,26 @@ function LogsView({ path }: ScreenProps) {
             .then((items) => ({ items })),
     (entry) => auditKept(entry, filters, cameraName),
   );
+  // Whose lines are listed: a user or, by a link from Settings › API, an access token. One that is gone is in no list any more,
+  // and its lines, all of that one, still give its name.
+  const namedInLines =
+    filters.actor === '' || audit.state.status !== 'ready'
+      ? undefined
+      : audit.state.rows.find((entry) => entry.actorName)?.actorName;
+  const actorOptions = useMemo(() => {
+    const named = users.map((each) => ({ value: each.id, label: each.name }));
+    const token = tokens.find((each) => each.id === filters.actor);
+    const linked =
+      filters.actor === '' || users.some((each) => each.id === filters.actor)
+        ? []
+        : [
+            {
+              value: filters.actor,
+              label: token?.name ?? namedInLines ?? t('accessTokens.oneActor'),
+            },
+          ];
+    return [{ value: '', label: 'Anyone' }, ...named, ...linked];
+  }, [users, tokens, filters.actor, namedInLines, t]);
 
   const freshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // New events are announced together, as a count, once they stop coming for a moment.
@@ -799,13 +811,13 @@ function LogsView({ path }: ScreenProps) {
               setFilters((last) => ({ ...last, outcomes: toggled(last.outcomes, value) }));
             }}
           />
-          {/* One user at a time: the server takes one actor. */}
-          <Collapsible title="User" defaultOpen className={logStyles.logTypes}>
+          {/* One at a time, a user or an access token: the server takes one actor. */}
+          <Collapsible title="Who" defaultOpen className={logStyles.logTypes}>
             <Group>
               <Select
-                label="User"
+                label="Who"
                 hideLabel
-                options={userOptions}
+                options={actorOptions}
                 value={filters.actor}
                 onChange={(event) => {
                   setFilters((last) => ({ ...last, actor: event.target.value }));
@@ -922,7 +934,12 @@ function LogsView({ path }: ScreenProps) {
           </span>
         ),
       },
-      { key: 'who', header: 'Who', width: 140, render: (entry) => <span>{actorName(entry)}</span> },
+      {
+        key: 'who',
+        header: 'Who',
+        width: 140,
+        render: (entry) => <span>{actorName(t, entry)}</span>,
+      },
       {
         key: 'description',
         header: 'Description',
@@ -941,7 +958,7 @@ function LogsView({ path }: ScreenProps) {
         render: (entry) => <time dateTime={entry.at}>{formatWhen(entry.at, now)}</time>,
       },
     ],
-    [now],
+    [now, t],
   );
 
   // An empty list is an EmptyState (patterns/feedback.md, Empty): one line, and Clear filters
@@ -1006,7 +1023,7 @@ function LogsView({ path }: ScreenProps) {
                 {entry.count > 1 && ` (${entry.count} times)`}
               </span>
               <span className={logStyles.logCardMeta}>
-                <span>{actorName(entry)}</span>
+                <span>{actorName(t, entry)}</span>
                 <time dateTime={entry.at}>{formatWhen(entry.at, now)}</time>
               </span>
             </li>
