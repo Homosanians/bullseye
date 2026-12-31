@@ -95,23 +95,25 @@ The computer that runs the program must trust the server's certificate.
 Bullseye makes its own certificate at first, signed by an authority of its own that no computer knows. A program then
 stops before it sends anything, and the dialog goes on waiting. Give the program that authority:
 
-1. Open `https://<your server>/api/v1/network/ca.crt` in a browser and save `bullseye-ca.crt`. Nobody has to be signed in.
-2. [Compare its fingerprint](./notifications.md#the-servers-own-certificate-authority) with the one under
-   **Settings › Network**.
-3. Turn it into the text form that most programs read, and name it in the command.
+1. Open `https://<your server>/api/v1/network/ca.pem` in a browser and save `bullseye-ca.pem`. Nobody has to be signed in.
+2. Read its fingerprint, and compare it with the one under **Settings › Network › Certificate for phones** on a computer that
+   already trusts the server, or with the one in the server's log. It is the same certificate that
+   [phones install](./notifications.md#the-servers-own-certificate-authority), as text.
+3. Name the file in the command.
 
 On Linux and macOS:
 
 ```sh
-openssl x509 -inform der -in bullseye-ca.crt -out bullseye-ca.pem
+openssl x509 -in bullseye-ca.pem -noout -fingerprint -sha256
 curl --cacert bullseye-ca.pem https://192.0.2.20/api/integration/v1/me \
   -H "Authorization: Bearer <token>"
 ```
 
-On Windows, in PowerShell or the command prompt:
+On Windows, in PowerShell or the command prompt (the fingerprint is the line **Cert Hash(sha256)**, without
+colons):
 
 ```powershell
-certutil -encode bullseye-ca.crt bullseye-ca.pem
+certutil -dump bullseye-ca.pem
 curl.exe --cacert bullseye-ca.pem --ssl-revoke-best-effort -H "Authorization: Bearer <token>" https://192.0.2.20/api/integration/v1/me
 ```
 
