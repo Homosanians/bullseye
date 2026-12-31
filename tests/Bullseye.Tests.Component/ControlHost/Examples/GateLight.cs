@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,38 +20,23 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
     /// <summary>An event is news for this long after its start, by the clock of the server.</summary>
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(1);
 
+    /// <summary>What is not done by then is given up, so that it holds up nothing that comes after it.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
     /// <summary>The server sends something every 30 seconds at least. After this long without a word the line is dead.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
 
-    private readonly Channel<string> _work = Channel.CreateUnbounded<string>();
+    private readonly Channel<Vehicle> _work = Channel.CreateUnbounded<Vehicle>();
     private readonly Dictionary<string, DateTimeOffset> _taken = [];
     private string? _cursor;
 
-    /// <summary>Runs until it is stopped. Throws when the server refuses the token, or when the work fails.</summary>
+    /// <summary>Runs until it is stopped. Throws when the server does not let it in, and then does nothing more of what still waits.</summary>
     public async Task RunAsync(CancellationToken stop)
-    {
-        using var ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        Task reading = ReadAsync(ended.Token);
-        try
-        {
-            // The work is done here, beside the reading. A program that works while it should read is cut off when it is too slow.
-            await foreach (string eventId in _work.Reader.ReadAllAsync(ended.Token))
-            {
-                await onVehicle(eventId, ended.Token);
-            }
-
-            await reading;
-        }
-        finally
-        {
-            await ended.CancelAsync();
-        }
-    }
-
-    private async Task ReadAsync(CancellationToken stop)
     {
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        Task work = WorkAsync(ended.Token);
         try
         {
             while (true)
@@ -60,7 +46,34 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
         }
         finally
         {
+            await ended.CancelAsync();
             _work.Writer.Complete();
+            await work;
+        }
+    }
+
+    /// <summary>Does the work, beside the reading: a program that works while it should read is cut off when it is too slow.</summary>
+    private async Task WorkAsync(CancellationToken ended)
+    {
+        await foreach (Vehicle vehicle in _work.Reader.ReadAllAsync(CancellationToken.None))
+        {
+            // Asked again, because it may have waited here behind other work.
+            if (ended.IsCancellationRequested || vehicle.Age + Stopwatch.GetElapsedTime(vehicle.Read) >= Fresh)
+            {
+                continue;
+            }
+
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(ended);
+            patience.CancelAfter(Patience);
+            try
+            {
+                await onVehicle(vehicle.EventId, patience.Token).WaitAsync(patience.Token);
+            }
+            catch (Exception error)
+            {
+                // The next vehicle may fare better.
+                Console.Error.WriteLine($"Event {vehicle.EventId}: {error.Message}");
+            }
         }
     }
 
@@ -92,8 +105,9 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
 
         switch (socket.HttpStatusCode)
         {
-            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
-                throw new InvalidOperationException($"Bullseye refuses the token ({(int)socket.HttpStatusCode}).");
+            case HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound:
+                // Asking again would change nothing. A request for /me with the same token is answered in words.
+                throw new InvalidOperationException($"Bullseye does not let this program in ({(int)socket.HttpStatusCode}).");
             case HttpStatusCode.Gone:
                 // The cursor is good no more. This program goes on from now. One that keeps a list of events reads the list again first.
                 _cursor = null;
@@ -136,7 +150,7 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
             && message.At - vehicle.Start < Fresh
             && _taken.TryAdd(vehicle.Id, vehicle.Start))
         {
-            _work.Writer.TryWrite(vehicle.Id);
+            _work.Writer.TryWrite(new Vehicle(vehicle.Id, message.At - vehicle.Start, Stopwatch.GetTimestamp()));
         }
 
         // An event comes again each time it changes. Once it is a minute old its start keeps it out, and its id can be forgotten.
@@ -148,6 +162,9 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
             }
         }
     }
+
+    /// <summary>A vehicle to do something about: how old its event was by the server's clock, and when that was read by this computer's.</summary>
+    private sealed record Vehicle(string EventId, TimeSpan Age, long Read);
 
     // Only what this program needs. It passes over fields it does not know, so a later version of Bullseye may add some.
     private sealed record Message(string Type, DateTimeOffset At, string Cursor, Event? Event, bool Replayed);

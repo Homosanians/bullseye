@@ -48,7 +48,7 @@ public sealed record IntegrationEvent(
 /// <param name="Text">The person's name, the plate's text.</param>
 public sealed record EventSubject(string Kind, string Text);
 
-/// <summary>A message of the stream.</summary>
+/// <summary>A message of the stream. The document for programs holds it by this name.</summary>
 /// <param name="Type"><c>hello</c> first, <c>event</c>, <c>live</c> once what was missed has been sent, <c>heartbeat</c> when nothing was to say.</param>
 /// <param name="At">The server's time as it was sent.</param>
 /// <param name="Cursor">Where to go on from when the line is cut after this message.</param>

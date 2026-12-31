@@ -70,12 +70,12 @@ public static class TokenGate
             throw new ArgumentException("No token may do this, so the route would let nobody in.", nameof(action));
         }
 
-        return route
+        route
             .AcceptsToken()
             .WithMetadata(new TokenRouteMetadata(action))
             .AddEndpointFilter(async (context, next) => RightRefusal(context.HttpContext, action) ?? await next(context).ConfigureAwait(false))
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        return action is null ? route : route.ProducesProblem(StatusCodes.Status403Forbidden);
     }
 
     /// <summary>

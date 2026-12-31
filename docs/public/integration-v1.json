@@ -15,6 +15,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -42,16 +50,6 @@
                 }
               }
             }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -65,6 +63,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -116,20 +122,25 @@
           {
             "name": "from",
             "in": "query",
+            "description": "Only events that started then or later.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
             "name": "to",
             "in": "query",
+            "description": "Only events that started before then.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
             "name": "camera",
             "in": "query",
+            "description": "Only events of the camera with this id.",
             "schema": {
               "type": "string"
             }
@@ -137,6 +148,7 @@
           {
             "name": "kind",
             "in": "query",
+            "description": "Only events of this kind.",
             "schema": {
               "type": "string"
             }
@@ -144,13 +156,18 @@
           {
             "name": "limit",
             "in": "query",
+            "description": "How many events to answer at most.",
             "schema": {
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 100
             }
           },
           {
             "name": "before",
             "in": "query",
+            "description": "The id of the last event of the page before: the list goes on below it. Not together with after.",
             "schema": {
               "type": "string"
             }
@@ -158,6 +175,7 @@
           {
             "name": "after",
             "in": "query",
+            "description": "A cursor: what changed since then is answered, in the order it changed. Not together with before.",
             "schema": {
               "type": "string"
             }
@@ -166,6 +184,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -266,6 +292,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -332,11 +366,12 @@
         "tags": [
           "Integration"
         ],
-        "description": "A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor. Needs the right \u0060read\u0060.",
+        "description": "A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor. Each message is an \u0060IntegrationMessage\u0060. Needs the right \u0060read\u0060.",
         "parameters": [
           {
             "name": "after",
             "in": "query",
+            "description": "A cursor: what changed since then is sent first. Left out, the stream begins now.",
             "schema": {
               "type": "string"
             }
@@ -345,6 +380,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -418,6 +461,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -473,16 +524,18 @@
                 "type": "object",
                 "properties": {
                   "mode": {
-                    "type": [
-                      "null",
-                      "string"
-                    ]
+                    "enum": [
+                      "home",
+                      "away"
+                    ],
+                    "type": "string"
                   },
                   "hold": {
-                    "type": [
-                      "null",
-                      "string"
-                    ]
+                    "enum": [
+                      "schedule",
+                      "indefinite"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -494,6 +547,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -582,6 +643,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -642,6 +711,14 @@
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -672,6 +749,15 @@
           },
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Bullseye-Picture-At": {
+                "description": "When the picture was taken.",
+                "schema": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
             "content": {
               "image/jpeg": {
                 "schema": {
@@ -692,6 +778,14 @@
           },
           "409": {
             "description": "Conflict",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds after which the picture can be there.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -702,6 +796,14 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait. Only while the recordings are being indexed.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -731,14 +833,24 @@
           {
             "name": "at",
             "in": "query",
+            "description": "The moment to show. Left out, the last recorded picture.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "date-time"
             }
           }
         ],
         "responses": {
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -769,6 +881,15 @@
           },
           "200": {
             "description": "OK",
+            "headers": {
+              "X-Bullseye-Picture-At": {
+                "description": "When the picture was taken.",
+                "schema": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
             "content": {
               "image/jpeg": {
                 "schema": {
@@ -789,6 +910,14 @@
           },
           "409": {
             "description": "Conflict",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds after which the picture can be there.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -799,6 +928,14 @@
           },
           "503": {
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait. Only while the recordings are being indexed.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -976,6 +1113,36 @@
           }
         }
       },
+      "IntegrationMessage": {
+        "required": [
+          "type",
+          "at",
+          "cursor"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/IntegrationEvent"
+          },
+          "replayed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "description": "A message of the stream. Its type is hello, event, live or heartbeat; pass over any other. Only an event has the event, and replayed when it changed before the stream was opened."
+      },
       "IntegrationMode": {
         "required": [
           "mode",
@@ -1076,6 +1243,29 @@
               "null",
               "string"
             ]
+          },
+          "right": {
+            "type": "string",
+            "description": "With 403: the right the token lacks."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "With 410: a cursor to go on from, once the list was read again."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "With 422: what is wrong, field by field."
           }
         }
       },

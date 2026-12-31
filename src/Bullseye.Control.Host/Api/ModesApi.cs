@@ -71,8 +71,8 @@ public static class ModesApi
     /// <summary>The largest body these routes read: 168 ids of a few characters each fit many times over.</summary>
     public const int MaxBodyBytes = 16 * 1024;
 
-    private const string HoldSchedule = "schedule";
-    private const string HoldIndefinite = "indefinite";
+    internal const string HoldSchedule = "schedule";
+    internal const string HoldIndefinite = "indefinite";
 
     public static void Map(RouteGroupBuilder api)
     {

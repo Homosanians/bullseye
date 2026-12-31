@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
@@ -8,6 +9,8 @@ using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
+using Microsoft.Net.Http.Headers;
+using Microsoft.OpenApi;
 
 namespace Bullseye.Control.Host.Integration;
 
@@ -41,7 +44,11 @@ public static class IntegrationPictures
         .Produces<Stream>(StatusCodes.Status200OK, "image/jpeg")
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
-        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+        .WithMetadata(
+            new AnswerHeader(StatusCodes.Status200OK, TakenAtHeader, JsonSchemaType.String, "When the picture was taken.") { Format = "date-time" },
+            new AnswerHeader(StatusCodes.Status409Conflict, HeaderNames.RetryAfter, JsonSchemaType.Integer, "The seconds after which the picture can be there."),
+            new AnswerHeader(StatusCodes.Status503ServiceUnavailable, HeaderNames.RetryAfter, JsonSchemaType.Integer, "The seconds to wait. Only while the recordings are being indexed."));
 
     private static async Task<IResult> OfEventAsync(string id, HttpContext context, EventStore store, EventSubjects subjects, CameraStore cameras, ProgramPictures pictures)
     {
@@ -57,7 +64,7 @@ public static class IntegrationPictures
                 : await AnswerAsync(context, known, e.StartUtc, viewer => pictures.OfEventAsync(viewer, e, camera)).ConfigureAwait(false));
     }
 
-    private static async Task<IResult> OfCameraAsync(string id, string? at, HttpContext context, CameraStore cameras, ProgramPictures pictures, TimeProvider time)
+    private static async Task<IResult> OfCameraAsync(string id, [Description("The moment to show. Left out, the last recorded picture.")] string? at, HttpContext context, CameraStore cameras, ProgramPictures pictures, TimeProvider time)
     {
         if (IntegrationApi.CameraRefusal(context, context.TokenPrincipal()!, cameras, id) is { } refusal)
         {

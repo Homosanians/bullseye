@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.WebSockets;
@@ -10,6 +11,8 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
+using Microsoft.Net.Http.Headers;
+using Microsoft.OpenApi;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Integration;
@@ -51,6 +54,7 @@ public static class IntegrationApi
         // Asked before the right of the route: a request that is refused by right counts too.
         api.AddEndpointFilter(async (context, next) => OverBudget(context.HttpContext) ?? await next(context).ConfigureAwait(false));
         api.ProducesProblem(StatusCodes.Status429TooManyRequests);
+        api.WithMetadata(new AnswerHeader(StatusCodes.Status429TooManyRequests, HeaderNames.RetryAfter, JsonSchemaType.Integer, "The seconds to wait before asking again."));
         api.MapGet("me", Me)
             .WithDescription("What this token may do.")
             .Produces<IntegrationTokenModel>()
@@ -74,7 +78,7 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events/stream", StreamAsync)
-            .WithDescription("A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor.")
+            .WithDescription("A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor. Each message is an `IntegrationMessage`.")
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -159,7 +163,13 @@ public static class IntegrationApi
     /// past among it.
     /// </summary>
     private static IResult ListEvents(HttpContext context, EventStore store, CameraStore cameras, EventSubjects subjects, EventCursors cursors,
-        string? from, string? to, string? camera, string? kind, string? limit, string? before, string? after)
+        [Description("Only events that started then or later.")] string? from,
+        [Description("Only events that started before then.")] string? to,
+        [Description("Only events of the camera with this id.")] string? camera,
+        [Description("Only events of this kind.")] string? kind,
+        [Description("How many events to answer at most.")] string? limit,
+        [Description("The id of the last event of the page before: the list goes on below it. Not together with after.")] string? before,
+        [Description("A cursor: what changed since then is answered, in the order it changed. Not together with before.")] string? after)
     {
         List<FieldError> errors = [];
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -302,7 +312,8 @@ public static class IntegrationApi
     /// the program is told by an answer it can read.
     /// </summary>
     private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, EventCursors cursors, ProgramStreams streams, Func<ProgramLimits> limits, IntegrationStream stream, StreamPing ping,
-        AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, string? after)
+        AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers,
+        [Description("A cursor: what changed since then is sent first. Left out, the stream begins now.")] string? after)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {

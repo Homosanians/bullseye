@@ -23,13 +23,18 @@ of that, it could open the gate for a car that left three hours ago. So act on a
 2. It does not have `"replayed": true`. A replayed event changed before the stream was opened.
 3. The event's `start` is **less than a minute before the message's `at`**. An event can begin while the program is away
    and end after it is back. Its end is then a live message, about something that began long ago. Compare the two times
-   in the message, not with your own clock: both are the server's, and yours may be wrong.
+   in the message, not with your own clock: both are the server's, and yours may be wrong. If the event waits in a queue
+   of yours, **check again when you take it out**: add the time it waited, and leave it when that makes a minute.
 4. You have not acted on this event's `id` yet. An event is sent again each time it changes, and when it ends.
 
 [The program at the end of this page](#a-whole-program) does all four.
 
-An event says what Bullseye or a camera believes it saw. That is enough for a light. Before a program opens a gate or
-a door, think about what happens when it is wrong.
+An event says what Bullseye or a camera believes it saw. That is enough for a light. Before a program opens a gate or a
+door, think about what happens when it is wrong. Think of a bad line too: a message that was held up on the way can come
+about 90 seconds late, and its `at` still says when it was sent.
+
+**An alarm program must know** that not every event comes in the stream. What Bullseye finds or is sure of only
+afterwards is [in the list alone](#read-every-change).
 
 ## Make a token
 
@@ -64,7 +69,9 @@ curl https://192.0.2.20/api/integration/v1/me \
 }
 ```
 
-`cameras` is `null` when the token reads all cameras, later ones too. `expires` is `null` for a token without an end.
+With the right `read`, `"allCameras": true` and `"cameras": null` mean all cameras, later ones too. A token without
+`read` reads no camera, and these two fields mean nothing: they can say `true` and `null` all the same. Look at `rights`
+first. `expires` is `null` for a token without an end.
 
 The computer that runs the program must trust the server's certificate. See
 [HTTPS and the certificate](./installation.md#https-and-the-certificate).
@@ -113,7 +120,8 @@ old that is.
 
 - It is always the whole picture, never a cut-out face or number plate.
 - Privacy masks are drawn on it.
-- A moment that is still being recorded answers 409, with `Retry-After`. That is common for an event that has just begun.
+- A moment that is still being recorded answers 409, with `Retry-After`. That is common for an event that has just
+  begun.
 - 404 means that there is no picture. A deleted camera has none, and a camera that is set not to record has no last one.
 
 ### The mode
@@ -125,16 +133,16 @@ curl -X PUT https://192.0.2.20/api/integration/v1/mode \
   -d '{"mode": "away", "hold": "indefinite"}'
 ```
 
-`mode` is `home` or `away`. With `"hold": "schedule"`, or without `hold`, the switch lasts until the schedule next changes
-the mode. With `"indefinite"` it lasts until someone switches again. `DELETE /mode` goes back to the schedule. Each of
-them, and `GET /mode`, answers the mode as it is now:
+`mode` is `home` or `away`. With `"hold": "schedule"`, or without `hold`, the switch lasts until the schedule next
+changes the mode. With `"indefinite"` it lasts until someone switches again. `DELETE /mode` goes back to the schedule.
+Each of them, and `GET /mode`, answers the mode as it is now:
 
 ```json
 { "mode": "away", "until": null, "manual": true }
 ```
 
-`until` is when the mode changes next by itself; `null` when it does not. `manual` is `true` after a switch by hand or by
-a program. See [Home and Away](./modes.md).
+`until` is when the mode changes next by itself; `null` when it does not. `manual` is `true` after a switch by hand or
+by a program. See [Home and Away](./modes.md).
 
 ## Events
 
@@ -183,33 +191,34 @@ either.
 | `before` | The next page: the `id` of the last event of this one |
 | `after` | Something else: what [changed](#read-every-change) since a cursor. Not together with `before` |
 
-`more` is `true` when there is another page. `oldest` is when the oldest event that Bullseye still has began. Events are
-deleted when they are too old, and no message says so: forget what is older than `oldest`.
+`more` is `true` when there is another page. `oldest` is when the oldest event began that Bullseye still has of the
+token's cameras, and `null` when it has none. Events are deleted when they are too old, and no message says so: forget
+what is older than `oldest`.
 
 The events of a deleted camera stay in the list of a token for all cameras until they are too old. The camera itself is
 gone: asking for it by `camera` answers 404.
 
 ### The cursor
 
-Every answer of the list and every message of the stream carries a `cursor`. It marks how far the program has read. Send it back as `after` to go
-on from there.
+Every answer of the list and every message of the stream carries a `cursor`. It marks how far the program has read. Send
+it back as `after` to go on from there.
 
 - Keep the last one you were given, and store it if the program is to go on after a restart.
 - It is a word without a meaning for you. It looks different each time, also when nothing happened. Do not compare
   cursors or take them apart.
-- When you page through the list with `before`, keep the cursor of the **first** page. Then nothing that changed while you
-  paged is missed.
+- When you page through the list with `before`, keep the cursor of the **first** page. Then nothing that changed while
+  you paged is missed.
 - A cursor can stop working: it answers 410, `cursor-gone`. That happens when the server's data was put back from a
-  backup, or when the key file `event-cursor.key` was lost. Read the list again, and go on from the cursor in its answer.
-  The 410 itself holds one too, in `cursor`, for a program that keeps no list.
+  backup, or when the key file `event-cursor.key` was lost. Read the list again, and go on from the cursor in its
+  answer. The 410 itself holds one too, in `cursor`, for a program that keeps no list.
 
 The same event can come more than once. Replace yours by its `id`: what came last is how it is now.
 
 ### The stream
 
 `GET /events/stream` is a WebSocket. It sends an event when it begins, each time it changes and when it ends, each time
-whole. The token goes into the header as with every request, so a script on a web page cannot open it. The messages, with
-the event itself left out here:
+whole. A few events [never come in it](#read-every-change). The token goes into the header as with every request, so a
+script on a web page cannot open it. The messages, with the event itself left out here:
 
 ```json
 { "type": "hello", "at": "2026-10-13T08:00:00.000Z", "cursor": "<cursor>" }
@@ -227,13 +236,14 @@ the event itself left out here:
 
 **Read all the time, and do the work elsewhere.** A program that works on one event for a while and does not read
 meanwhile holds up everything behind it. When a message cannot be sent for 10 seconds, Bullseye closes the stream.
-Put the events in a queue and work from that.
+Put the events in a queue and work from that. Give each piece of work a time limit, so that one that hangs does not hold
+up the next, and check again that an event is [still news](#act-only-on-what-is-live) when you take it from the queue.
 
-**When the stream ends**, open it again with the last cursor. Nothing is lost.
+**When the stream ends**, open it again with the last cursor. You get everything the stream would have sent meanwhile.
 
 | Code | Why | What to do |
 | --- | --- | --- |
-| 4401 | The token was revoked or has expired. It takes a few seconds at most | Stop, and tell someone: the next request answers 401 |
+| 4401 | The token was revoked or has expired, or its administrator was disabled. It takes a few seconds at most | Stop, and tell someone: the next request answers 401 |
 | 4002 | The program read too slowly | Read faster, then open it again |
 | 1001 | The server stops, for an update for example | Open it again after some seconds |
 | 1011 | Something failed on the server | Open it again after some seconds |
@@ -244,24 +254,30 @@ answer by themselves, many of them only while the program reads.
 
 ### Read every change
 
-The stream leaves out **corrections of the past**, because nobody should act on them. These are:
+The stream leaves out what was never live, and corrections of the past. Such an event never comes in it, not as
+`replayed` either:
 
-- what is found when old footage is analysed again, and a face or a number plate that was read only after an outage;
-- names that change because a person was deleted, or two were merged.
+- **What Bullseye was sure of only when it had left.** This happens at cameras that turn: with something the camera
+  followed by itself, or a person who was in view when it turned away. Its event is written once it is over. In the list
+  it looks like any other, with `"foundLater": false`.
+- What is found when old footage is analysed again, and a face or a number plate that was read only after an outage.
+- A name that changes afterwards: someone named the face, a later look at it said otherwise, the person was deleted, or
+  two were merged.
 
-They are in the list. To get them too, ask `GET /events?after=<cursor>` now and then: it answers everything that changed
-since that cursor, in the order it changed. While `more` is `true`, ask again at once with the new cursor. A page can be
-empty and still say `"more": true`, when very many changes were passed over that are not for this program.
+All of it is in the list. To get it too, ask `GET /events?after=<cursor>` now and then: it answers everything that
+changed since that cursor, in the order it changed. While `more` is `true`, ask again at once with the new cursor. A
+page can be empty and still say `"more": true`, when very many changes were passed over that are not for this program.
 
-**Keep a cursor of its own for this.** The stream's cursor has gone past the corrections already.
+**Keep a cursor of its own for this.** The stream's cursor has gone past all of this already.
 
 Two things never come as a change: an event that was deleted, and what was taken from events when the data of a
-[module](./modules.md) was deleted. When someone names a face later, the new name is in the event when you next read it.
+[module](./modules.md) was deleted. When a person is only renamed, no change comes either: the new name is in their
+events when you next read them.
 
 ## Errors
 
-An error is JSON of the type `application/problem+json`. Go by `status` and `type`. The words in `title` and `detail` are for
-people and can change.
+An error is JSON of the type `application/problem+json`. Go by `status` and `type`. The words in `title` and `detail`
+are for people and can change.
 
 ```json
 {
@@ -276,8 +292,10 @@ people and can change.
 | Status | `type` ends in | What it means |
 | --- | --- | --- |
 | 400 | `validation` | The stream's address was asked for without a WebSocket, or a body cannot be read |
+| 400 | `unknown-host` | The server does not go by the name in the address. Use its IP address, or [list the name](./installation.md#names) |
 | 401 | `mode-token-refused` | No token, or one that is wrong, revoked or expired, or whose administrator is disabled. The name is an old one. It is not only about the mode |
 | 403 | `token-right-missing` | The token lacks the right named in `right` |
+| 403 | `not-through-proxy` | The server stands behind a reverse proxy, and the request went round it. This says nothing about the token |
 | 404 | `not-found` | There is no such thing, or it belongs to a camera the token may not read. The answer is the same |
 | 409 | `still-not-yet` | This moment is still being recorded. Ask again when `Retry-After` says |
 | 410 | `cursor-gone` | Go on from [another cursor](#the-cursor) |
@@ -285,6 +303,7 @@ people and can change.
 | 422 | `validation` | A parameter or a field is wrong. `errors` says which |
 | 429 | `too-many-requests`, `too-many-pictures`, `too-many-streams` | See [Limits](#limits) |
 | 429 | `too-many-attempts` | Wrong tokens came from this address too often |
+| 500 | `internal-error` | Something failed on the server. Try again later |
 | 503 | `logs-off`, `media-core-unavailable`, `recordings-indexing`, `still-unavailable` | The event log, the recorder or the picture is not to be had now. Try again later |
 
 A missing right is always said, never answered with an empty list. An empty list means that there was nothing.
@@ -320,8 +339,12 @@ change in another way, it gets a new address, `v2`.
 
 ## A whole program
 
-This is C# for .NET 10 and needs no package. It does something when a vehicle comes to one camera: once for each vehicle, and
-only while it is news. Bullseye's own tests run it as it stands here.
+This is C# for .NET 10 and needs no package. It does something when a vehicle comes to one camera: once for each
+vehicle, and only while it is news. Bullseye's own tests run it as it stands here.
+
+When the work for one vehicle fails, or takes more than 10 seconds, the program says so and goes on with the next. When
+the server does not let it in (400, 401, 403 or 404) it ends with an error, and does nothing more of what still waits.
+Then someone has to look: asking again would not help.
 
 Start it with the server's address, the token, the camera's id and what to do:
 
@@ -330,6 +353,7 @@ await new GateLight(new Uri("https://192.0.2.20"), token, "cam-1", SwitchLightOn
 ```
 
 ```csharp
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -351,38 +375,23 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
     /// <summary>An event is news for this long after its start, by the clock of the server.</summary>
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(1);
 
+    /// <summary>What is not done by then is given up, so that it holds up nothing that comes after it.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
     /// <summary>The server sends something every 30 seconds at least. After this long without a word the line is dead.</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(90);
 
-    private readonly Channel<string> _work = Channel.CreateUnbounded<string>();
+    private readonly Channel<Vehicle> _work = Channel.CreateUnbounded<Vehicle>();
     private readonly Dictionary<string, DateTimeOffset> _taken = [];
     private string? _cursor;
 
-    /// <summary>Runs until it is stopped. Throws when the server refuses the token, or when the work fails.</summary>
+    /// <summary>Runs until it is stopped. Throws when the server does not let it in, and then does nothing more of what still waits.</summary>
     public async Task RunAsync(CancellationToken stop)
-    {
-        using var ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        Task reading = ReadAsync(ended.Token);
-        try
-        {
-            // The work is done here, beside the reading. A program that works while it should read is cut off when it is too slow.
-            await foreach (string eventId in _work.Reader.ReadAllAsync(ended.Token))
-            {
-                await onVehicle(eventId, ended.Token);
-            }
-
-            await reading;
-        }
-        finally
-        {
-            await ended.CancelAsync();
-        }
-    }
-
-    private async Task ReadAsync(CancellationToken stop)
     {
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        Task work = WorkAsync(ended.Token);
         try
         {
             while (true)
@@ -392,7 +401,34 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
         }
         finally
         {
+            await ended.CancelAsync();
             _work.Writer.Complete();
+            await work;
+        }
+    }
+
+    /// <summary>Does the work, beside the reading: a program that works while it should read is cut off when it is too slow.</summary>
+    private async Task WorkAsync(CancellationToken ended)
+    {
+        await foreach (Vehicle vehicle in _work.Reader.ReadAllAsync(CancellationToken.None))
+        {
+            // Asked again, because it may have waited here behind other work.
+            if (ended.IsCancellationRequested || vehicle.Age + Stopwatch.GetElapsedTime(vehicle.Read) >= Fresh)
+            {
+                continue;
+            }
+
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(ended);
+            patience.CancelAfter(Patience);
+            try
+            {
+                await onVehicle(vehicle.EventId, patience.Token).WaitAsync(patience.Token);
+            }
+            catch (Exception error)
+            {
+                // The next vehicle may fare better.
+                Console.Error.WriteLine($"Event {vehicle.EventId}: {error.Message}");
+            }
         }
     }
 
@@ -424,8 +460,9 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
 
         switch (socket.HttpStatusCode)
         {
-            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
-                throw new InvalidOperationException($"Bullseye refuses the token ({(int)socket.HttpStatusCode}).");
+            case HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound:
+                // Asking again would change nothing. A request for /me with the same token is answered in words.
+                throw new InvalidOperationException($"Bullseye does not let this program in ({(int)socket.HttpStatusCode}).");
             case HttpStatusCode.Gone:
                 // The cursor is good no more. This program goes on from now. One that keeps a list of events reads the list again first.
                 _cursor = null;
@@ -468,7 +505,7 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
             && message.At - vehicle.Start < Fresh
             && _taken.TryAdd(vehicle.Id, vehicle.Start))
         {
-            _work.Writer.TryWrite(vehicle.Id);
+            _work.Writer.TryWrite(new Vehicle(vehicle.Id, message.At - vehicle.Start, Stopwatch.GetTimestamp()));
         }
 
         // An event comes again each time it changes. Once it is a minute old its start keeps it out, and its id can be forgotten.
@@ -480,6 +517,9 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
             }
         }
     }
+
+    /// <summary>A vehicle to do something about: how old its event was by the server's clock, and when that was read by this computer's.</summary>
+    private sealed record Vehicle(string EventId, TimeSpan Age, long Read);
 
     // Only what this program needs. It passes over fields it does not know, so a later version of Bullseye may add some.
     private sealed record Message(string Type, DateTimeOffset At, string Cursor, Event? Event, bool Replayed);
