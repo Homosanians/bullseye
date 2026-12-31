@@ -86,7 +86,7 @@ public sealed class ProgramStreams
 /// <param name="Timeout">
 /// How long the answer may take. It is long, because a ping waits its turn behind every message on the way, and many programs answer it only
 /// when they have read that far: one that works on each event and reads on may well take half a minute. A program that has stopped reading is
-/// found sooner by <see cref="IntegrationStream.SendWithin"/>, and is told why.
+/// found sooner by <see cref="IntegrationStream.SendWithin"/>.
 /// </param>
 public sealed record StreamPing(TimeSpan Interval, TimeSpan Timeout)
 {
