@@ -127,6 +127,11 @@ for (const [width, height] of [
     await expect(fresh.getByTestId('filter-sentence')).toHaveText(
       'Every event, on any camera. Does not notify me.',
     );
+    // The count comes a moment later, into a line that is kept for it.
+    const where = fresh.getByRole('group', { name: 'Where' });
+    const stood = (await where.boundingBox())?.y;
+    await expect(fresh.getByText(/^Would have matched/)).toBeVisible();
+    expect((await where.boundingBox())?.y).toBe(stood);
     await shoot(page, `new-empty-${String(width)}`);
     await expectNoSidewaysScroll(page, `an empty new filter at ${String(width)}`);
 
@@ -142,10 +147,15 @@ for (const [width, height] of [
     await made.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page).toHaveURL(/filter=/);
 
-    // Stored, and opened to be changed.
+    // Stored, and opened to be changed from another page.
+    const saved = new URL(page.url()).hash;
     await page.evaluate(() => {
-      window.location.hash = `${window.location.hash}&edit=1`;
+      window.location.hash = '#/plates/vehicles';
     });
+    await expect(page.getByRole('region', { name: 'Grey van' })).toBeVisible();
+    await page.evaluate((hash) => {
+      window.location.hash = `${hash}&edit=1`;
+    }, saved);
     const stored = page.getByRole('region', { name: 'Staff seen: conditions' });
     const sentence = stored.getByTestId('filter-sentence');
     await expect(sentence).toHaveText('On Staff, on any camera. Does not notify me.');
