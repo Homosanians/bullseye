@@ -39,11 +39,16 @@ interface Setup {
   ofModule?: string;
   /** Answers instead of the box, by method and path. */
   answers?: Record<string, () => Response | Promise<Response>>;
+  /** Runs once the box is set up, before the editor is drawn. */
+  before?: () => void;
   /** Only plates are on. */
   platesOnly?: boolean;
   /** A module this app has no folder for, on. */
   foreign?: boolean;
 }
+
+/** The modules as the box of the last editor drawn has them. */
+let MODULES_ON: ModuleInfo[] = [];
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -52,6 +57,7 @@ async function renderEditor({
   held,
   ofModule,
   answers = {},
+  before,
   platesOnly = false,
   foreign = false,
 }: Setup = {}) {
@@ -61,6 +67,8 @@ async function renderEditor({
   await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
     values: { 'analysis.plates': true, 'analysis.face_recognition': !platesOnly },
   });
+  MODULES_ON = await createApiClient({ fetch: box.fetch }).listModules();
+  before?.();
   const written: FilterCondition[][] = [];
   const fetch: Fetch = async (input, init) => {
     const route = `${init?.method ?? 'GET'} ${input.replace(/^.*api\/v1\//, '').replace(/\?.*$/, '')}`;
@@ -267,8 +275,67 @@ test('a copy that would have none of its lists left is not offered, and the edit
       { kind: 'list_match', lists: ['face-list-staff'] },
     ],
   });
-  expect(await screen.findByText(/^This filter can't be copied/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "This filter can't be copied: one of its conditions asks only for lists you are not shown.",
+    ),
+  ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
+});
+
+test.each([
+  ['the lists', 'GET plates/lists'],
+  ['the modules', 'GET modules'],
+])(
+  'a copy is off while %s cannot be read, says so at its button, and comes back',
+  async (_, route) => {
+    let broken = true;
+    const answers: Setup['answers'] = {};
+    const { user } = await renderEditor({
+      held: [{ kind: 'list_match', lists: ['list-staff'] }],
+      answers,
+      before: () => {
+        answers[route] = () => {
+          if (broken) return json({ type: 'about:blank', title: 'Broken', status: 500 }, 500);
+          delete answers[route];
+          return json(
+            route === 'GET modules' ? MODULES_ON : { items: [{ id: 'list-staff', name: 'Staff' }] },
+          );
+        };
+      },
+    });
+    const foot = (await screen.findByText(/^This filter can't be copied yet/)).closest('p');
+    expect(foot).toHaveTextContent('its lists could not be read');
+    expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
+
+    broken = false;
+    await user.click(within(foot as HTMLElement).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save as copy' })).toBeEnabled();
+    });
+    expect(screen.queryByText(/^This filter can't be copied/)).toBeNull();
+  },
+);
+
+test("of two lists in a list's own filter its own is locked, wherever it stands, and the other goes", async () => {
+  const { user } = await renderEditor({
+    held: [
+      { kind: 'list_match', lists: ['face-list-staff'] },
+      { kind: 'list_match', lists: ['list-staff'] },
+    ],
+    ofModule: 'plates',
+    answers: {
+      'GET plates/lists': () =>
+        json({ items: [{ id: 'list-staff', name: 'Staff', ruleId: 'held' }] }),
+    },
+  });
+  await waitFor(() => {
+    expect(screen.getAllByRole('button', { name: 'Remove On a list' })).toHaveLength(1);
+  });
+  await user.click(screen.getByRole('button', { name: 'Remove On a list' }));
+  const card = screen.getByRole('region', { name: 'On a list' });
+  expect(await listBox(card, 'Plate lists', 'Staff')).toBeDisabled();
+  expect(within(card).queryByRole('group', { name: 'Face lists' })).toBeNull();
 });
 
 test('At most once every says that a list keeps to its own break, only on a filter with a list', async () => {

@@ -55,18 +55,21 @@ test.each(
       ? []
       : ([[manifest.id, manifest.contributes.filterGroup.route]] as const),
   ),
-)("%s's lists are on the shared list card, with Notify me, on a page of its own", (id, route) => {
-  const own = Object.entries(SOURCES).filter(
-    ([file]) => file.startsWith(`./${id}/`) && !file.endsWith('.test.tsx'),
-  );
-  expect(
-    own.some(([, source]) => /<ListCard[\s/>]/.test(source)),
-    `${id} declares a filterGroup, so its lists notify through filters of their own. Draw each list with ListCard (web/src/filters/ListCard.tsx), which has Notify me and the way to its filter.`,
-  ).toBe(true);
-  expect(
-    MANIFESTS.find((manifest) => manifest.id === id)?.screens.some((screen) =>
-      route.startsWith(screen.route),
-    ),
-    `${id}'s filterGroup leads to ${route}, which is on none of its screens.`,
-  ).toBe(true);
-});
+)(
+  '%s draws its lists with the shared list card, and its filterGroup leads to one of its screens',
+  (id, route) => {
+    const own = Object.entries(SOURCES).filter(
+      ([file]) => file.startsWith(`./${id}/`) && !file.endsWith('.test.tsx'),
+    );
+    expect(
+      own.some(([, source]) => /<ListCard[\s/>]/.test(source)),
+      `${id} declares a filterGroup, so its lists notify through filters of their own. Draw each list with ListCard (web/src/filters/ListCard.tsx), which has Notify me and the way to its filter.`,
+    ).toBe(true);
+    expect(
+      MANIFESTS.find((manifest) => manifest.id === id)?.screens.some((screen) =>
+        route.startsWith(screen.route),
+      ),
+      `${id}'s filterGroup leads to ${route}, which is on none of its screens.`,
+    ).toBe(true);
+  },
+);
