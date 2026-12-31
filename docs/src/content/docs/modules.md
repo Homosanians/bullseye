@@ -202,12 +202,28 @@ Each kind in `contributes.filterConditions` needs a card in the filter editor. A
   `{ "items": [{ "id": "…", "name": "…", "ruleId": "…" }] }`; anything more in an item is the module's own
   business. `ruleId` is the filter made with the list (null for none): in that filter's editor the list is
   shown and cannot be taken off.
-  They are shown under the `filterGroup`'s label, and its `route` is where a user who may make lists
+  Beside it, another list the filter holds can be taken off. They are shown under the `filterGroup`'s
+  label, and its `route` is where a user who may make lists
   (`userAccess` at Manage) is led while there is none. A filter takes the condition once.
+- **`identity_match` needs no card either.** One card, **By name**, shows whom and what every module that
+  declares it knows by name. The module says so in its manifest, beside `filterConditions`:
+
+  ```json
+  "byName": { "label": "Vehicles", "read": "vehicles", "route": "/plates/vehicles" }
+  ```
+
+  `label` is the title of its row. The module answers `GET {its API prefix}/{read}` with
+  `{ "items": [{ "id": "…", "name": "…" }] }`. `route` is the page they are kept on, where a user who may
+  add one is led while there is none. An id must be unique among all modules, as one filter holds the ids of
+  several. A module with `identity_match` and no `byName`, or the reverse, does not pass, and is off.
+  To offer **New filter** where the module shows one of them, draw `NamedFilterAction`
+  (`web/src/filters/NamedFilterAction.tsx`) with its id and name.
 - **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.
-- **Access comes from `userAccess`.** A reader who views some of the modules whose lists a shared filter
-  names finds, and is told of, only those lists' matches. One who may view none of its lists is refused
-  the filter and told nothing by it, its other conditions included. A module may also tie its lists to
+- **Access comes from `userAccess`.** A reader who views some of the modules whose lists, people or things
+  a shared filter names finds, and is told of, only those modules' matches. For one who may view none of
+  them the condition finds nothing: the filter opens, and never says that there was anything to see. One
+  that was deleted is shown only to those who may view every module that offers the kind, as nothing says
+  whose it was. A module may also tie its lists and names to
   the event's camera (face recognition needs that camera's recordings): the notices, the feed, Search,
   the preview, the count and "Why is this here?" all ask that rule.
 - **A match's break** is the list's own, then the setting named in `tier2.listCooldown`, then the

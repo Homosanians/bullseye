@@ -356,6 +356,10 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   break, below.
 - **A list whose filter was deleted gets it back** the next time Bullseye starts, with no followers:
   turn **Notify me** on again. Until then the card says that the list notifies no one.
+- **For one person, no list is needed.** **New filter** on the person's page opens the filter editor with
+  them ticked under **By name**, their name as the filter's, and **Notify me** on. Nothing is made until
+  you press **Save**. Once you have a filter of that person alone, the page says **Open filter** instead.
+  Anyone who sees the person can do this.
 - **Any other filter can use the list too,** under **Add condition**, **On a list**, together with the
   lists of other modules: see [Lists and plates in a filter](./plates.md#lists-and-plates-in-a-filter).
 - **A list's break between pushes** is under **Change break** in the card's menu: see
@@ -516,7 +520,8 @@ for faces from cameras whose recordings they may watch.
   while a page still asks for a person or unknown faces, the search says Face recognition is off,
   with **Switch Face recognition on**, a link to its tab in Settings, Intelligence.
 - **Saved filters, the feed and notifications** hold the same two conditions (`identity_match`
-  and `unknown_face`): in the filter editor they are **Person** and **Unknown face** under
+  and `unknown_face`): in the filter editor they are **By name**, which also holds the vehicles that
+  [Licence plates](./plates.md#lists-and-plates-in-a-filter) knows, and **Unknown face** under
   **Add condition**, offered while face recognition is on and you have it at View, and a filter
   saved as a copy of the search keeps them. Every place that reads a filter decides its faces for
   the person reading it, event by event: the feed, Search's saved filter, the editor's preview and
@@ -530,11 +535,11 @@ for faces from cameras whose recordings they may watch.
   also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
   name and the camera, never the person's name nor the face; a notification sent again later is
   checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
-  a PTZ camera) are not offered on a filter that holds a person or an unknown face, and Bullseye
-  refuses them for now, with the reason: a rule acts on the detection, not the face, so it would
-  never act on the face.
-  Everyone the filter tells is still told; only those who may see the face get the name. A rule
-  kept from before may only be turned off or removed. A filter that has a rule cannot take a face
+  a PTZ camera) are not offered on a filter that asks who was seen, by name or an unknown face, and
+  Bullseye refuses them for now, with the reason: a rule acts on the detection, not on who it was, so it
+  would never act on them.
+  Everyone the filter tells is still told; only those who may see who it was get the name. A rule
+  kept from before may only be turned off or removed. A filter that has a rule cannot take such a
   condition either. A person you are not shown can only be saved into a filter
   by someone who is shown them; a filter that already holds them keeps them, and the editor says
   how many it keeps without naming them.
@@ -805,9 +810,9 @@ person is already gone and Bullseye finishes the rest by itself within minutes; 
 end row comes then.
 
 **Saved filters keep a deleted person.** A filter that asked for them keeps the person, so it is
-never widened to anyone, and finds nothing from then on. The filter editor counts them with the
-people you are not shown: "1 person you are not shown, or a deleted person, is kept. A deleted
-person matches nothing."
+never widened to anyone, and finds nothing new from then on. The filter editor counts them with the
+names you are not shown: "1 name you are not shown is kept: deleted, not yours to view, or of a module
+that is off. A deleted one matches nothing new."
 
 **Backups made before the delete still hold the person.** Bullseye cannot reach into a copy
 taken earlier, so a deleted person stays in:
