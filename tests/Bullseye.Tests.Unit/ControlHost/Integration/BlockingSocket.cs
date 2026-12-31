@@ -42,6 +42,9 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
         _held.TrySetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely));
     }
 
+    /// <summary>How many messages were taken that the test has not asked for yet.</summary>
+    public int Unread => _sent.Reader.Count;
+
     /// <summary>The next message that was taken.</summary>
     public Task<JsonElement> SentAsync() => _sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 

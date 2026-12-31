@@ -4,12 +4,14 @@
  */
 import {
   ACCESS_LEVELS,
+  ACCESS_RIGHTS,
   MODE_REASONS,
   type ModesView,
   MODE_SETTING_PATHS,
   type ModeSettingsView,
-  type ModeToken,
-  type ModeTokenCreated,
+  type AccessRight,
+  type AccessToken,
+  type AccessTokenCreated,
   type SuggestedSetupResult,
   MODEL_LINK_STATES,
   MODEL_STATES,
@@ -3639,28 +3641,37 @@ export function isModeSettingsView(value: unknown): value is ModeSettingsView {
   );
 }
 
-/** A mode token as listed: no secret is expected, and none is read. */
-export function isModeToken(value: unknown): value is ModeToken {
+const isAccessRight = (value: unknown): value is AccessRight => isOneOf(ACCESS_RIGHTS, value);
+
+/** An access token as listed: no key is expected, and none is read. */
+export function isAccessToken(value: unknown): value is AccessToken {
   return (
     isRecord(value) &&
     isString(value.id) &&
     isString(value.name) &&
+    Array.isArray(value.rights) &&
+    value.rights.every(isAccessRight) &&
+    (value.cameras === null || (Array.isArray(value.cameras) && value.cameras.every(isString))) &&
     isString(value.createdBy) &&
+    isString(value.createdById) &&
+    typeof value.makerActive === 'boolean' &&
     isIso(value.created) &&
-    isNullable(isIso)(value.lastUsed)
+    isNullable(isIso)(value.expires) &&
+    isNullable(isIso)(value.lastUsed) &&
+    isNullable(isString)(value.replacedBy) &&
+    (value.refused === null ||
+      (isRecord(value.refused) && isAccessRight(value.refused.right) && isIso(value.refused.at)))
   );
 }
 
-/** `GET modes/tokens`. */
-export function isModeTokens(value: unknown): value is { items: ModeToken[] } {
-  return isRecord(value) && Array.isArray(value.items) && value.items.every(isModeToken);
+/** `GET access-tokens`. */
+export function isAccessTokens(value: unknown): value is { items: AccessToken[] } {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isAccessToken);
 }
 
-/** `POST modes/tokens`: the token and its secret. */
-export function isModeTokenCreated(value: unknown): value is ModeTokenCreated {
-  return (
-    isRecord(value) && isModeToken(value.token) && isString(value.secret) && value.secret.length > 0
-  );
+/** `POST access-tokens` and a replacement: the token and its key. */
+export function isAccessTokenCreated(value: unknown): value is AccessTokenCreated {
+  return isRecord(value) && isAccessToken(value.token) && isString(value.key) && value.key !== '';
 }
 
 /** `POST modes/suggested`: the two filters' ids, and whether they were there already. */

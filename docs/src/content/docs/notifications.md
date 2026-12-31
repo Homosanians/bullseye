@@ -19,7 +19,7 @@ e-mail. The rows are in three groups, and the groups are never merged:
   quality only, Recording has gaps and Cameras down together, each with a row of its own for when
   it is over. **Mode changed** tells you when Bullseye switches between Home and Away (see
   [Home and Away](./modes.md)). **Access token expiring** tells admins, 14 days ahead, that an
-  [access token](./modes.md#access-tokens) stops working.
+  [access token](./api.md#when-it-expires) stops working.
 
 **For cameras** under the matrix says which cameras may send you notices (All, All except, or
 Only). Whatever you choose, only cameras you may watch can send you anything.

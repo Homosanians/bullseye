@@ -49,26 +49,31 @@ public sealed class ProgramReadsTests
     [Fact]
     public async Task A_read_whose_turn_does_not_come_in_time_is_429_and_says_when_to_ask_again()
     {
-        await using IntegrationWorld world = await StartAsync(modules: false);
+        // A clock for the line alone: the other services of the host start and end timers on theirs whenever they come to it.
+        var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        await using IntegrationWorld world = await StartAsync(services => services.AddSingleton(_ => new ProgramReads(clock)), modules: false);
         HttpClient program = world.Program(TokenRights.Read);
         IDisposable[] taken = await TakeAllAsync(world);
-        int timers = world.Host.Time.ActiveTimers;
         Task<HttpResponseMessage> asked = program.GetAsync($"{Root}/events");
         await ClockRig.UntilAsync(() => Reads(world).Waiting == 1);
 
-        world.Host.Time.Advance(ProgramReads.Patience - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(1, clock.ActiveTimers);
+        clock.Advance(ProgramReads.Patience - TimeSpan.FromMilliseconds(1));
         Assert.Equal(1, Reads(world).Waiting);
-        world.Host.Time.Advance(TimeSpan.FromMilliseconds(1));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
 
         using HttpResponseMessage refused = await asked.WaitAsync(Soon);
         Assert.Equal("5", refused.Headers.TryGetValues("Retry-After", out IEnumerable<string>? seconds) ? seconds.Single() : null);
         (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(refused);
         Assert.Equal(HttpStatusCode.TooManyRequests, status);
         Assert.Equal(Problems.TooManyRequests, problem.GetProperty("type").GetString());
-        Assert.True(world.Host.Time.ActiveTimers <= timers, "A wait that is over left its timer.");
 
+        // One that is given a turn leaves its timer before it is due, so it has to be ended: the one above ran out by itself.
+        Task<JsonElement> next = OkAsync(program, "events");
+        await ClockRig.UntilAsync(() => Reads(world).Waiting == 1);
         Array.ForEach(taken, turn => turn.Dispose());
-        await OkAsync(program, "events").WaitAsync(Soon);
+        await next.WaitAsync(Soon);
+        Assert.True(clock.ActiveTimers == 0, "A wait that is over left its timer.");
     }
 
     [Fact]

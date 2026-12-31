@@ -211,6 +211,10 @@ test("the last admin's panel explains why it cannot be demoted", async ({ page }
   const form = page.getByRole('form', { name: 'User Admin' });
   await form.getByRole('radio', { name: 'View only' }).check({ force: true });
   await page.getByRole('button', { name: 'Save' }).click();
+  await page
+    .getByRole('dialog', { name: 'Take administrator rights from Admin?' })
+    .getByRole('button', { name: 'Save' })
+    .click();
   await expect(page.getByText('There must be at least one active admin.')).toBeVisible();
 });
 

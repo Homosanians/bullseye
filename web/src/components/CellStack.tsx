@@ -10,8 +10,8 @@ import styles from './CellStack.module.css';
  *
  * `whole`: the value is a name that must never be cut (a model's name, where two differ only at
  * their ends): it wraps onto more lines, between any characters if it must, instead of an ellipsis.
- * `wholeDetail`: the same for the muted line, when what it says must be read whole (a mode token's
- * "Made 11/24/2026 by Usera" in a phone's narrow column): it wraps between words instead.
+ * `wholeDetail`: the same for the muted line, when what it says must be read whole (what an
+ * access token may do, "Read, Images, Names", in a phone's narrow column): it wraps between words instead.
  */
 export function CellStack({
   value,

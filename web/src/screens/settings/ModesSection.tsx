@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -5,10 +6,11 @@ import { MODE_SCHEDULE_HOURS, type WeekSchedule } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { useSaveFailures } from '../../components/saveFailure';
-import { SettingGroup } from '../../components/SettingRow';
+import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { Skeleton } from '../../components/Skeleton';
 import { WeekScheduleField } from '../../components/WeekScheduleField';
 import { useBoxFormat } from '../../time/boxTime';
+import { areaHref } from '../areas';
 import { describeError } from '../errors';
 import { useModes } from '../useModes';
 import styles from './settings.module.css';
@@ -145,13 +147,21 @@ function ScheduleCard() {
 
 /**
  * Settings › Modes (admins): Home and Away. The Schedule card, then `cards`: the slot later tasks
- * add their cards to (automatic autotrack, the filters that check the mode, automation tokens).
+ * add their cards to (automatic autotrack, the filters that check the mode). Programs switch the mode too, with tokens that
+ * are made where all of a program's are.
  */
 export function ModesSection({ cards }: { cards?: ReactNode }) {
+  const { t } = useTranslation('core');
   return (
     <>
       <ScheduleCard />
       {cards}
+      <SettingNote icon={Info}>
+        {t('modes.programs')}{' '}
+        <a href={`${areaHref('settings')}/api`} className={styles.link}>
+          {t('accessTokens.title')}
+        </a>
+      </SettingNote>
     </>
   );
 }

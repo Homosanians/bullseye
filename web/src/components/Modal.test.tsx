@@ -197,3 +197,12 @@ test('the content starts --space-under-title below the title, on every width', (
   // The phone sheet is a flex column, which does not collapse margins: a first child adds none.
   expect(css).toMatch(/\.modal > \.title \+ \* \{\s*margin-top: 0;\s*\}/);
 });
+
+test('the second half of a double-click that opened it is no press beside it', () => {
+  const onClose = vi.fn();
+  render(<Example onClose={onClose} />);
+  fireEvent.mouseDown(screen.getByTestId('scrim'), { detail: 2 });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.mouseDown(screen.getByTestId('scrim'), { detail: 1 });
+  expect(onClose).toHaveBeenCalledOnce();
+});

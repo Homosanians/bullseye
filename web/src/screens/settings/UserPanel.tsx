@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import {
@@ -16,7 +17,7 @@ import {
 } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
-import { ConfirmAction } from '../../components/ConfirmDialog';
+import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
 import { NameChip } from '../../components/NameChip';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -26,6 +27,7 @@ import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { featureDefault } from '../../api/featureAccess';
 import { FeaturesField, useUserFeatures } from './FeaturesField';
+import { useMadeTokens } from './madeTokens';
 import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
 import { ScopeField } from './ScopeField';
 import styles from './users.module.css';
@@ -197,7 +199,11 @@ export function UserPanel({
   onInvite,
   onDirty,
 }: UserPanelProps) {
+  const { t } = useTranslation('core');
   const api = useApi();
+  const madeTokens = useMadeTokens(user);
+  /** Asked before an administrator is made less than one. */
+  const [lowering, setLowering] = useState(false);
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [level, setLevel] = useState<AccessLevel>(user?.level ?? 'viewOnly');
@@ -260,7 +266,7 @@ export function UserPanel({
     }
   }
 
-  function save() {
+  function save(agreed = false) {
     // Save is busy, not disabled, while it runs (README rule 23); Enter in a field comes here too.
     if (pending) return;
     if (name.trim() === '') {
@@ -274,6 +280,10 @@ export function UserPanel({
     const typedPassword = password.current?.value ?? '';
     if (user === null && how === 'password' && typedPassword === '') {
       setFailures({ password: 'Enter a first password.' });
+      return;
+    }
+    if (!agreed && user?.level === 'full' && level !== 'full') {
+      setLowering(true);
       return;
     }
     const shared = {
@@ -344,7 +354,14 @@ export function UserPanel({
             >
               Cancel
             </Button>
-            <Button variant="primary" onClick={save} disabled={!isNew && !touched} busy={pending}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                save();
+              }}
+              disabled={!isNew && !touched}
+              busy={pending}
+            >
               {isNew ? (how === 'invite' ? 'Add and invite' : 'Add user') : 'Save'}
             </Button>
           </div>
@@ -523,8 +540,9 @@ export function UserPanel({
                     });
                   }}
                 >
-                  {user.name} cannot sign in until you enable them again. Unsaved edits in this
-                  panel are dropped.
+                  {user.name} cannot sign in until you enable them again.
+                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}{' '}
+                  {t('accessTokens.editsDropped')}
                 </ConfirmAction>
               )}
               {!user.isYou && (
@@ -543,12 +561,30 @@ export function UserPanel({
                   }}
                 >
                   {user.name} is removed and can no longer sign in. This cannot be undone.
+                  {madeTokens.ended !== null && ` ${madeTokens.ended}`}
                 </ConfirmAction>
               )}
             </ActionLinks>
           )}
         </form>
       </SidePanel>
+      {lowering && user && (
+        <ConfirmDialog
+          title={t('accessTokens.lowerTitle', { name: user.name })}
+          confirmLabel={t('accessTokens.lowerSave')}
+          destructive
+          onCancel={() => {
+            setLowering(false);
+          }}
+          onConfirm={() => {
+            setLowering(false);
+            save(true);
+          }}
+        >
+          {t('accessTokens.lowerBody', { name: user.name })}
+          {madeTokens.ended !== null && ` ${madeTokens.ended}`}
+        </ConfirmDialog>
+      )}
       {settingPassword && user && (
         <SetPasswordDialog
           user={user}

@@ -270,7 +270,9 @@ send their events to by Basic Notification, which the server answers over plain 
   the local name in `BULLSEYE_HOSTNAMES`, or the machine's private LAN address in
   `BULLSEYE_CERT_ADDRESSES`. Opened any other way, the browser keeps warning. Install the CA once
   per device: open `/api/v1/network/ca.crt` on it and check the fingerprint, as
-  [Notifications](./notifications.md#the-servers-own-certificate-authority) describes.
+  [Notifications](./notifications.md#the-servers-own-certificate-authority) describes. A program
+  that calls the API takes the same certificate as text, from `/api/v1/network/ca.pem`: see
+  [When the certificate is refused](./api.md#when-the-certificate-is-refused).
 - **A new name or address** in either variable makes a new certificate at the next start. The CA
   issues it, so a device that has the CA keeps trusting the server.
 - **Renewal.** The certificate is valid 825 days and renewed only at a start, when fewer than 30

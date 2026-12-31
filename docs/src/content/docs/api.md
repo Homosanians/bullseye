@@ -7,7 +7,7 @@ A program of yours can read events and pictures from Bullseye, and read and swit
 
 Every address on this page begins with `https://<your server>/api/integration/v1`. The same routes are described in
 [OpenAPI](/bullseye/integration-v1.json), for tools that read it. An administrator can also download that document from
-their own server, at `/api/v1/access-tokens/openapi.json`. That one fits the version the server runs.
+their own server, under **Settings › API**. That one fits the version the server runs.
 
 The rest of the API (`/api/v1`) belongs to the web app and changes with it. It takes no token, except on the
 [three addresses for the mode](./modes.md#switching-from-other-systems).
@@ -38,18 +38,34 @@ afterwards is [in the list alone](#read-every-change).
 
 ## Make a token
 
-An administrator makes the token, for now through the [admin API](./modes.md#the-api), with
-`POST /api/v1/access-tokens`:
+An administrator makes it, under **Settings › API**:
 
-```json
-{ "name": "Gate light", "rights": ["read"], "cameras": ["cam-1"], "expiresInDays": 365 }
+1. Press **New token** and name it after the program.
+2. Tick what it may do. It begins with **Read cameras and events** alone. [Rights](#rights) says what each one opens.
+3. Choose its cameras. **All** is also every camera added later.
+4. Choose when it expires: in 30 days, in 1 year or never. Press **Create**.
+5. Copy the key into the program's own settings, and never into its code. **It is shown this one time.** Bullseye keeps
+   only a hash of it (SHA-256) and cannot show it again. If it is lost, [replace the token](#replace).
+
+The dialog with the key stays open while you set up the program, and says **It works** when the program first uses the
+token. If the program asks for something the token does not allow, it says **Refused** and what. Until you have copied the
+key, or the program has called, Bullseye asks before the dialog is closed or the page is left. **Try it** there is a
+command that asks what the token may do; put the key in the place of `TOKEN`. On Windows it says `curl.exe`: in Windows
+PowerShell plain `curl` is another program.
+
+Make the token over HTTPS. Over plain HTTP anyone on the network can read the key, and the form warns you.
+
+A program's own manual can link to the form with its name and rights filled in. Nothing is made until an administrator
+presses **Create**, and the form says that a link filled it in:
+
+```text
+https://<your server>/#/settings/api?new=1&name=Gate%20light&rights=read,images
 ```
 
-`"cameras": null` is all cameras, later ones too. The answer holds the key, this one time. Copy it into the program's
-own settings, and never into its code. A token made under **Settings › Modes** only reads and switches the mode.
-[Access tokens](./modes.md#access-tokens) says how one expires, is replaced and is revoked.
+### Send it
 
 The program sends the key in a header with every request, and nowhere else. A key in the address is not looked at.
+A key begins with `bse_`. One made by an earlier version does not, and goes on working.
 
 ```sh
 curl https://192.0.2.20/api/integration/v1/me \
@@ -72,10 +88,108 @@ curl https://192.0.2.20/api/integration/v1/me \
 `"allCameras": true` with `"cameras": null` is all cameras, later ones too. An empty list is no camera, as for a token
 without `read`. `expires` is `null` for a token without an end.
 
-The computer that runs the program must trust the server's certificate. See
+The computer that runs the program must trust the server's certificate.
+
+### When the certificate is refused
+
+Bullseye makes its own certificate at first, signed by an authority of its own that no computer knows. A program then
+stops before it sends anything, and the dialog goes on waiting. Give the program that authority:
+
+1. Open `https://<your server>/api/v1/network/ca.pem` in a browser and save `bullseye-ca.pem`. Nobody has to be signed in.
+2. Read its fingerprint, and compare it with the one under **Settings › Network › Certificate for phones** on a computer that
+   already trusts the server, or with the one in the server's log. It is the same certificate that
+   [phones install](./notifications.md#the-servers-own-certificate-authority), as text.
+3. Name the file in the command.
+
+On Linux and macOS:
+
+```sh
+openssl x509 -in bullseye-ca.pem -noout -fingerprint -sha256
+curl --cacert bullseye-ca.pem https://192.0.2.20/api/integration/v1/me \
+  -H "Authorization: Bearer <token>"
+```
+
+On Windows, in PowerShell or the command prompt (the fingerprint is the line **Cert Hash(sha256)**, without
+colons):
+
+```powershell
+certutil -dump bullseye-ca.pem
+curl.exe --cacert bullseye-ca.pem --ssl-revoke-best-effort -H "Authorization: Bearer <token>" https://192.0.2.20/api/integration/v1/me
+```
+
+Windows also asks whether a certificate was withdrawn. Bullseye's own authority publishes no such list, and
+`--ssl-revoke-best-effort` lets the connection go on without one. The certificate is still checked.
+
+Never switch the check off (`-k`, `--insecure`, "ignore certificate errors"): then anyone on the network can pose as your
+server and take the key. The address must be one the certificate holds, or use a certificate of your own: see
 [HTTPS and the certificate](./installation.md#https-and-the-certificate).
 
+## The life of a token
+
+**Settings › API** lists every token: what it may do, its cameras, when it expires and when it was last used (written at
+most once a minute). A press on one opens it, with **Extend**, **Replace**, **Activity** and **Revoke**. When its program
+last asked for something the token does not allow, **Refused** there says what and when, until the server restarts.
+**Activity** lists what the program did and was refused, and who made the token, gave it more time or revoked it. Plain
+reading is not logged: **Last used** says that a program still calls.
+
+### When it expires
+
+An expired token is refused (401). It stays in the list until it is revoked, and works again once it is given more time:
+**Extend** counts 30 days or 1 year from now, or takes the end away. The program keeps its key.
+
+**Bullseye warns 14 days before a token expires**, with an **Access token expiring** event that names the token and the
+day. Admins alone see it, under **Logs › Events** and **System › Health**, and get a
+[notification](./notifications.md#the-defaults). It is over when the token gets more time, is revoked, is replaced or has
+expired.
+
+### Replace
+
+What a token may do, and its cameras, never change. **Replace** makes a new token in its place, with a key of its own.
+The form is filled in as the old token is. For a token that had less than a year it offers 30 days.
+The old one stops **In 24 hours**, so there is time to give the new key to the program, or **Now**. An old token that
+would expire sooner still does. While both are listed, the old one's name ends in "(old)", and Bullseye does not warn
+before it stops. If you extend the old one, it counts as replaced no more and is warned of again, but its name stays: the
+new token has the name now.
+
+### Revoke
+
+The next request of a revoked token is refused (401), and an open stream closes within 5 seconds. This cannot be undone.
+Bullseye keeps its row (name, maker, dates, never the key) for the audit log, and its name can be used again.
+
+**A token stops with its admin.** While the admin who made it is disabled, it is refused (401), and it works again once
+they are enabled. The list says **Stopped** meanwhile. Deleting the admin, or making them something less than an admin,
+revokes it. **Settings › Users & Access** names the tokens before it does any of that. A token that replaces another
+belongs to the admin who replaced it.
+
+**A new password ends no token.** If someone else may have used an admin's account, revoke the tokens made with it too.
+
+### Wrong tokens
+
+A wrong or revoked token is refused with 401 and written to the audit log. Wrong tokens are counted per address (an IPv6
+address by its /64), with the rules of sign-in but in a count of their own, so they never slow down a sign-in. After five,
+the address waits 30 seconds, then twice as long after each further wrong token, up to 15 minutes. Every token is still
+checked first, wait or not: a right one is let in at once, whatever else comes from its address, and a wrong one sent
+during the wait answers 429 with `Retry-After` instead of 401 and is not counted again. A token that works but lacks a
+right, or whose maker is disabled, is no wrong token and is not counted. The server log says each kind of refusal once a
+minute per address, or per token when it is known.
+
+### Manage tokens from a script
+
+An administrator's own session can do the same through `/api/v1`. An access token cannot: no token makes, extends or
+revokes another.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| `GET /api/v1/access-tokens` | admins | Every token that is not revoked, also those made earlier under Settings › Modes: `{ "items": [{ "id", "name", "rights", "cameras", "createdBy", "createdById", "makerActive", "created", "expires", "lastUsed", "replacedBy", "refused" }] }`, never a key. `refused` is the last right it asked for and does not have, since the server started. `makerActive` is false while the admin who made it is disabled, and every request with it is refused. |
+| `POST /api/v1/access-tokens` | admins | `{ "name": "Hallway tablet", "rights": ["see_mode"], "cameras": null, "expiresInDays": 365 }` makes a token (201) and answers `{ "token", "key" }`, the one answer that holds the key. `cameras` is for `read`: a list of camera ids, or `null` for all cameras, later ones too. A value that cannot be taken is refused (422); `cameras` or `expiresInDays` left out is 400. |
+| `PUT /api/v1/access-tokens/{tokenId}/expiry` | admins | `{ "expiresInDays": 30 }` from now, or `null` for no end. 404 for none or a revoked one. |
+| `POST /api/v1/access-tokens/{tokenId}/replacement` | admins | The body of a new token, and `"oldStops": "now"` or `"in24Hours"`. Answers as for a new one (201). |
+| `DELETE /api/v1/access-tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
+| `GET /api/v1/access-tokens/openapi.json` | admins | The [API for programs](./api.md) as an OpenAPI document |
+
 ## Rights
+
+The form calls them **Read cameras and events**, **Images**, **Names**, **See the mode** and **Switch the mode**.
 
 | Right | What it allows | Routes |
 | --- | --- | --- |
@@ -239,6 +353,8 @@ script on a web page cannot open it. The messages, with the event itself left ou
 
 - Without `after` it begins now. With `after=<cursor>` it first sends what changed since then, marked `replayed`.
 - `live` comes once, when everything missed has been sent. It comes without `after` too.
+- When several streams have something missed to send, Bullseye reads for them in turns, one page of events at a
+  time. So `live` can take longer to come. A stream that is live never waits for them.
 - `heartbeat` comes after 30 seconds without another message. If you hear nothing for 90 seconds, the line is dead: open
   the stream again.
 - If an event changed several times while you were away, you get it once, as it is now.
@@ -324,16 +440,19 @@ A missing right is always said, never answered with an empty list. An empty list
 
 ## Limits
 
-Recording comes first, so programs may ask for only so much:
+Recording comes first, so programs may ask for only so much. An administrator changes these under **Settings › API**, in
+**Advanced**:
 
-| Setting | Default | What it limits |
-| --- | --- | --- |
-| `api.requests_per_minute` | 120 | Requests of one token in a minute. Refused ones for want of a right count too, and an open stream counts once |
-| `api.images_at_once` | 2 | Pictures being answered at once, for all programs together |
-| `api.streams_per_token` | 4 | Open streams of one token |
+| In Settings | Setting | Default | What it limits |
+| --- | --- | --- | --- |
+| Requests a minute | `api.requests_per_minute` | 120 | Requests of one token in a minute. Refused ones for want of a right count too, and an open stream counts once |
+| Pictures at once | `api.images_at_once` | 2 | Pictures being answered at once, for all programs together |
+| Event streams of a token | `api.streams_per_token` | 4 | Open streams of one token |
 
 One more limit is no setting: Bullseye reads the events for 2 requests of `GET /events` at once, for all programs
-together. The next ones wait for their turn, 5 seconds at most. The stream does not wait in that line.
+together. The next ones wait for their turn, 5 seconds at most. A stream does not wait in that line. Streams that still
+send what was missed [take turns with each other](#the-stream) instead, for as long as it takes, and a live stream waits
+for nobody.
 
 Beyond a limit the answer is 429. **Wait as many seconds as `Retry-After` says**, then ask again. An administrator can
 change the three settings. The older addresses `/api/v1/modes` do not count toward the 120.

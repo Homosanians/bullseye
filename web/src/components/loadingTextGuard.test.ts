@@ -48,6 +48,8 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'i18n/generated/english.ts': {
     'Reconnecting to Bullseye…':
       "the connection bar (connection.reconnecting): the box's state while it restarts, which can last",
+    'Waiting for its first use':
+      "a new access token's state until its program calls (accessTokens.waiting), which can last for days: not a wait for an answer",
   },
   'screens/LiveTile.tsx': {
     'Catching up…':

@@ -37,19 +37,6 @@ public sealed record SwitchModeRequest(string? Mode, string? Hold);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ModeScheduleRequest(IReadOnlyList<string>? Hours);
 
-/// <summary>A mode token as it is listed: its name, who made it (their name then), when, and when it was last used. Never its secret.</summary>
-public sealed record ModeTokenModel(string Id, string Name, string CreatedBy, DateTimeOffset Created, DateTimeOffset? LastUsed);
-
-/// <summary>The mode tokens, oldest first.</summary>
-public sealed record ModeTokensModel(IReadOnlyList<ModeTokenModel> Items);
-
-/// <summary>A token just made and its secret: the one answer that holds the secret.</summary>
-public sealed record ModeTokenCreatedModel(ModeTokenModel Token, string Secret);
-
-/// <summary>A new mode token's name: what the "Mode changed" log names it by.</summary>
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CreateModeTokenRequest(string? Name);
-
 /// <summary>
 /// Set up as suggested: where the perimeter is, as the filter editor's places. <paramref name="Whole"/> the cameras on their whole picture,
 /// <paramref name="Zoned"/> each camera in some of its zones (camera id to zone ids). At least one is required: the perimeter is never guessed.
@@ -63,8 +50,7 @@ public sealed record SuggestedSetupModel(IReadOnlyList<string> FilterIds, bool A
 /// <summary>
 /// Home and Away (2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
 /// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. The first three also take an
-/// access token with the right for it (<see cref="TokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only
-/// the answer that makes one holds its secret.
+/// access token with the right for it (<see cref="TokenGate"/>), which <see cref="AccessTokensApi"/> makes.
 /// </summary>
 public static class ModesApi
 {
@@ -125,8 +111,6 @@ public static class ModesApi
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        MapTokens(modes);
     }
 
     /// <summary>
@@ -238,78 +222,6 @@ public static class ModesApi
 
         return errors.Count > 0 ? (null, errors) : (new SuggestedPlaces(whole, zoned), errors);
     }
-
-    /// <summary>What a mode token may do: see the mode and switch it.</summary>
-    private const TokenRights ModeRights = TokenRights.SeeMode | TokenRights.SwitchMode;
-
-    /// <summary>The tokens that are the mode's alone. One that may do more is not shown here, where it would pass for less than it is.</summary>
-    private static IEnumerable<AccessToken> OfTheMode(AccessTokens tokens) =>
-        tokens.List().Where(token => token.Rights != TokenRights.None && (token.Rights & ~ModeRights) == TokenRights.None);
-
-    private static void MapTokens(RouteGroupBuilder modes)
-    {
-        modes.MapGet("tokens", (AccessTokens tokens) => Results.Ok(new ModeTokensModel([.. OfTheMode(tokens).Select(TokenModel)])))
-            .WithName("ListModeTokens")
-            .RequireAccess(AccessAction.ChangeSystemSettings)
-            .Produces<ModeTokensModel>();
-
-        modes.MapPost("tokens", CreateTokenAsync)
-            .WithName("CreateModeToken")
-            .RequireAccess(AccessAction.ChangeSystemSettings)
-            .TakesJson<CreateModeTokenRequest>()
-            .Produces<ModeTokenCreatedModel>(StatusCodes.Status201Created)
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
-        modes.MapDelete("tokens/{tokenId}", (string tokenId, HttpContext context, AccessTokens tokens) =>
-            {
-                if (!OfTheMode(tokens).Any(token => string.Equals(token.Id, tokenId, StringComparison.Ordinal)) || tokens.Revoke(tokenId) is not { } revoked)
-                {
-                    return Problems.Missing("The token");
-                }
-
-                context.Record(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} revoked the access token {revoked.Name}.");
-                return Results.NoContent();
-            })
-            .WithName("RevokeModeToken")
-            .RequireAccess(AccessAction.ChangeSystemSettings)
-            .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-    }
-
-    private static async Task<IResult> CreateTokenAsync(HttpContext context, AccessTokens tokens)
-    {
-        JsonBody.Read<CreateModeTokenRequest> body = await JsonBody.ReadAsync<CreateModeTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
-        if (body.Problem is not null)
-        {
-            return body.Problem;
-        }
-
-        string name = body.Value!.Name?.Trim() ?? string.Empty;
-        if (name.Length == 0 || name.Length > AccessTokens.MaxNameLength || name.Any(char.IsControl))
-        {
-            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {AccessTokens.MaxNameLength} characters."));
-        }
-
-        UserRecord user = context.SignedInUser()!;
-        if (tokens.Create(name, ModeRights, cameras: null, expires: null, user.Id, user.Name, out TokenNotMade? why) is not { } made)
-        {
-            // An admin no more since the request was let in: refused as anyone who is none.
-            return why == TokenNotMade.MakerIsNoAdmin
-                ? Access.Refuse(context, context.Principal()!, AccessAction.ChangeSystemSettings, null, AccessReason.AdminOnly)
-                : Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name."));
-        }
-
-        context.Record(AuditActions.SettingsChanged, $"{user.Name} made the access token {made.Token.Name}.");
-
-        // The one answer that holds the secret: kept by no cache on the way.
-        context.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new ModeTokenCreatedModel(TokenModel(made.Token), made.Key), statusCode: StatusCodes.Status201Created);
-    }
-
-    private static ModeTokenModel TokenModel(AccessToken token) => new(token.Id, token.Name, token.CreatedByName, token.Created, token.LastUsed);
 
     private static async Task<IResult> SwitchAsync(HttpContext context, ModeClock clock)
     {
