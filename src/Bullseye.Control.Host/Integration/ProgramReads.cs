@@ -8,9 +8,14 @@ namespace Bullseye.Control.Host.Integration;
 /// may read up to <see cref="IntegrationApi.MostRead"/> changes, and each program may ask again and again with nobody watching. The app and
 /// the recorder write and read the same log, and do not stand in this line.
 /// <para>
-/// Nor does the stream: what is live must not wait behind programs that ask for lists. It holds little itself, for it reads one small page at
-/// a time, waits until the program has taken each event of it, and a token has only a few streams. One event by its id is a single look-up,
-/// and needs no turn either.
+/// A stream that is not live yet stands in a line of its own: it may have the whole log to read, and where its token may see nothing of it,
+/// no send makes it wait in between. So one page is read at a time for all such streams, and who has read one goes to the end of the line. It
+/// takes none of the turns of the lists, which a few long walks would else hold up; and it waits without a limit, because there is no answer
+/// in which a stream could be told to come back.
+/// </para>
+/// <para>
+/// A live stream stands in no line: what is live must not wait behind programs that read what is past, and it reads only what has just
+/// changed. One event by its id is a single look-up, and needs no turn either.
 /// </para>
 /// <para>
 /// No setting: a list takes a moment, so nobody notices the line until something asks far too much, and more at once would only make each of
