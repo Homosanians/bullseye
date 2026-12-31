@@ -235,7 +235,7 @@ export function EventsBrowser({
     editsFilter(path) ? filterIdOf(parsed.list ?? 'all') : null,
   );
   // Elsewhere it is edited in a dialog of its own: a phone always, a mid screen when asked by address.
-  const [dialogEditing, setDialogEditing] = useState(() => editsFilter(path));
+  const [dialogEditing, setDialogEditing] = useState(() => layout !== 'wide' && editsFilter(path));
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
@@ -247,7 +247,7 @@ export function EventsBrowser({
     if (editsFilter(path)) {
       setDrafting(null);
       setEditingId(filterIdOf(parsed.list ?? 'all'));
-      setDialogEditing(true);
+      setDialogEditing(layout !== 'wide');
     }
   }
   const linked = useLinkedEvent(api, link);
