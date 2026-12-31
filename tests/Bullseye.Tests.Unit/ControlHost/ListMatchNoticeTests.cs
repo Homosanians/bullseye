@@ -127,9 +127,10 @@ public sealed class ListMatchNoticeTests
 
         Notice push = Assert.Single(Pushes(box));
         Assert.Equal(NotificationTriggers.ForListMatch(box.List), push.Trigger);
-        Assert.Equal($"{Plate} on Banned", push.Title);
+        // The vehicle has a name: it stands where a person's would, and the plate says how it was known.
+        Assert.Equal("Grey van on Banned", push.Title);
         Assert.StartsWith("Drive, ", push.Body, StringComparison.Ordinal);
-        Assert.EndsWith(", 95% sure.", push.Body, StringComparison.Ordinal);
+        Assert.EndsWith($", {Plate}, 95% sure.", push.Body, StringComparison.Ordinal);
         // The crop is an address the device fetches with the user's session, never the picture in the payload.
         Assert.Equal($"api/v1/plates/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
     }
@@ -210,7 +211,7 @@ public sealed class ListMatchNoticeTests
 
         List<Notice> pushes = Pushes(box);
         Assert.Equal(3, pushes.Count);
-        Assert.Equal($"{Plate} on Banned (and 1 more on Drive)", pushes[^1].Title);
+        Assert.Equal("Grey van on Banned (and 1 more on Drive)", pushes[^1].Title);
     }
 
     [Fact]
@@ -292,7 +293,153 @@ public sealed class ListMatchNoticeTests
             NewFacts = [EnrichmentIngest.ConfidenceData, EnrichmentIngest.EnrichmentData],
         });
 
-        Assert.Equal($"{Plate} on Banned", Assert.Single(Pushes(box)).Title);
+        Assert.Equal("Grey van on Banned", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public async Task A_listed_vehicle_without_a_name_is_told_by_its_plate_alone()
+    {
+        await using Box box = await StartAsync();
+        Assert.True(box.Walk.Host.Services.GetRequiredService<IdentityStore>().Rename(box.Vehicle, null));
+
+        await ReadAsync(box);
+
+        Notice push = Assert.Single(Pushes(box));
+        Assert.Equal($"{Plate} on Banned", push.Title);
+        Assert.DoesNotContain(Plate, push.Body, StringComparison.Ordinal);
+    }
+
+    /// <summary>A filter that names the grey van, or has it in an "or" with the camera "Drive", followed by <paramref name="user"/>.</summary>
+    private static void FollowsTheVan(Box box, string user, bool orTheCamera = false)
+    {
+        IServiceProvider services = box.Walk.Host.Services;
+        FilterCondition van = new IdentityMatchCondition([box.Vehicle]);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, orTheCamera ? "Drive or our cars" : "Our cars",
+            new FilterConditions([orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [van]]) : van]));
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random), user, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+    }
+
+    /// <summary>A plate event on no list that names the grey van, of a car's track the log holds.</summary>
+    private static async Task<BoxEvent> NamedReadAsync(Box box, params string[] flags)
+    {
+        IServiceProvider services = box.Walk.Host.Services;
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, "drive", AnalysisSources.ServerAnalytics, DetectorLabels.Vehicle, null, now, null, null, 0.9, "t", null, null, now));
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.TextData] = Plate,
+            [EnrichmentIngest.ConfidenceData] = "0.950",
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+            [EnrichmentIngest.ObjectData] = objectId,
+            [ListMatchCondition.DataKey] = "[]",
+            [IdentityMatchCondition.DataKey] = box.Vehicle,
+        };
+        foreach (string flag in flags)
+        {
+            data[flag] = "true";
+        }
+
+        var e = new BoxEvent(EnrichmentIngest.EventIdOf("plates", objectId), AnalysisSources.ServerAnalytics, "plate", "drive", EventSeverity.Info, now, null, "Licence plates: read", data);
+        await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
+        return e;
+    }
+
+    [Fact]
+    public async Task A_filter_that_names_a_vehicle_tells_it_by_its_name_with_the_plate_in_the_body()
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+
+        BoxEvent e = await NamedReadAsync(box);
+
+        Notice push = Assert.Single(Pushes(box));
+        Assert.Equal("Grey van, Drive", push.Title);
+        Assert.StartsWith("At ", push.Body, StringComparison.Ordinal);
+        Assert.EndsWith($", {Plate}, 95% sure.", push.Body, StringComparison.Ordinal);
+        Assert.Equal($"api/v1/plates/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
+
+        // Without a name the plate stands in its place.
+        Assert.True(box.Walk.Host.Services.GetRequiredService<IdentityStore>().Rename(box.Vehicle, null));
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await NamedReadAsync(box);
+        Assert.Equal($"{Plate}, Drive", Pushes(box)[^1].Title);
+        Assert.EndsWith(", 95% sure.", Pushes(box)[^1].Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(Plate, Pushes(box)[^1].Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(FilterEvent.LowKey, false)]
+    [InlineData(FilterEvent.LowKey, true)]
+    [InlineData(FilterEvent.UncalibratedKey, false)]
+    [InlineData(FilterEvent.UncalibratedKey, true)]
+    [InlineData(ListMatchCondition.QuietKey, false)]
+    [InlineData(ListMatchCondition.QuietKey, true)]
+    public async Task An_unsure_read_or_one_of_old_footage_tells_no_one_that_a_named_vehicle_was_seen(string flag, bool orTheCamera)
+    {
+        // As a list's: not even through the filter's other branch, whose notice would carry the name.
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera, orTheCamera);
+
+        await NamedReadAsync(box, flag);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_named_vehicle_whose_first_read_was_unsure_is_told_once_by_a_surer_one()
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+        BoxEvent first = await NamedReadAsync(box, FilterEvent.LowKey);
+        Assert.Empty(Pushes(box));
+
+        var better = new Dictionary<string, string>(first.Data, StringComparer.Ordinal) { [EnrichmentIngest.EnrichmentData] = GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random) };
+        better.Remove(FilterEvent.LowKey);
+        foreach (string confidence in new[] { "0.970", "0.990" })
+        {
+            better[EnrichmentIngest.ConfidenceData] = confidence;
+            await box.Walk.HandleAsync(new EventChange(first with { Data = new Dictionary<string, string>(better, StringComparer.Ordinal) }, EventPhase.Updated)
+            {
+                NewFacts = [EnrichmentIngest.ConfidenceData, EnrichmentIngest.EnrichmentData],
+            });
+        }
+
+        Assert.Equal("Grey van, Drive", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public async Task A_vehicles_name_and_plate_are_told_only_to_who_may_view_plates_on_a_retry_too()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord nora = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("nora", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password")
+        { Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None } });
+        FollowsTheVan(box, nora.Id);
+        FollowsTheVan(box, box.Usera, orTheCamera: true);
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Retry;
+
+        await NamedReadAsync(box);
+        Assert.Equal("Grey van, Drive", Assert.Single(Pushes(box)).Title);
+
+        // Usera loses plates before the retry: her filter still passes by its camera, and says no more than that.
+        services.GetRequiredService<AccountStore>().UpdateUser(box.Usera, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["plates"] = FeatureLevel.None }));
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Sent;
+        box.Walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+
+        Notice again = Pushes(box)[^1];
+        Assert.Equal((2, "Drive or our cars"), (Pushes(box).Count, again.Title));
+        Assert.DoesNotContain(Plate, again.Title + again.Body, StringComparison.Ordinal);
+        Assert.Null(again.Image);
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == nora.Id);
     }
 
     [Fact]

@@ -622,10 +622,15 @@ public sealed class FaceListNoticeTests
     private static async Task PlateAsync(Box box, string list, string van, string camera = "door")
     {
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        IServiceProvider services = box.Walk.Host.Services;
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Vehicle, null, now, null, null, 0.9, "t", null, null, now));
         var read = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", camera, EventSeverity.Info, now, null, "Licence plates: read",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [EnrichmentIngest.TextData] = "QX7KZ93",
+                [EnrichmentIngest.ObjectData] = objectId,
                 [EnrichmentIngest.ConfidenceData] = "0.950",
                 [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
                 [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { list }),
@@ -668,10 +673,41 @@ public sealed class FaceListNoticeTests
         await FaceAsync(box);
 
         string[] Titles(UserRecord user) => [.. box.Walk.Push.Calls.Where(call => call.UserId == user.Id).Select(call => call.Notice.Title)];
-        Assert.Equal(["QX7KZ93 on Banned"], Titles(cars));
+        Assert.Equal(["Grey van on Banned"], Titles(cars));
         Assert.Equal(["Person A on Staff"], Titles(people));
-        Assert.Equal(["QX7KZ93 on Banned", "Person A on Staff"], Titles(all));
+        Assert.Equal(["Grey van on Banned", "Person A on Staff"], Titles(all));
         Assert.Empty(Titles(neither));
+    }
+
+    [Fact]
+    public async Task A_filter_of_a_person_and_a_vehicle_by_name_tells_each_person_of_whom_they_may_see_and_no_other()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, string van) = PlateList(services);
+        (Filter? both, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Family", new FilterConditions([new IdentityMatchCondition([box.Identity, van])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        UserRecord cars = Viewer(services, "cars", FeatureLevel.View, FeatureLevel.None);
+        UserRecord people = Viewer(services, "people", FeatureLevel.None, FeatureLevel.View);
+        UserRecord all = Viewer(services, "all", FeatureLevel.View, FeatureLevel.View);
+        UserRecord neither = Viewer(services, "neither", FeatureLevel.None, FeatureLevel.None);
+        UserRecord live = Viewer(services, "live", FeatureLevel.View, FeatureLevel.View, PermissionRules.Preset(AccessLevel.LiveOnly));
+        foreach (UserRecord user in new[] { cars, people, all, neither, live })
+        {
+            Subscribe(services, user.Id, both!.Id, now);
+        }
+
+        // Known by the list it was on, as a read made before a read named its vehicle.
+        await PlateAsync(box, banned, van);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await NamedTrackAsync(box, "door");
+
+        string[] Titles(UserRecord user) => [.. box.Walk.Push.Calls.Where(call => call.UserId == user.Id).Select(call => call.Notice.Title)];
+        Assert.Equal(["Grey van, Door"], Titles(cars));
+        Assert.Equal(["Person A, Door"], Titles(people));
+        Assert.Equal(["Grey van, Door", "Person A, Door"], Titles(all));
+        Assert.Empty(Titles(neither));
+        Assert.Equal(["Grey van, Door"], Titles(live));
     }
 
     [Fact]
@@ -688,7 +724,7 @@ public sealed class FaceListNoticeTests
         box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
         await FaceAsync(box);
 
-        Assert.Equal(["QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == live.Id).Select(call => call.Notice.Title));
+        Assert.Equal(["Grey van on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == live.Id).Select(call => call.Notice.Title));
     }
 
     [Fact]
@@ -703,7 +739,7 @@ public sealed class FaceListNoticeTests
 
         await PlateAsync(box, banned, van);
 
-        Assert.Equal(["QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == cars.Id).Select(call => call.Notice.Title));
+        Assert.Equal(["Grey van on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == cars.Id).Select(call => call.Notice.Title));
     }
 
     [Fact]
@@ -764,7 +800,7 @@ public sealed class FaceListNoticeTests
             box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
         }
 
-        Assert.Equal(["QX7KZ93 on Banned", "Person A on Staff", "QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == all.Id).Select(call => call.Notice.Title));
+        Assert.Equal(["Grey van on Banned", "Person A on Staff", "Grey van on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == all.Id).Select(call => call.Notice.Title));
     }
 
     [Fact]
