@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Integration;
@@ -24,12 +25,24 @@ public sealed class ProgramReads(TimeProvider time) : IDisposable
     public static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     private readonly Places _places = new(AtOnce, Patience, time);
+    private readonly Places _catchUps = new(1, Timeout.InfiniteTimeSpan, time);
 
     /// <summary>How many wait for their turn.</summary>
     public int Waiting => _places.Waiting;
 
-    public void Dispose() => _places.Dispose();
+    /// <summary>How many streams wait to read a page of what their programs missed.</summary>
+    public int WaitingToCatchUp => _catchUps.Waiting;
+
+    public void Dispose()
+    {
+        _places.Dispose();
+        _catchUps.Dispose();
+    }
 
     /// <summary>A turn, to be disposed when everything is read; null when none came in time.</summary>
     public Task<IDisposable?> EnterAsync(CancellationToken cancellation) => _places.EnterAsync(cancellation);
+
+    /// <summary>The turn of a stream that is not live yet, for one page: to be disposed as soon as the page is read, before any of it is sent.</summary>
+    public async Task<IDisposable> EnterCatchUpAsync(CancellationToken cancellation) =>
+        await _catchUps.EnterAsync(cancellation).ConfigureAwait(false) ?? throw new UnreachableException("A wait without a limit ended without a turn.");
 }
