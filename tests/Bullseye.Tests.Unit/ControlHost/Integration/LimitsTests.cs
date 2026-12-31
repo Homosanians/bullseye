@@ -233,7 +233,7 @@ public sealed class LimitsTests
     }
 
     [Fact]
-    public async Task Programs_read_the_recorder_for_one_picture_at_a_time_and_a_refused_one_reads_nothing()
+    public async Task Programs_read_the_slice_of_one_picture_at_a_time_and_a_refused_one_reads_no_slice()
     {
         await using IntegrationWorld world = await StartWithPicturesAsync();
         world.Limit(images: 8);
