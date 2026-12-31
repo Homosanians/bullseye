@@ -387,6 +387,83 @@ public sealed class ReindexTests : IDisposable
         }
     }
 
+    /// <summary>A pass that is not over is its live look's to tell: read as old footage first, it would tell no one.</summary>
+    [Theory]
+    [InlineData("plates", DetectorLabels.Vehicle)]
+    [InlineData("faces", DetectorLabels.Person)]
+    [InlineData("smart_search", DetectorLabels.Person)]
+    public void A_track_that_runs_or_waits_for_its_live_read_is_left_to_it(string module, string label)
+    {
+        string other = module == "plates" ? "smart_search" : "plates";
+        string ended = Car(Hour.AddMinutes(5), label: label);
+        string running = Car(Hour.AddMinutes(10), label: label, ended: false);
+        string waiting = Car(Hour.AddMinutes(15), label: label);
+        string alert = Car(Hour.AddMinutes(20), label: label);
+        string others = Car(Hour.AddMinutes(25), label: label);
+        string caughtUp = Car(Hour.AddMinutes(30), label: label);
+        _jobs.Enqueue(waiting, Camera, module, Tier2Classes.Detection, Hour.AddMinutes(15), Hour.AddMinutes(16));
+        _jobs.Enqueue(alert, Camera, module, Tier2Classes.Alert, Hour.AddMinutes(20), Hour.AddMinutes(21));
+        _jobs.Enqueue(others, Camera, other, Tier2Classes.Detection, Hour.AddMinutes(25), Hour.AddMinutes(26));
+        _jobs.Enqueue(caughtUp, Camera, module, Tier2Classes.Catchup, Hour.AddMinutes(30), Hour.AddMinutes(31));
+        // One the AI host is reading now is waited for too.
+        Assert.NotNull(_jobs.Claim(_jobs.Ready().Single(job => job.Klass == Tier2Classes.Alert).Id));
+
+        ReindexRun run = _reindex.Start(Camera, module, Hour, Hour.AddHours(1), Admin);
+
+        Assert.Equal(new[] { ended, others, caughtUp }.Order(StringComparer.Ordinal), ObjectsOf(run).Order(StringComparer.Ordinal));
+        Assert.Equal((ReindexJobs.Queued, 3), (run.State, run.Total));
+        Assert.DoesNotContain(running, ObjectsOf(run));
+    }
+
+    [Fact]
+    public async Task A_run_counts_only_the_tracks_it_reads_and_ends_while_others_still_run()
+    {
+        string ended = Car(Hour.AddMinutes(5), read: "v1");
+        string running = Car(Hour.AddMinutes(10), read: "v1", ended: false);
+
+        ReindexRun run = _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
+        await DrainAsync();
+
+        ReindexRun done = _reindex.Find(run.Id)!;
+        Assert.Equal((ReindexJobs.Done, 1, 1, 0, 0, 0), (done.State, done.Total, done.Done, done.Gone, done.Unchanged, done.Failed));
+        Assert.Equal(["v2"], _enrichments.ForObject(ended, Module).Select(read => read.ModelVersion));
+        Assert.Equal(["v1"], _enrichments.ForObject(running, Module).Select(read => read.ModelVersion));
+
+        // Nothing but running tracks: nothing to read, and the run is done at once.
+        ReindexRun none = _reindex.Start(Camera, Module, Hour.AddMinutes(9), Hour.AddMinutes(11), Admin);
+        Assert.Equal((ReindexJobs.Done, 0), (none.State, none.Total));
+
+        // Once it has ended it is read as any other.
+        End(running);
+        Assert.Equal(1, _reindex.Start(Camera, Module, Hour.AddMinutes(9), Hour.AddMinutes(11), Admin).Total);
+    }
+
+    /// <summary>The tracks a run has jobs for.</summary>
+    private List<string> ObjectsOf(ReindexRun run)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _logs.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT object_id FROM tier2_jobs WHERE reindex_id = $id;";
+        command.Parameters.AddWithValue("$id", run.Id);
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var objects = new List<string>();
+        while (reader.Read())
+        {
+            objects.Add(reader.GetString(0));
+        }
+
+        return objects;
+    }
+
+    private void End(string id) => _logs.Database.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE objects SET end_ms = start_ms + 20000 WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery();
+    });
+
     private sealed class Counting(bool clears) : ITier2Results
     {
         public List<(string? Object, string Klass)> Accepted { get; } = [];
@@ -401,7 +478,7 @@ public sealed class ReindexTests : IDisposable
     private static GrantRequester Admin => new("u1", "Ann", "192.0.2.5");
 
     /// <summary>A stored vehicle track of ours, with a read of <paramref name="read"/>'s version when given; its id.</summary>
-    private string Car(DateTimeOffset start, string? read = null, string label = DetectorLabels.Vehicle, string camera = Camera)
+    private string Car(DateTimeOffset start, string? read = null, string label = DetectorLabels.Vehicle, string camera = Camera, bool ended = true)
     {
         string id = GlobalIds.New(start, Random);
         _logs.Database.Write((connection, transaction) =>
@@ -417,7 +494,7 @@ public sealed class ReindexTests : IDisposable
             command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
             command.Parameters.AddWithValue("$label", label);
             command.Parameters.AddWithValue("$start", start.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$end", start.AddSeconds(20).ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$end", ended ? start.AddSeconds(20).ToUnixTimeMilliseconds() : DBNull.Value);
             command.Parameters.AddWithValue("$best", start.AddSeconds(4).ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery();
         });

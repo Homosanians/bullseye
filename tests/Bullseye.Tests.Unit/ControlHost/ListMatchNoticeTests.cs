@@ -8,6 +8,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
@@ -423,6 +424,53 @@ public sealed class ListMatchNoticeTests
 
         await ReadOfAsync(box, listed: false, []);
         Assert.Single(Pushes(box));
+    }
+
+    /// <summary>
+    /// A re-index up to now reaches a car that is still in view, whose live look waits to be tried again: the pass tells once, by its own read.
+    /// </summary>
+    [Fact]
+    public async Task A_re_index_over_a_car_in_view_keeps_its_pass_from_telling_no_one()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        box.Walk.Save(box.Walk.Layer with { Plates = true });
+        Follow(box, box.Usera, "By its plate", new TextMatchCondition(Plate));
+        Tier2JobStore jobs = services.GetRequiredService<Tier2JobStore>();
+        ITier2Results plates = services.GetRequiredService<IReadOnlyList<ITier2Results>>().Single(results => results.ModuleId == "plates");
+        async Task ReadAllAsync()
+        {
+            while (jobs.Ready() is [{ } next, ..])
+            {
+                Tier2QueuedJob job = jobs.Claim(next.Id)!;
+                var reply = new Bullseye.Contracts.Ai.Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1 };
+                reply.Enrichments.Add(new Bullseye.Contracts.Ai.Enrichment
+                {
+                    Kind = "plate",
+                    Model = "ocr",
+                    ModelVersion = "v1",
+                    ValueJson = JsonSerializer.Serialize(new { text = Plate }),
+                    Confidence = 0.95,
+                    AtUnixMs = job.From.ToUnixTimeMilliseconds(),
+                });
+                plates.Accept(job, reply);
+                jobs.Complete(job.Id);
+                await box.Walk.WalkAsync();
+            }
+        }
+
+        await box.Walk.WalkAsync(box.Walk.Track("confirmed", 1, "vehicle"));
+        ObjectRow car = box.Walk.ObjectOf(1);
+        ReindexRun run = services.GetRequiredService<ReindexJobs>().Start("gate", "plates", car.Start.AddMinutes(-1), car.Start.AddMinutes(1), new GrantRequester(box.Usera, "Usera", "192.0.2.5"));
+        await ReadAllAsync();
+        int before = Pushes(box).Count(TellsThePlate);
+        await box.Walk.WalkAsync(box.Walk.Track("ended", 1, "vehicle", ended: true));
+        jobs.Enqueue(car.Id, "gate", "plates", Tier2Classes.Detection, car.Start, car.Start.AddSeconds(5));
+        await ReadAllAsync();
+
+        Assert.Equal((0, 0, 1), (run.Total, before, Pushes(box).Count(TellsThePlate)));
+
+        static bool TellsThePlate(Notice push) => push.Body.Contains(Plate, StringComparison.Ordinal);
     }
 
     /// <summary>Who tells of one car that passes at 0 s, 30 s, 2 min and 6 min, by the filters its owner follows.</summary>

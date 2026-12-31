@@ -259,6 +259,24 @@ public sealed class FaceIngestTests : IDisposable
         Assert.All(changes[1..], change => Assert.True(change.Quiet));
     }
 
+    [Fact]
+    public void An_unknown_face_seen_once_more_after_a_name_was_withdrawn_is_no_news()
+    {
+        // Someone was told that it is Ann. The withdrawal is quiet, and the same face again is not a new unknown one.
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob second = NamedThenSecondPass();
+        _faces.Accept(second, Reply(second, Crop(Stranger), Crop(Stranger), Crop(Stranger)));
+        _jobs.Complete(second.Id);
+        BoxEvent withdrawn = Assert.Single(FaceEvents());
+        Assert.Equal("true", withdrawn.Data[EnrichmentIngest.ListsQuietData]);
+
+        Tier2QueuedJob third = _jobs.Enqueue(second.ObjectId, second.CameraId, second.Module, second.Klass, second.From, second.To, second.Moments);
+        _faces.Accept(third, Reply(third, Crop(Stranger) with { Quality = 0.01 }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(withdrawn.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal), face.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+    }
+
     /// <summary>A track whose first pass names Ann on one crop, ended, its second pass queued and claimed.</summary>
     private Tier2QueuedJob NamedThenSecondPass()
     {

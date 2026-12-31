@@ -538,6 +538,32 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_re_index_over_a_car_still_in_view_leaves_its_read_to_the_pass()
+    {
+        // Its first look read nothing. Read as old footage now, it would be settled at its end, and no one told.
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first));
+        _jobs.Complete(first.Id);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var reindex = new ReindexJobs(_control, _harness.Database, _jobs,
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), ModuleRegistry.Builtin().All, _harness.Time);
+
+        Assert.Equal(0, reindex.Start(Camera, "plates", B.AddMinutes(-1), B.AddMinutes(1), new GrantRequester("u1", "Ann", "192.0.2.5")).Total);
+        foreach (Tier2QueuedJob old in Jobs())
+        {
+            _plates.Accept(old, Reply(old, (Plate, 0.95)));
+            _jobs.Complete(old.Id);
+        }
+
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        _plates.Accept(second, Reply(second, (Plate, 0.95)));
+
+        Assert.False(Assert.Single(PlateEvents()).Data.ContainsKey(ListMatchCondition.QuietKey));
+    }
+
+    [Fact]
     public void A_better_read_is_matched_again_and_its_lists_replace_the_held_ones()
     {
         (string banned, _) = Listed(Plate);

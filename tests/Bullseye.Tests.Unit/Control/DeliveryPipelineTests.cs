@@ -64,6 +64,20 @@ public sealed class DeliveryPipelineTests
         Assert.Equal(["email"], plan.Channels);
     }
 
+    /// <summary>The guarantee of a critical filter is of its moment, not of a channel: where its level has none, nothing is sent, and the editor says so.</summary>
+    [Fact]
+    public void A_critical_filter_made_quieter_to_a_level_with_no_channel_sends_nothing()
+    {
+        Subscription quieter = Urgencies.Effective(Sub(NoticeLevel.Normal, follows: true) with { Nudge = -1 }, NoticeLevel.Critical);
+        Assert.Equal((NoticeLevel.Important, true), (quieter.Level, quieter.Guaranteed));
+        DeliverySettings none = DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Important] = new HashSet<string> { "push", "email" } },
+        };
+
+        Assert.Equal(NoticeDelivery.NoChannel, Plan(Request(quieter, none)).Outcome);
+    }
+
     [Fact]
     public void Quiet_hours_and_pause_decide_the_outcome_and_critical_always_goes()
     {
