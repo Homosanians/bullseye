@@ -20,7 +20,7 @@ public static class IntegrationPictures
     /// <summary>The header that says when the picture was taken, as every time in this API is written.</summary>
     public const string TakenAtHeader = "X-Bullseye-Picture-At";
 
-    /// <summary>The seconds after which it is worth asking again when there was no place: a picture is made in about one.</summary>
+    /// <summary>The seconds after which it is worth asking again when there was no place, as the app is told.</summary>
     private const string RetryPictureAfter = "1";
 
     internal static void Map(RouteGroupBuilder api)
@@ -108,7 +108,7 @@ public static class IntegrationPictures
                 return Results.Bytes(made.Jpeg, "image/jpeg");
             case StillResult.NotYet:
                 // The segment that holds the moment began at it at the latest, so it is written one segment's length after it at the latest.
-                TimeSpan wait = at + services.GetRequiredService<SettingsStore>().Resolve(camera.Id).Settings.SegmentLength - services.GetRequiredService<TimeProvider>().GetUtcNow();
+                TimeSpan wait = at - services.GetRequiredService<TimeProvider>().GetUtcNow() + services.GetRequiredService<SettingsStore>().Resolve(camera.Id).Settings.SegmentLength;
                 context.Response.Headers.RetryAfter = Math.Max(1, Math.Ceiling(wait.TotalSeconds)).ToString("0", CultureInfo.InvariantCulture);
                 return Problems.Of(
                     StatusCodes.Status409Conflict,
