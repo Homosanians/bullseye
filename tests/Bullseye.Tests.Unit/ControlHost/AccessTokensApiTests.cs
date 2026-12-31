@@ -343,7 +343,79 @@ public sealed class AccessTokensApiTests
     }
 
     [Fact]
-    public async Task The_audit_log_filtered_by_a_tokens_id_has_its_lines_alone()
+    public async Task A_token_says_who_made_it_and_whether_they_are_an_active_administrator()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        string adaId = ada.GetProperty("user").GetProperty("id").GetString()!;
+        AccessTokens store = host.Services.GetRequiredService<AccessTokens>();
+        (AccessToken token, string key) = store.Create("Dashboard", TokenRights.SeeMode, null, null, adaId, "Ada", out _)!.Value;
+        JsonElement row = await RowAsync(host, token.Id);
+        Assert.Equal((adaId, true), (row.GetProperty("createdById").GetString(), row.GetProperty("makerActive").GetBoolean()));
+
+        await host.Client.PatchAsJsonAsync($"api/v1/users/{adaId}", new { disabled = true });
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Program(host, key).GetAsync(Modes)).StatusCode);
+        Assert.False((await RowAsync(host, token.Id)).GetProperty("makerActive").GetBoolean());
+
+        // Another administrator gives it more time: it is refused all the same, and the answer says so.
+        (_, JsonElement extended) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync($"{Tokens}/{token.Id}/expiry", new { expiresInDays = 30 }));
+        Assert.False(extended.GetProperty("makerActive").GetBoolean());
+
+        await host.Client.PatchAsJsonAsync($"api/v1/users/{adaId}", new { disabled = false });
+        Assert.Equal(HttpStatusCode.OK, (await Program(host, key).GetAsync(Modes)).StatusCode);
+        Assert.True((await RowAsync(host, token.Id)).GetProperty("makerActive").GetBoolean());
+    }
+
+    [Fact]
+    public async Task What_a_token_was_refused_for_is_said_in_words_in_the_audit_log()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (_, string key) = await MakeAsync(host, Body());
+        await Program(host, key).PutAsJsonAsync("api/v1/modes/active", new { mode = "away" });
+
+        Assert.Contains(await AuditHooksTests.FlushAuditAsync(host), row => row.Description == "Dashboard was refused PUT api/v1/modes/active: it may not switch the mode.");
+    }
+
+    [Fact]
+    public async Task The_audit_log_of_a_token_has_what_was_done_to_it_also_once_it_is_revoked()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string id, string key) = await MakeAsync(host, Body());
+        await MakeAsync(host, Body("Other"));
+        await Program(host, key).GetAsync("api/v1/devices");
+        await host.Client.PutAsJsonAsync($"{Tokens}/{id}/expiry", new { expiresInDays = 30 });
+        await host.Client.DeleteAsync($"{Tokens}/{id}");
+        await AuditHooksTests.FlushAuditAsync(host);
+
+        (_, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/logs/audit?actor={id}"));
+        Assert.Equal(
+            [
+                "user|admin revoked the access token Dashboard.",
+                "user|admin changed when the access token Dashboard stops: in 30 days.",
+                "user|admin made the access token Dashboard: see the mode, with no end.",
+            ],
+            page.GetProperty("items").EnumerateArray().Select(row => $"{row.GetProperty("actorKind").GetString()}|{row.GetProperty("description").GetString()}"));
+    }
+
+    [Fact]
+    public async Task The_audit_log_of_a_user_has_not_what_was_done_to_them()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        string adaId = ada.GetProperty("user").GetProperty("id").GetString()!;
+        await host.Client.PatchAsJsonAsync($"api/v1/users/{adaId}", new { email = "ada@example.com" });
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(rows, row => row.Target == "Ada");
+
+        foreach (string who in new[] { adaId, "Ada" })
+        {
+            (_, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/logs/audit?actor={who}"));
+            Assert.Empty(page.GetProperty("items").EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public async Task The_audit_log_filtered_by_a_tokens_id_has_no_other_tokens_lines()
     {
         await using ControlHostFixture host = await StartAsync();
         (string id, string key) = await MakeAsync(host, Body(rights: ["see_mode", "switch_mode"]));
@@ -355,7 +427,7 @@ public sealed class AccessTokensApiTests
 
         (_, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/logs/audit?actor={id}"));
 
-        Assert.Equal([("token", "Dashboard")], page.GetProperty("items").EnumerateArray().Select(row => (row.GetProperty("actorKind").GetString()!, row.GetProperty("actorName").GetString()!)));
+        Assert.Equal([("token", "Dashboard"), ("user", "admin")], page.GetProperty("items").EnumerateArray().Select(row => (row.GetProperty("actorKind").GetString()!, row.GetProperty("actorName").GetString()!)));
     }
 
     [Fact]

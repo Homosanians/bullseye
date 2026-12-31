@@ -608,7 +608,7 @@ public sealed class ModeTokensTests
 
         Assert.Equal("home", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(rows, row => row.Action == AuditActions.AccessRefused && row.Description == "Reader was refused PUT api/v1/modes/active: it lacks the right switch_mode.");
+        Assert.Contains(rows, row => row.Action == AuditActions.AccessRefused && row.Description == "Reader was refused PUT api/v1/modes/active: it may not switch the mode.");
     }
 
     [Fact]
