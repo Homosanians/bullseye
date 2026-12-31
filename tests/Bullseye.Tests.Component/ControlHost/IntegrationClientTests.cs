@@ -72,6 +72,10 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     {
         builder.Services.RemoveAll<TimeProvider>();
         builder.Services.AddSingleton<TimeProvider>(_time);
+
+        // Asked so often, a test soon knows what the program has read (ReadAsync).
+        builder.Services.RemoveAll<StreamPing>();
+        builder.Services.AddSingleton(StreamPing.Default with { Interval = TimeSpan.FromMilliseconds(200) });
         builder.Services.RemoveAll<NtpQuery>();
         builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
         foreach (ServiceDescriptor schedule in builder.Services.Where(service => service.ServiceType == typeof(IHostedService) && service.ImplementationType == typeof(UpdateCheckSchedule)).ToList())
@@ -160,28 +164,52 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task The_documented_example_leaves_a_car_that_waited_too_long_behind_work_that_hangs()
+    public async Task The_documented_example_leaves_a_car_that_waited_too_long_for_its_turn()
+    {
+        Channel<string> acted = Channel.CreateUnbounded<string>();
+        using var release = new ManualResetEventSlim();
+        using var stop = new CancellationTokenSource();
+
+        // It gives nothing back that could be waited for, so the example's own time limit does not let the next one in.
+        Task program = Task.Run(() => new GateLight(_line.Address, NewToken(), Gate, (id, _) =>
+        {
+            acted.Writer.TryWrite(id);
+            release.Wait(Patient, CancellationToken.None);
+            return Task.CompletedTask;
+        }).RunAsync(stop.Token));
+        await StreamsAsync(1, program);
+        BoxEvent first = Comes("the first car");
+        Assert.Equal(first.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+
+        // News by a tenth of a second when it is told. Once the program has read it, that is over in any case.
+        await ReadAsync(Comes("a car that waits too long", start: _time.GetUtcNow() - TimeSpan.FromSeconds(59.9)));
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        BoxEvent fresh = Comes("a car that has just come");
+        release.Set();
+
+        Assert.Equal(fresh.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
+    }
+
+    [Fact]
+    public async Task The_documented_example_goes_on_after_work_that_hangs()
     {
         Channel<string> acted = Channel.CreateUnbounded<string>();
         var never = new TaskCompletionSource();
-        int calls = 0;
         using var stop = new CancellationTokenSource();
         Task program = new GateLight(_line.Address, NewToken(), Gate, (id, _) =>
         {
             acted.Writer.TryWrite(id);
-            return calls++ == 0 ? never.Task : Task.CompletedTask;
+            return never.Task;
         }).RunAsync(stop.Token);
         await StreamsAsync(1, program);
-        BoxEvent hangs = Comes("the car whose work hangs");
-        Assert.Equal(hangs.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
 
-        // News by a tenth of a second when it is told, and no news any more when its turn comes.
-        BoxEvent stale = Comes("a car that waits too long", start: _time.GetUtcNow() - TimeSpan.FromSeconds(59.9));
-        await ToldAsync(stale);
-        await Task.Delay(TimeSpan.FromSeconds(1));
-        BoxEvent fresh = Comes("a car that has just come");
+        foreach (string car in (string[])["the first car", "the next car"])
+        {
+            Assert.Equal(Comes(car).Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
+        }
 
-        Assert.Equal(fresh.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
     }
@@ -217,16 +245,24 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
         }).RunAsync(CancellationToken.None);
         await StreamsAsync(1, program);
-        BoxEvent first = Comes("the first car");
-        Assert.Equal(first.Id, await acted.Reader.ReadAsync().AsTask().WaitAsync(Patient));
-        await ToldAsync(Comes("a car that waits"));
+
+        // Each holds the next one up for ten seconds, so the turn of the last comes when it is no news any more: whether the refusal takes
+        // one second or fifty, only a program that works off its queue afterwards acts on it.
+        BoxEvent last = null!;
+        for (int car = 1; car <= 8; car++)
+        {
+            last = Comes($"car {car}");
+        }
+
+        await ReadAsync(last);
 
         AccessTokens tokens = _app.Services.GetRequiredService<AccessTokens>();
         Assert.NotNull(tokens.Revoke(Assert.Single(tokens.List()).Id));
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => program.WaitAsync(Patient));
         Assert.Contains("401", refused.Message, StringComparison.Ordinal);
-        Assert.False(acted.Reader.TryRead(out _), "It acted for a token that is refused.");
+        Assert.True(acted.Writer.TryComplete());
+        Assert.DoesNotContain(last.Id, await acted.Reader.ReadAllAsync().ToListAsync());
     }
 
     /// <summary>What no waiting mends: a name the server does not go by, a way round its proxy, an address that is not there.</summary>
@@ -274,16 +310,15 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task The_documented_example_waits_as_long_as_it_is_told_to()
     {
-        // Longer than it waits of itself.
-        _line.Answer("429 Too Many Requests", "Retry-After: 8");
+        // Far longer than it waits of itself. A slow machine only makes it longer.
+        _line.Answer("429 Too Many Requests", "Retry-After: 12");
         using var stop = new CancellationTokenSource();
-        long started = Stopwatch.GetTimestamp();
         Task program = new GateLight(_line.Address, NewToken(), Gate, (_, _) => Task.CompletedTask).RunAsync(stop.Token);
 
         await StreamsAsync(1, program);
 
-        Assert.True(Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(7.5), "It asked again before it was to.");
         Assert.Equal(2, _line.Asked.Count);
+        Assert.True(_line.BetweenTheLastTwo > TimeSpan.FromSeconds(11.5), "It asked again before it was to.");
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => program);
     }
@@ -343,13 +378,23 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         }
     }
 
-    /// <summary>Waits until the event has come over the line to the program.</summary>
-    private async Task ToldAsync(BoxEvent e)
+    /// <summary>
+    /// Waits until the program has read the event and everything before it. It answers a ping only when it has read that far, and the server
+    /// sends the next one only after the answer: of two answers after the event came, the second is to a ping that came behind it.
+    /// </summary>
+    private async Task ReadAsync(BoxEvent e)
     {
-        using var patience = new CancellationTokenSource(Patient);
-        while (!_line.Told.Contains(e.Id, StringComparison.Ordinal))
+        await UntilAsync(() => _line.Told.Contains(e.Id, StringComparison.Ordinal));
+        int answers = _line.Answers;
+        await UntilAsync(() => _line.Answers >= answers + 2);
+
+        static async Task UntilAsync(Func<bool> condition)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(20), patience.Token);
+            using var patience = new CancellationTokenSource(Patient);
+            while (!condition())
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), patience.Token);
+            }
         }
     }
 
@@ -362,6 +407,7 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         private readonly List<string> _asked = [];
         private readonly StringBuilder _told = new();
         private readonly int _server;
+        private long _askedAt;
         private bool _cut;
         private string? _answer;
 
@@ -386,6 +432,12 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
                 }
             }
         }
+
+        /// <summary>How long after the request before it the last one was made.</summary>
+        public TimeSpan BetweenTheLastTwo { get; private set; }
+
+        /// <summary>How many times the program has answered a ping: it sends nothing else while a stream is open.</summary>
+        public int Answers { get; private set; }
 
         /// <summary>All that came back over the line. The server sends its messages as they are, so an event's id can be read in it.</summary>
         public string Told
@@ -483,12 +535,18 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
             {
                 string text = Encoding.Latin1.GetString(part, 0, length);
                 string? answer = null;
-                if (text.StartsWith("GET /", StringComparison.Ordinal))
+                lock (_gate)
                 {
-                    lock (_gate)
+                    if (text.StartsWith("GET /", StringComparison.Ordinal))
                     {
                         _asked.Add(text);
                         (answer, _answer) = (_answer, null);
+                        BetweenTheLastTwo = Stopwatch.GetElapsedTime(_askedAt);
+                        _askedAt = Stopwatch.GetTimestamp();
+                    }
+                    else
+                    {
+                        Answers++;
                     }
                 }
 
