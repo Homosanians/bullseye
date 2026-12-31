@@ -136,9 +136,11 @@ public static class ModuleGate
     /// its face conditions are then never refused, as they are read through the reader's own access (<see cref="FaceConditionReaders"/>):
     /// a saved filter whose owner lost the faces access keeps working and finds no face. Its lists are read the same way (<see cref="FilterReading"/>)
     /// as long as they may view one of them. <paramref name="keptLists"/>: the lists the stored filter names already, not asked again when it is
-    /// written: someone who lost one still changes the rest of their filter.
+    /// written: someone who lost one still changes the rest of their filter. <paramref name="cutLists"/>: a draft that is only previewed, whose
+    /// lists are read as a saved filter's are.
     /// </summary>
-    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions, bool reading = false, IReadOnlyList<string>? keptLists = null)
+    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions, bool reading = false, IReadOnlyList<string>? keptLists = null,
+        bool cutLists = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (conditions is null || context.RequestServices.GetService<ModuleRegistry>() is not { } registry)
@@ -146,7 +148,7 @@ public static class ModuleGate
             return null;
         }
 
-        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>(), reading, keptLists) is { } feature
+        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>(), reading, keptLists, cutLists) is { } feature
             ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
             : null;
     }
@@ -191,7 +193,7 @@ public static class ModuleGate
     /// reader's own access instead (<see cref="FaceConditionReaders"/>), and so are the lists while one of them is allowed (<see cref="Domain.Filters.ListScope"/>).
     /// </summary>
     public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, Domain.Filters.FilterConditions? conditions, ModuleRegistry registry,
-        ListStore? lists, bool reading = false, IReadOnlyList<string>? keptLists = null)
+        ListStore? lists, bool reading = false, IReadOnlyList<string>? keptLists = null, bool cutLists = false)
     {
         ArgumentNullException.ThrowIfNull(registry);
         if (conditions is null)
@@ -200,7 +202,7 @@ public static class ModuleGate
         }
 
         Domain.Access.UserFeature?[] refusals = [.. Asked(conditions, keptLists).Select(id => ListNotViewed(who, id, registry, lists))];
-        if (refusals.FirstOrDefault(feature => feature is not null) is { } notViewed && !(reading && refusals.Any(feature => feature is null)))
+        if (refusals.FirstOrDefault(feature => feature is not null) is { } notViewed && !((reading || cutLists) && refusals.Any(feature => feature is null)))
         {
             return notViewed;
         }

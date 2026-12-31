@@ -862,8 +862,9 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        // A module's conditions need its feature at view (permissions layer 1), as a save's do.
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        // A module's conditions need its feature at view (permissions layer 1), as a save's do; its lists are read as the saved filter's would be,
+        // so a filter keeping a list its writer lost is still previewed while they change the rest.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions, cutLists: true) is { } notViewed)
         {
             return notViewed;
         }

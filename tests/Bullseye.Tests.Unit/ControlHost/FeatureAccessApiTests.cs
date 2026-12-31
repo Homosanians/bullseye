@@ -242,6 +242,11 @@ public sealed class FeatureAccessApiTests
         // Faces are off and not his to view, and one list is deleted: what the filter holds already is kept, never asked again.
         Assert.Equal(HttpStatusCode.OK, (await SaveAsync(faces, "l-gone", other)).Status);
         Assert.Equal([faces, "l-gone", other], Assert.IsType<ListMatchCondition>(Assert.Single(host.Services.GetRequiredService<FilterStore>().Find(mine!.Id)!.Conditions!.All)).Lists);
+        // The editor's preview of what he is changing reads the lists he may view, as the saved filter does, and refuses one with none of them.
+        Task<(HttpStatusCode Status, JsonElement Body)> PreviewAsync(params string[] named) => SendAsync(vic, HttpMethod.Post, "filters/preview",
+            new { conditions = JsonDocument.Parse(new FilterConditions([new ListMatchCondition(named)]).ToJson()).RootElement });
+        Assert.Equal(HttpStatusCode.OK, (await PreviewAsync(faces, "l-gone", other)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PreviewAsync(faces)).Status);
         // A list of the same module that the filter never held is refused as ever.
         Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(faces, hidden, other)).Status);
     }
