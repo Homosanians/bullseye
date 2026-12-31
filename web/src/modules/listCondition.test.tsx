@@ -297,7 +297,6 @@ test.each([
       before: () => {
         answers[route] = () => {
           if (broken) return json({ type: 'about:blank', title: 'Broken', status: 500 }, 500);
-          delete answers[route];
           return json(
             route === 'GET modules' ? MODULES_ON : { items: [{ id: 'list-staff', name: 'Staff' }] },
           );
