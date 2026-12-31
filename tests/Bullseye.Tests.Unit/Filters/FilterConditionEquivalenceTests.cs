@@ -207,6 +207,9 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["identity match: either of two, one gone"] = (Of(new IdentityMatchCondition(["p-a", "p-b", "p-gone"])), false),
         ["identity match as Search asks it: on the cameras the asker reads faces of"] = (Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }), false),
         ["identity match as Search asks it: on no camera, nothing"] = (Of(new IdentityMatchCondition(["p-a"]) { Cameras = new HashSet<string>() }), true),
+        ["identity match: a vehicle its read names, on a list or not"] = (Of(new IdentityMatchCondition(["v-a"])), false),
+        ["identity match: a vehicle known only by the list it was on"] = (Of(new IdentityMatchCondition(["v-b"])), false),
+        ["identity match: a person or a vehicle"] = (Of(new IdentityMatchCondition(["p-a", "v-a"])), false),
         ["unknown face: a suggestion is unknown too"] = (Of(new UnknownFaceCondition()), false),
         ["unknown face as Search asks it: on one camera"] = (Of(new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) }), false),
         ["a person or an unknown face"] = (Of(new AnyOfCondition([[new IdentityMatchCondition(["p-b"])], [new UnknownFaceCondition()]])), false),
@@ -341,6 +344,19 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         Assert.Equal(["f03", "f04"], Query(sql => Of(new UnknownFaceCondition()).Sql(sql, Context)));
         Assert.Equal(["f03", "f04"], [.. Events.Where(e => Of(new UnknownFaceCondition()).Passes(e, Context)).Select(e => e.Id)]);
         Assert.Empty(Query(sql => Of(new IdentityMatchCondition(["p-c"])).Sql(sql, Context)));
+    }
+
+    [Fact]
+    public void A_vehicle_passes_where_a_read_names_it_or_a_list_it_was_on_does_and_alerts_only_by_a_sure_read()
+    {
+        FilterConditions either = Of(new IdentityMatchCondition(["p-a", "v-a"]));
+        Assert.Equal(["f00", "v00", "v01", "v02"], Query(sql => either.Sql(sql, Context)));
+        Assert.Equal(["f00", "v00", "v01", "v02"], [.. Events.Where(e => either.Passes(e, Context)).Select(e => e.Id)]);
+
+        // A reading that can alert leaves the unsure read out, in both forms, as a list's notice does.
+        FilterContext alerting = Context with { Alerting = true };
+        Assert.Equal(["f00", "v00", "v01"], Query(sql => either.Sql(sql, alerting)));
+        Assert.Equal(["f00", "v00", "v01"], [.. Events.Where(e => either.Passes(e, alerting)).Select(e => e.Id)]);
     }
 
     [Fact]
@@ -501,6 +517,17 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         events.Add(Face(3, "gate", "face", new() { [UnknownFaceCondition.DataKey] = "true", ["suggestion"] = """{"identityId":"p-a","confidence":0.6}""" }));
         events.Add(Face(4, "yard", "face", new() { [UnknownFaceCondition.DataKey] = "true" }));
         events.Add(Face(5, "door", "plate", new() { [IdentityMatchCondition.DataKey] = "p-c", [UnknownFaceCondition.DataKey] = "false" }));
+
+        // A plates module's read events: the known vehicle a read matched, on no list; one from before reads named it, known by the list it was
+        // on; an unsure read; and what is no list's identities at all, which names no one.
+        FilterEvent Plate(int n, string camera, Dictionary<string, string> data) =>
+            new($"v{n:00}", camera, AnalysisSources.ServerAnalytics, "plate", faces.AddMinutes(47 * (n + 6)), [], new Dictionary<string, string>(data) { [TextMatchCondition.DataKey] = "MM11MM1" });
+        events.Add(Plate(0, "gate", new() { [IdentityMatchCondition.DataKey] = "v-a" }));
+        events.Add(Plate(1, "yard", new() { [ListMatchCondition.IdentitiesKey] = """{"l-old":"v-a","l-other":"v-b"}""" }));
+        events.Add(Plate(2, "gate", new() { [IdentityMatchCondition.DataKey] = "v-a", ["low"] = "true" }));
+        events.Add(Plate(3, "gate", new() { [ListMatchCondition.IdentitiesKey] = """["v-a","v-b"]""" }));
+        events.Add(Plate(4, "gate", new() { [ListMatchCondition.IdentitiesKey] = "not json v-a" }));
+        events.Add(Plate(5, "gate", new() { [ListMatchCondition.IdentitiesKey] = """{"l-old":{"id":"v-a"}}""" }));
 
         // A module's results are on the track's own event: the best value of each attribute at the camera's bar, with its
         // probability and row; one with no value at all; one unreadable.

@@ -83,6 +83,9 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>The module's lists a read is matched against; null: no read is on a list.</summary>
     public ListStore? Lists { get; init; }
 
+    /// <summary>The module's known identities a read with a text is matched against, on a list or not; null: no read names one.</summary>
+    public IdentityStore? Identities { get; init; }
+
     /// <summary>
     /// The static places a module with <see cref="ModuleTier2.StaticPlaces"/> learns from its reads (plates precision, stage 1); null: none
     /// are learned. Each read of a done job read from the main stream teaches its crop window: one that fitted a format blocks its place for
