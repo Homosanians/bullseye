@@ -163,6 +163,22 @@ public sealed class ModuleFiltersTests
     }
 
     [Fact]
+    public async Task A_lists_own_filter_never_lets_go_of_its_list()
+    {
+        // Without it the list would look followed and tell no one.
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        (string other, _) = await PlateListAsync(host, "VIP");
+
+        using HttpResponseMessage emptied = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = new { version = 1, all = Array.Empty<object>() } });
+        using HttpResponseMessage swapped = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = OnList(other) });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity), (emptied.StatusCode, swapped.StatusCode));
+        Assert.Equal("conditions", (await FiltersApiTests.JsonOf(swapped)).GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Contains(list, (await FilterAsync(host, filter)).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_modules_filter_still_takes_a_subscription_an_audience_and_a_rule()
     {
         await using ControlHostFixture host = await HostAsync();
