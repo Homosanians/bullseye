@@ -181,3 +181,25 @@ test('a program that is refused is said in the dialog that waits for it', async 
   await expect(key.getByText('Waiting for its first use')).toBeHidden();
   await expectNoSidewaysScroll(page);
 });
+
+test('a double-tap on Done does not answer the question it opens', async ({ page, isMobile }) => {
+  await openApi(page);
+  await page.getByRole('button', { name: 'New token' }).click();
+  const form = page.getByRole('dialog', { name: 'New token' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('Porch light');
+  await form.getByRole('button', { name: 'Create' }).click();
+  const key = page.getByRole('dialog', { name: 'Token for Porch light' });
+  const done = await key.getByRole('button', { name: 'Done' }).boundingBox();
+  if (done === null) throw new Error('Done is not drawn');
+  // On a phone the button that gives the key up rises where the right half of Done was.
+  const at = { x: done.x + done.width * 0.75, y: done.y + done.height / 2 };
+  if (isMobile) {
+    await page.touchscreen.tap(at.x, at.y);
+    await page.touchscreen.tap(at.x, at.y);
+  } else await page.mouse.dblclick(at.x, at.y);
+
+  await expect(
+    page.getByRole('dialog', { name: 'Close without copying the token?' }),
+  ).toBeVisible();
+  await expect(key).toBeVisible();
+});
