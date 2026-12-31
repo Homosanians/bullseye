@@ -63,6 +63,25 @@ for (const [width, height] of [
     await expect(sentence).toHaveText('Grey van or Person A, on any camera. Does not notify me.');
     expect((await sentence.boundingBox())?.height).toBe(tall);
     await editor.getByRole('switch', { name: 'Notify me' }).click();
+    // In a pause it says until when, in the same room; and so it does before Save.
+    // Its list is in its row; where the row is narrow, in a sheet of its own.
+    const inRow = editor.getByRole('combobox', { name: 'Pause' });
+    const row = editor.getByRole('button', { name: /^Pause .*Change$/ });
+    const sheet = page.getByRole('dialog', { name: 'Pause' });
+    const sheeted = !(await inRow.isVisible());
+    if (sheeted) await row.click();
+    await (sheeted ? sheet.getByRole('combobox', { name: 'Pause' }) : inRow).click();
+    await page.getByRole('option', { name: 'For 8 hours' }).click();
+    if (sheeted) await sheet.getByRole('button', { name: 'Done' }).click();
+    await expect(sentence).toHaveText(
+      /^Grey van or Person A, on any camera\. Paused until \d+ \w+ \d{4}, \d\d:\d\d\.$/,
+    );
+    expect((await sentence.boundingBox())?.height).toBe(tall);
+    await sentence.scrollIntoViewIfNeeded();
+    await shoot(page, `paused-${String(width)}`);
+    await editor.getByRole('switch', { name: 'Notify me' }).click();
+    await editor.getByRole('switch', { name: 'Notify me' }).click();
+    await expect(sentence).toHaveText('Grey van or Person A, on any camera. Notifies me.');
     await names
       .getByRole('group', { name: 'People' })
       .getByRole('checkbox', { name: 'Person A' })
@@ -207,4 +226,52 @@ test('a phone makes a filter from the picker, within reach of the thumb', async 
   await make.click();
   await expect(page.getByRole('region', { name: 'New filter: conditions' })).toBeVisible();
   await expectNoSidewaysScroll(page, '#/events, a new filter at 375');
+});
+
+test('a tablet that is turned keeps a closed editor closed, and a filter that is gone opens none', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto('./?modules=faces,plates#/events?filter=no-such-filter&edit=1');
+  await expect(page.getByText('That filter is no longer listed')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectNoSidewaysScroll(page, 'a gone filter at 820');
+  await shoot(page, 'gone-820');
+
+  await page.evaluate(() => {
+    window.location.hash = '#/plates/vehicles';
+  });
+  const card = page.getByRole('region', { name: 'Grey van' });
+  await card.getByRole('button', { name: 'New filter for Grey van' }).click();
+  await page
+    .getByRole('region', { name: 'Grey van: conditions' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expect(page).toHaveURL(/filter=/);
+  await page.evaluate(() => {
+    window.location.hash = '#/plates/vehicles';
+  });
+  await card.getByRole('button', { name: 'Open filter for Grey van' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Grey van' });
+  await expect(dialog).toBeVisible();
+
+  // Turned while it is open, the same filter is edited beside the lists.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await expect(dialog).toHaveCount(0);
+  const back = page.getByRole('button', { name: 'Back to the results' });
+  await expect(back).toBeVisible();
+  await back.click();
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.getByRole('button', { name: /^Saved filter/ })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  // The question before the vehicle is deleted says what comes of the filter.
+  await page.evaluate(() => {
+    window.location.hash = '#/plates/vehicles';
+  });
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await expect(
+    page.getByText('Filters that name Grey van stay, and find nothing new for that name.'),
+  ).toBeVisible();
+  await shoot(page, 'delete-820');
 });

@@ -703,7 +703,7 @@ export function EventsBrowser({
         chips={
           <>
             {addressList !== null && feedState.gone && (
-              <div role="status">
+              <div role="status" className={styles.eventsGone}>
                 <Callout>{t('notificationRows.notListed')}</Callout>
               </div>
             )}

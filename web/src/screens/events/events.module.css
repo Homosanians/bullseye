@@ -195,6 +195,11 @@
   list-style: none;
 }
 
+/* A line over the results of what the address asked for and is not there. */
+.eventsGone {
+  margin-bottom: var(--space-3);
+}
+
 .eventsChips li {
   display: flex;
   min-width: 0;

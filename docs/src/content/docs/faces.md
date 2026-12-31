@@ -538,8 +538,11 @@ for faces from cameras whose recordings they may watch.
   camera's break between notices and 5 minutes at the least: nothing else that happens on the
   camera, nor another person of the filter, holds the notification back, and the same person seen
   again within it is counted into their next one. With a time under **At most once every** the
-  filter also sends at most one in that time for each camera. One pass notifies you once, however many of your
-  filters match it, and a filter that is held back never keeps another from telling you.
+  filter also sends at most one in that time for each camera; one shorter than 5 minutes does not shorten a
+  person's own break. A face of one pass notifies you once, however many of your
+  filters match it, and a filter that is held back never keeps another from telling you. The person's
+  detection has a notice of its own: with a filter for people on that camera too, you get one for the person
+  seen and one for who it is. Old footage read again notifies no one, neither of a name nor of an unknown face.
   **Rules** for everyone (Urgency, Keep footage, Follow with a PTZ camera) are not offered on a filter that asks who was seen, by name or an unknown face, and
   Bullseye refuses them for now, with the reason: a rule acts on the detection, not on who it was, so it
   would never act on them.
@@ -787,6 +790,8 @@ calibration included.
 
 **Kept:**
 
+- **The filters that name them.** They stay, and find nothing new for that name; the question before the
+  delete says so.
 - **The recordings and the events.** Each face event of those sightings stays, marked as a
   deleted person's, with no name, no list, no score and no face picture, so the history still
   shows that a face was seen there. The detection events and tracks are not touched.

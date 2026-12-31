@@ -196,9 +196,12 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
 
 - **Once a filter of that vehicle alone notifies you,** the card says **Open filter** and opens it to
   change. A shared one you follow counts too. One that does not notify you, that names others beside
-  it, or that is kept to a camera, hours or a mode, does not.
+  it, or that is kept to a camera, hours or a mode, does not. If a filter of yours has the vehicle's name
+  already, a new one gets a number: "Grey van 2".
 - **Under the filter's name one sentence says what is set** and whether it notifies you: "Grey van, on any
-  camera. Notifies me."
+  camera. Notifies me." It says so only when something would come: a pause says until when, and with no
+  channel on for it, or with none in your Settings, it says that. If you are shown none of the names in the
+  filter, it says nothing of notices, as nothing would come.
 - **A vehicle needs no list for this.** The filter matches the plates the vehicle has when it is read, so
   a plate you add to the vehicle counts from then on. **A read is of one vehicle, decided once for
   every list, filter and page.** If you know a vehicle with that very plate, the read is of that one alone: a
@@ -212,10 +215,17 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
   least. A vehicle that comes again to the same camera within it is counted into its next notice. What else
   happens on the camera does not hold the vehicle's notice back, nor does another vehicle of the same
   filter. If you choose a time under **At most once every**, the filter also sends at most one notice in
-  that time for each camera.
-- **One pass rings once,** however many of your filters match it. A filter that is held back never keeps
+  that time for each camera. A time shorter than 5 minutes does not shorten a vehicle's own break.
+- **The read of one pass rings once,** however many of your filters match it. The vehicle's detection has a
+  notice of its own: with a filter for vehicles on that camera too, you get one for the vehicle seen and one
+  for whose it is. A filter that is held back never keeps
   another from telling you: of a vehicle on a list that a filter also names, the list tells by its own
   break while the other waits.
+
+- **Old footage read again tells no one,** neither by a name, a list nor the text of a plate. Its reads
+  are only added to what you can find.
+- **If you delete the vehicle,** the filters that name it stay, and find nothing new for that name. The
+  question before you delete it says so.
 
 ### When a list notifies
 
