@@ -169,6 +169,49 @@ public class ModuleContributionTests
     }
 
     [Fact]
+    public void Faces_and_plates_declare_what_they_know_by_name()
+    {
+        Dictionary<string, string?> known = ModuleRegistry.BuiltinTexts().ToDictionary(text => text.Name,
+            text => JsonNode.Parse(text.Json)!["contributes"]?["byName"]?.ToJsonString(), StringComparer.Ordinal);
+
+        Assert.Equal("""{"label":"People","read":"identities","route":"/faces"}""", known["faces.json"]);
+        Assert.Equal("""{"label":"Vehicles","read":"vehicles","route":"/plates/vehicles"}""", known["plates.json"]);
+        Assert.Empty(ModuleRegistry.Builtin().Failed);
+    }
+
+    [Fact]
+    public void A_module_that_names_known_things_says_what_they_are_called_and_where_they_are_read()
+    {
+        JsonObject silent = ModuleManifestTests.Plates();
+        silent["contributes"]!.AsObject().Remove("byName");
+        Assert.Contains(ProblemsOf(silent), problem => problem.Contains("contributes the filter condition identity_match but declares no byName", StringComparison.Ordinal));
+
+        // One that says it without the condition would have a row that is never drawn.
+        JsonObject idle = ModuleManifestTests.Plates();
+        idle["contributes"]!["filterConditions"] = new JsonArray("list_match", "text_match");
+        Assert.Contains(ProblemsOf(idle), problem => problem.Contains("declares byName but does not contribute the filter condition identity_match", StringComparison.Ordinal));
+
+        // Its known things are the ones the core serves for it, when the core does.
+        JsonObject elsewhere = ModuleManifestTests.Plates();
+        elsewhere["contributes"]!["byName"]!["read"] = "cars";
+        Assert.Contains(ProblemsOf(elsewhere), problem => problem.Contains("reads its known things at cars, but its identities are served at vehicles", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("label", "")]
+    [InlineData("read", "/api/v1/plates/vehicles")]
+    [InlineData("read", "lists/../reads")]
+    [InlineData("route", "https://example.com/")]
+    [InlineData("module", "plates")]
+    public void What_a_module_knows_by_name_is_a_label_a_route_of_its_api_and_a_page(string field, string value)
+    {
+        JsonObject manifest = ModuleManifestTests.Plates();
+        manifest["contributes"]!["byName"]![field] = value;
+
+        Assert.Single(Load(("m.json", manifest)).Failed);
+    }
+
+    [Fact]
     public void A_filter_group_alone_comes_with_schema_2()
     {
         JsonObject manifest = Demo();
