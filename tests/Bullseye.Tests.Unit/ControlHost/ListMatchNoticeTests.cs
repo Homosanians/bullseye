@@ -316,7 +316,7 @@ public sealed class ListMatchNoticeTests
         Follow(box, user, orTheCamera ? "Drive or our cars" : "Our cars", orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [van]]) : van);
     }
 
-    private static void Follow(Box box, string user, string name, FilterCondition condition)
+    private static void Follow(Box box, string user, string name, FilterCondition condition, TimeSpan? atMostOnceEvery = null)
     {
         IServiceProvider services = box.Walk.Host.Services;
         (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, name, new FilterConditions([condition]));
@@ -325,11 +325,17 @@ public sealed class ListMatchNoticeTests
         {
             FollowsLevel = true,
             Nudge = 0,
+            Break = atMostOnceEvery,
         }));
     }
 
     /// <summary>A plate event on no list that names the grey van, of a car's track the log holds.</summary>
-    private static async Task<BoxEvent> NamedReadAsync(Box box, params string[] flags)
+    private static Task<BoxEvent> NamedReadAsync(Box box, params string[] flags) => ReadOfAsync(box, listed: false, flags);
+
+    /// <summary>The same, as the ingest writes it for a vehicle that is on the list and has a name.</summary>
+    private static Task<BoxEvent> ListedAndNamedReadAsync(Box box, params string[] flags) => ReadOfAsync(box, listed: true, flags);
+
+    private static async Task<BoxEvent> ReadOfAsync(Box box, bool listed, string[] flags)
     {
         IServiceProvider services = box.Walk.Host.Services;
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
@@ -345,6 +351,12 @@ public sealed class ListMatchNoticeTests
             [ListMatchCondition.DataKey] = "[]",
             [IdentityMatchCondition.DataKey] = box.Vehicle,
         };
+        if (listed)
+        {
+            data[ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { box.List });
+            data[ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [box.List] = box.Vehicle });
+        }
+
         foreach (string flag in flags)
         {
             data[flag] = "true";
@@ -353,6 +365,142 @@ public sealed class ListMatchNoticeTests
         var e = new BoxEvent(EnrichmentIngest.EventIdOf("plates", objectId), AnalysisSources.ServerAnalytics, "plate", "drive", EventSeverity.Info, now, null, "Licence plates: read", data);
         await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
         return e;
+    }
+
+    /// <summary>A surer read of the same pass, a few seconds on, with what <paramref name="change"/> makes of it.</summary>
+    private static async Task<BoxEvent> SurerReadAsync(Box box, BoxEvent first, Action<Dictionary<string, string>>? change = null)
+    {
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(4));
+        var better = new Dictionary<string, string>(first.Data, StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ConfidenceData] = "0.990",
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random),
+        };
+        change?.Invoke(better);
+        BoxEvent revised = first with { Data = better };
+        await box.Walk.HandleAsync(new EventChange(revised, EventPhase.Updated)
+        {
+            NewFacts = [.. better.Where(fact => !first.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
+        });
+        return revised;
+    }
+
+    /// <summary>Who tells of one car that passes at 0 s, 30 s, 2 min and 6 min, by the filters its owner follows.</summary>
+    [Theory]
+    [InlineData("the list", "list, -, list, list")]
+    [InlineData("the name", "name, -, -, name")]
+    [InlineData("the list and the name", "name, -, list, name")]
+    [InlineData("the list and the name once an hour", "name, -, list, list")]
+    [InlineData("two of the name", "name, -, -, name")]
+    [InlineData("two of the name, one once an hour", "name, -, -, name")]
+    public async Task Each_pass_of_a_car_rings_once_and_a_filter_that_is_held_never_keeps_another_from_telling(string followed, string expected)
+    {
+        await using Box box = await StartAsync();
+        FilterCondition van = new IdentityMatchCondition([box.Vehicle]);
+        if (followed != "the list")
+        {
+            Follow(box, box.Usera, "Our cars", van, followed.EndsWith("once an hour", StringComparison.Ordinal) ? TimeSpan.FromHours(1) : null);
+        }
+
+        if (followed.StartsWith("two", StringComparison.Ordinal))
+        {
+            Follow(box, box.Usera, "The van again", van);
+        }
+
+        string TellsOf(Notice? push) => push is null ? "-" : NotificationTriggers.ListOf(push.Trigger) is null ? "name" : "list";
+        var told = new List<string>();
+        TimeSpan at = TimeSpan.Zero;
+        foreach (int seconds in new[] { 0, 30, 120, 360 })
+        {
+            box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(seconds) - at);
+            at = TimeSpan.FromSeconds(seconds);
+            int before = Pushes(box).Count;
+            await ReadOfAsync(box, listed: followed.StartsWith("the list", StringComparison.Ordinal), []);
+            Assert.InRange(Pushes(box).Count - before, 0, 1);
+            told.Add(TellsOf(Pushes(box).Skip(before).FirstOrDefault()));
+        }
+
+        Assert.Equal(expected, string.Join(", ", told));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_better_read_of_the_same_pass_rings_no_second_time_by_another_filter(bool byTheList)
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+        if (!byTheList)
+        {
+            Follow(box, box.Usera, "By its plate", new TextMatchCondition(Plate));
+        }
+
+        BoxEvent first = await ReadOfAsync(box, listed: byTheList, []);
+        Assert.Single(Pushes(box));
+        await SurerReadAsync(box, first);
+
+        Assert.Equal("Grey van, Drive", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public async Task A_better_read_that_names_another_vehicle_is_told_by_the_filter_that_names_it()
+    {
+        await using Box box = await StartAsync();
+        Identity truck = box.Walk.Host.Services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Red truck", "admin");
+        FollowsTheVan(box, box.Usera);
+        Follow(box, box.Usera, "The truck", new IdentityMatchCondition([truck.Id]));
+
+        BoxEvent first = await NamedReadAsync(box);
+        await SurerReadAsync(box, first, data => data[IdentityMatchCondition.DataKey] = truck.Id);
+
+        Assert.Equal(["Grey van, Drive", "Red truck, Drive"], Pushes(box).Select(push => push.Title));
+    }
+
+    [Fact]
+    public async Task A_held_notice_never_keeps_another_filter_from_telling_of_a_better_read()
+    {
+        // The filter of the plate first passes at the second read, and the camera's break holds it; the third read names the van.
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+        Follow(box, box.Usera, "By its plate", new TextMatchCondition(Plate));
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+
+        BoxEvent first = await NamedReadAsync(box with { Vehicle = "no-one-we-know" }, FilterEvent.UncalibratedKey);
+        BoxEvent second = await SurerReadAsync(box, first, data => data.Remove(FilterEvent.UncalibratedKey));
+        Assert.Equal("Drive: person", Assert.Single(Pushes(box)).Title);
+        await SurerReadAsync(box, second, data => data[IdentityMatchCondition.DataKey] = box.Vehicle);
+
+        Assert.Equal(["Drive: person", "Grey van, Drive"], Pushes(box).Select(push => push.Title));
+    }
+
+    [Fact]
+    public async Task A_pass_another_filter_told_of_is_not_counted_as_one_kept_back()
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+        foreach (int seconds in new[] { 0, 120, 240 })
+        {
+            box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(seconds));
+            await ListedAndNamedReadAsync(box);
+        }
+
+        Assert.Equal(["Grey van, Drive", "Grey van on Banned", "Grey van, Drive"], Pushes(box).Select(push => push.Title));
+    }
+
+    [Fact]
+    public async Task Two_filters_that_hold_the_same_pass_count_it_once()
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+        Follow(box, box.Usera, "The van again", new IdentityMatchCondition([box.Vehicle]));
+        foreach (int seconds in new[] { 0, 120, 240 })
+        {
+            box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(seconds));
+            await NamedReadAsync(box);
+        }
+
+        Assert.Equal(["Grey van, Drive", "Grey van, Drive (and 1 more)"], Pushes(box).Select(push => push.Title));
     }
 
     [Fact]
@@ -387,15 +535,16 @@ public sealed class ListMatchNoticeTests
         Assert.True(services.GetRequiredService<ListStore>().AddMember("plates", box.List, truck.Id, "admin"));
         Box other = box with { Vehicle = truck.Id };
 
-        await ReadAsync(box);
-        await ReadAsync(other);
+        await ListedAndNamedReadAsync(box);
+        await ListedAndNamedReadAsync(other);
         Assert.Equal(["Grey van on Banned", "Red truck on Banned"], Pushes(box).Select(push => push.Title));
 
+        // Two minutes on, a filter that names the van alone: the van is told by it, the truck by the list still.
         FollowsTheVan(box, box.Usera);
-        await NamedReadAsync(other);
-        Assert.Equal(2, Pushes(box).Count);
-        await NamedReadAsync(box);
-        Assert.Equal("Grey van, Drive", Pushes(box)[^1].Title);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await ListedAndNamedReadAsync(other);
+        await ListedAndNamedReadAsync(box);
+        Assert.Equal(["Red truck on Banned", "Grey van, Drive"], Pushes(box).Skip(2).Select(push => push.Title));
     }
 
     [Fact]
