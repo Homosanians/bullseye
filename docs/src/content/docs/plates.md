@@ -203,7 +203,7 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
   Only someone who may view Licence plates is told. Of a shared filter that also matches in another way,
   anyone else gets its name and the camera, never the vehicle. A read Bullseye is not sure of tells no one.
 - **Each vehicle has a break of its own,** as long as the camera's break between notices: a vehicle that
-  comes again to the same camera within it sends no second notice. What else happens on the camera does not
+  comes again to the same camera within it is counted into its next notice. What else happens on the camera does not
   hold the vehicle's notice back, nor does another vehicle of the same filter. If you choose a time under
   **At most once every**, it counts for the whole filter instead: at most one notice in that time.
 

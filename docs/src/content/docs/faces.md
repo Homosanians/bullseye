@@ -534,7 +534,10 @@ for faces from cameras whose recordings they may watch.
   recordings): "Person A, Door", with how sure Bullseye is, or "Unknown face, Door"; a push
   also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
   name and the camera, never the person's name nor the face; a notification sent again later is
-  checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
+  checked again for who receives it then. Each person a filter names has a break of their own, as
+  long as the camera's break between notices: nothing else that happens on the camera, nor another
+  person of the filter, holds the notification back, and the same person seen again within it is
+  counted into their next one. A time under **At most once every** counts for the whole filter instead. **Rules** for everyone (Urgency, Keep footage, Follow with
   a PTZ camera) are not offered on a filter that asks who was seen, by name or an unknown face, and
   Bullseye refuses them for now, with the reason: a rule acts on the detection, not on who it was, so it
   would never act on them.

@@ -515,6 +515,32 @@ public sealed class FaceListNoticeTests
     }
 
     [Fact]
+    public async Task A_camera_wide_break_never_hides_a_person_a_filter_names_and_holds_the_same_person_seen_again()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        services.GetRequiredService<SettingsStore>().SaveCamera("door", new SettingsLayer { NotificationBreakTime = TimeSpan.FromMinutes(10) });
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Person A comes", new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        Subscribe(services, box.Usera, filter!.Id, box.Walk.Host.Time.GetUtcNow());
+        string[] Named() => [.. Pushes(box).Select(push => push.Title).Where(title => title.StartsWith("Person A, Door", StringComparison.Ordinal))];
+
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        await box.Walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), "onvif_profile_m", CameraEventKinds.Person, "door", EventSeverity.Info, now, null,
+            "Person", new Dictionary<string, string>()), EventPhase.Started));
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(2));
+        await NamedTrackAsync(box, "door");
+        Assert.Equal(["Person A, Door"], Named());
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        await NamedTrackAsync(box, "door");
+        Assert.Equal(["Person A, Door"], Named());
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        await NamedTrackAsync(box, "door");
+        Assert.Equal(["Person A, Door", "Person A, Door (and 1 more on Door)"], Named());
+    }
+
+    [Fact]
     public async Task The_same_identity_within_the_cooldown_is_held_and_counted()
     {
         await using Box box = await StartAsync();

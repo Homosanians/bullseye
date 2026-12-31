@@ -31,10 +31,12 @@ for (const [width, height] of [
     await expectNoSidewaysScroll(page, `#/plates/vehicles at ${String(width)}`);
     await shoot(page, `vehicle-new-${String(width)}`);
 
-    // The card, New filter, Save: three presses from the car to being told.
+    // New filter, Save: two presses from the card to being told.
     await card.getByRole('button', { name: 'New filter for Grey van' }).click();
     const editor = page.getByRole('region', { name: 'Grey van: conditions' });
     const names = editor.getByRole('region', { name: 'By name' });
+    await expect(names).toBeVisible();
+    await shoot(page, `editor-opens-${String(width)}`);
     await expect(
       names.getByRole('group', { name: 'Vehicles' }).getByRole('checkbox', { name: 'Grey van' }),
     ).toBeChecked();
@@ -74,6 +76,21 @@ for (const [width, height] of [
     await expect(person.getByRole('button', { name: 'New filter for Person A' })).toBeVisible();
     await expectNoSidewaysScroll(page, `#/faces at ${String(width)}`);
     await shoot(page, `person-new-${String(width)}`);
+
+    // The same from the person's page.
+    await person.getByRole('button', { name: 'New filter for Person A' }).click();
+    const theirs = page.getByRole('region', { name: 'Person A: conditions' });
+    await expect(theirs.getByRole('switch', { name: 'Notify me' })).toBeChecked();
+    await theirs.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(/filter=/);
+    await page.evaluate(() => {
+      window.location.hash = '#/faces';
+    });
+    await page.getByRole('tab', { name: 'People' }).click();
+    await listed.or(person).first().waitFor();
+    if (!(await person.isVisible())) await listed.click();
+    await expect(person.getByRole('button', { name: 'Open filter for Person A' })).toBeVisible();
+    await shoot(page, `person-open-${String(width)}`);
   });
 }
 
