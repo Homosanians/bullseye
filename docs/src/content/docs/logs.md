@@ -15,7 +15,7 @@ and the server's own events (a camera offline, the recorder not answering, a sto
 change of mode). You see the events of the cameras you may watch, and the server events everyone
 sees: the recorder not answering, Bullseye having been down, and **Mode changed**.
 
-**Access token expiring** is for admins only. It opens 14 days before an [access token](./modes.md#access-tokens)
+**Access token expiring** is for admins only. It opens 14 days before an [access token](./api.md#when-it-expires)
 stops working, names the token and the day, and is over when the token gets more time, is revoked, is
 replaced or has expired. Its severity is information.
 
