@@ -36,6 +36,18 @@ public sealed class ListMatcherTests
     }
 
     [Fact]
+    public void An_exact_text_wins_over_an_older_one_with_a_wildcard()
+    {
+        // The older one stands for the read too; the vehicle whose plate it is has it.
+        ListEntry[] entries = [new("l-family", "i-any", "QX7KZ9?"), new("l-family", "i-van", "QX7KZ93")];
+
+        Assert.Equal([new ListMatch("l-family", "i-van")], ListMatcher.Match("QX7KZ93", entries));
+        Assert.Equal([new ListMatch("l-family", "i-any")], ListMatcher.Match("QX7KZ95", entries));
+        Assert.Equal("i-van", ListMatcher.Known("QX7KZ93", entries.Select(entry => (entry.IdentityId, entry.Text))));
+        Assert.Equal("i-any", ListMatcher.Known("QX7KZ95", entries.Select(entry => (entry.IdentityId, entry.Text))));
+    }
+
+    [Fact]
     public void One_edit_away_is_no_match()
     {
         Assert.Empty(ListMatcher.Match("QX7KZ9", Entries));

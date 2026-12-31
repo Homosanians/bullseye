@@ -119,6 +119,20 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task A_read_is_of_the_vehicle_whose_plate_it_is_not_of_an_older_one_with_a_wildcard()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string list = await NewList(host, "Known");
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ9?", vehicleName = "Any of them" }), HttpStatusCode.Created);
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ93", vehicleName = "Grey van" }), HttpStatusCode.Created);
+
+        JsonElement read = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+
+        Assert.Equal("Grey van", read.GetProperty("vehicle").GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Removing_from_a_list_keeps_the_vehicle()
     {
         await using ControlHostFixture host = await StartAsync();

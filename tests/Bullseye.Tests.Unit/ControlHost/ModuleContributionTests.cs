@@ -191,6 +191,12 @@ public class ModuleContributionTests
         idle["contributes"]!["filterConditions"] = new JsonArray("list_match", "text_match");
         Assert.Contains(ProblemsOf(idle), problem => problem.Contains("declares byName but does not contribute the filter condition identity_match", StringComparison.Ordinal));
 
+        // With neither identities of the core's nor rows of its own among them, it knows no one to name.
+        JsonObject empty = ModuleManifestTests.Plates();
+        empty.Remove("identities");
+        empty["tables"] = new JsonArray([.. empty["tables"]!.AsArray().Where(table => (string?)table!["table"] != "identities").Select(table => table!.DeepClone())]);
+        Assert.Contains(ProblemsOf(empty), problem => problem.Contains("contributes the filter condition identity_match but declares no identities and no identities table", StringComparison.Ordinal));
+
         // Its known things are the ones the core serves for it, when the core does.
         JsonObject elsewhere = ModuleManifestTests.Plates();
         elsewhere["contributes"]!["byName"]!["read"] = "cars";

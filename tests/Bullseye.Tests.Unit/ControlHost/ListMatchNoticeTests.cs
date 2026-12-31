@@ -652,6 +652,40 @@ public sealed class ListMatchNoticeTests
         Assert.Empty(Pushes(box));
     }
 
+    [Theory]
+    [InlineData(FilterEvent.LowKey)]
+    [InlineData(ListMatchCondition.QuietKey)]
+    public async Task An_unsure_read_never_puts_a_vehicles_name_in_the_notice_of_a_filter_that_names_another(string flag)
+    {
+        await using Box box = await StartAsync();
+        Follow(box, box.Usera, "Drive or the truck", new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [new IdentityMatchCondition(["the-truck"])]]));
+
+        await NamedReadAsync(box, flag);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_deleted_vehicles_plate_is_told_only_to_who_views_every_module_that_names_things()
+    {
+        // Usera views plates and not faces: of a thing that is gone no one can say any more whose it was.
+        await using Box box = await StartAsync();
+        box.Walk.Host.Services.GetRequiredService<AccountStore>().UpdateUser(box.Usera, new UserChange(Features: new Dictionary<string, FeatureLevel?>
+        {
+            ["plates"] = FeatureLevel.View,
+            ["faces"] = FeatureLevel.None,
+        }));
+        FollowsTheVan(box, box.Usera, orTheCamera: true);
+        Assert.True(box.Walk.Host.Services.GetRequiredService<IdentityStore>().Delete(box.Vehicle));
+
+        await NamedReadAsync(box);
+
+        Notice push = Assert.Single(Pushes(box));
+        Assert.Equal("Drive or our cars", push.Title);
+        Assert.DoesNotContain(Plate, push.Body, StringComparison.Ordinal);
+        Assert.Null(push.Image);
+    }
+
     [Fact]
     public async Task A_named_vehicle_whose_first_read_was_unsure_is_told_once_by_a_surer_one()
     {

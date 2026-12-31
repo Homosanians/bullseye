@@ -208,6 +208,22 @@ public sealed class FaceIngestTests : IDisposable
         Assert.Single(Jobs());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_name_read_from_old_footage_is_marked_quiet_on_a_list_or_not(bool onList)
+    {
+        // The mark is what keeps it from a filter that names the person, as from a list's.
+        Enrol(Ann, "Ann", onList);
+        Tier2QueuedJob job = ConfirmedPerson() with { Klass = Tier2Classes.Reindex };
+
+        _faces.Accept(job, Reply(job, Crop(Ann), Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(FaceOutcome.Named, NamedOf(face));
+        Assert.Equal("true", face.Data.GetValueOrDefault(EnrichmentIngest.ListsQuietData));
+    }
+
     [Fact]
     public async Task A_second_pass_that_names_another_person_rewrites_the_name_quietly()
     {

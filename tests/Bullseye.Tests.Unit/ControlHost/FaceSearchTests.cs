@@ -138,6 +138,25 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
+    public async Task While_its_module_is_off_a_hidden_person_still_answers_as_a_made_up_id()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string yardPerson = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2)));
+        settings.SaveCamera("yard", new SettingsLayer { FaceRecognition = false, Plates = true });
+        settings.SaveCamera("gate", new SettingsLayer { FaceRecognition = false, Plates = true });
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 102);
+
+        JsonElement madeUp = await Json(await gina.GetAsync($"{Search}?person=no-such-person"), HttpStatusCode.OK);
+        JsonElement hidden = await Json(await gina.GetAsync($"{Search}?person={yardPerson}"), HttpStatusCode.OK);
+
+        Assert.Equal(madeUp.ToString(), hidden.ToString());
+        // Who is shown the person is told that the module is off.
+        await Json(await host.Client.GetAsync($"{Search}?person={yardPerson}"), HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task A_search_by_a_face_list_finds_its_matches_only_on_cameras_whose_recordings_the_asker_may_watch()
     {
         await using ControlHostFixture host = await StartAsync();
