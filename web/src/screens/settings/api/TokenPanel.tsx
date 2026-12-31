@@ -90,7 +90,7 @@ export function TokenPanel({
             },
           ]}
         />
-        <ActionLinks label={token.name}>
+        <ActionLinks label={token.name} className={styles.underRow}>
           {token.expires !== null && (
             <Button
               variant="link"
