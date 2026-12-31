@@ -20,6 +20,7 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { PanelRow, SwitchRow } from '../../filters/SettingRows';
 import { CHANNEL_WORDS, CRITICAL_KEEPS_ONE, MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
 import { asksFor } from '../../filters/filterDraft';
+import { NAME_BREAK_SECONDS } from '../../filters/notifyDraft';
 import { refusalWords } from '../../filters/problems';
 import { filterHref } from './eventsAddress';
 import {
@@ -315,6 +316,11 @@ export function NotificationPanel({
                     {asksFor('list_match', filter.conditions?.all ?? []) && (
                       <p className={tab.panelActivity}>{t('filters.notify.breakLists')}</p>
                     )}
+                    {asksFor('identity_match', filter.conditions?.all ?? []) &&
+                      (subscription.breakSeconds ?? cameraBreak ?? NAME_BREAK_SECONDS) <
+                        NAME_BREAK_SECONDS && (
+                        <p className={tab.panelActivity}>{t('filters.notify.breakNames')}</p>
+                      )}
                   </div>
                 )}
               </li>

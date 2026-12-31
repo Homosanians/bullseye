@@ -16,6 +16,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { NamedFilterAction } from '../../filters/NamedFilterAction';
+import { NamedFiltersStay } from '../../filters/NamedFiltersStay';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
 import { usePlatesAccess } from './access';
@@ -212,7 +213,8 @@ export function PlateVehicles() {
                           }
                         }}
                       >
-                        {t('plates.deleteVehicle')}
+                        {t('plates.deleteVehicle')}{' '}
+                        <NamedFiltersStay id={vehicle.id} name={vehicle.name} />
                       </ConfirmAction>
                     </span>
                   )

@@ -209,7 +209,7 @@ test('deleting a person asks for confirmation and names what goes', async () => 
   expect(dialog).toHaveTextContent(/their 1 sample/);
   // A filter of mine names them too.
   expect(dialog).toHaveTextContent(
-    /Filters that name Person A stay, and find nothing new for that name\.$/,
+    /Filters that name Person A stay, and find nothing new for that name\./,
   );
   expect(dialog).toHaveTextContent(/every list/);
   expect(dialog).toHaveTextContent(/every sighting that named or suggested them/);

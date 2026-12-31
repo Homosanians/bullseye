@@ -35,6 +35,7 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { leadInOf, playFromMs } from '../../events/playFrom';
 import { NamedFilterAction } from '../../filters/NamedFilterAction';
+import { NamedFiltersStay } from '../../filters/NamedFiltersStay';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
 import { liveHref } from '../../screens/liveAddress';
@@ -1072,7 +1073,8 @@ function PersonCard({
               }
             }}
           >
-            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
+            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
+            <NamedFiltersStay id={person.id} name={person.name} />
           </ConfirmAction>
           <span className={styles.spacer} />
           <Button

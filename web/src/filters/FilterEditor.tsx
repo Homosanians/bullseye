@@ -470,9 +470,22 @@ export function FilterEditor({
       if (isNew) {
         // Made once: a refused notification keeps the editor on the new filter, its draft and the
         // mark on Save, and the next Save writes the rest to it (no second filter).
-        const made =
-          created ?? (await api.createFilter({ name: name.trim(), visibility, conditions: draft }));
-        if (created === null) {
+        let made = created;
+        if (made === null)
+          made = await api.createFilter({ name: name.trim(), visibility, conditions: draft });
+        else if (
+          made.name !== name.trim() ||
+          made.visibility !== visibility ||
+          made.conditions === null ||
+          !sameConditions(draft, made.conditions)
+        )
+          // Changed since it was made: the filter first, or the change would be lost.
+          made = await api.updateFilter(made.id, {
+            name: name.trim(),
+            ...(visibility !== made.visibility ? { visibility } : {}),
+            conditions: draft,
+          });
+        if (made !== created) {
           setCreated(made);
           onChanged();
         }
@@ -1004,7 +1017,11 @@ export function FilterEditor({
 
   const thenSection = (
     <Section title="Then">
-      <NotifyMeGroup then={then} lists={asksFor('list_match', all)} />
+      <NotifyMeGroup
+        then={then}
+        lists={asksFor('list_match', all)}
+        names={asksFor('identity_match', all)}
+      />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
         <FilterRules
@@ -1086,8 +1103,8 @@ export function FilterEditor({
       )}
       <FilterSentence
         all={unreadable ? null : all}
-        ready={namesRead && (then.mine.loaded || then.mine.failed)}
-        notifies={then.mine.failed ? null : then.notify.on}
+        ready={namesRead && then.telling.read}
+        notifies={then.telling.tells}
         cameraName={cameraNameOf}
         zoneName={(id) => zonesById.get(id)?.name ?? null}
         thingName={thingNameOf}

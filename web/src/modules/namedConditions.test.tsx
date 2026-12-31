@@ -615,7 +615,7 @@ const FOLLOWED = {
   filterId: 'held',
   channels: ['push'],
   level: 'normal',
-  breakSeconds: null,
+  breakSeconds: null as number | null,
   quietHours: null,
   setBy: 'self',
   setByUserId: null,

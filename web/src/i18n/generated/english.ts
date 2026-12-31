@@ -207,6 +207,10 @@ export const english = {
         anyCamera: '{what}, on any camera.',
         notifies: 'Notifies me.',
         notNotifies: 'Does not notify me.',
+        noChannel: 'Does not notify me: no channel is on.',
+        paused: 'Paused until {until}.',
+        not: 'not {what}',
+        or: '{first} or {last}',
         camera: 'camera {cameras}',
         zone: 'the {name} zone',
         aZone: 'a zone',
@@ -269,6 +273,8 @@ export const english = {
         breakInfo:
           "The camera's default is its own break between notices. A critical notice always goes.",
         breakLists: "Matches of a list follow that list's break, not this one.",
+        breakNames:
+          'Each name tells you at most once every 5 minutes, also with a shorter time here.',
         breakDefault: "Camera's default",
         breakSeconds: '{count} sec',
         breakMinutes: '{count} min',
@@ -309,6 +315,7 @@ export const english = {
       newFilterFor: 'New filter for {name}',
       openFilter: 'Open filter',
       openFilterFor: 'Open filter for {name}',
+      namedStay: 'Filters that name {name} stay, and find nothing new for that name.',
     },
     listCard: {
       more: 'More for {name}',

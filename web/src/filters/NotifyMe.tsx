@@ -11,15 +11,19 @@ import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
+import { useNow } from '../screens/useNow';
 import {
   NEW_NOTIFY,
   notifyDraftOf,
   sameNotify,
   subscriptionDraftOf,
+  tellingOf,
   type NotifyDraft,
+  type Telling,
 } from './notifyDraft';
 import { errorsByPath, fieldErrorsOf } from './problems';
 import { SubscriptionFields } from './SubscriptionFields';
+import { useDeliveryRead } from './SubscriptionForm';
 import styles from './filters.module.css';
 
 /** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
@@ -154,6 +158,9 @@ export function useThen({
   const { me } = usePermissions();
   const mine = useMySubscription(filterId);
   const audience = useAudience(filterId, others);
+  const delivery = useDeliveryRead(true);
+  // A pause ends, and one chosen for some hours counts from the save: by the minute is enough.
+  const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const notifyKey = mine.loaded ? `${filterId ?? ''}|${JSON.stringify(mine.subscription)}` : '';
@@ -243,9 +250,32 @@ export function useThen({
     }
   };
 
+  // What Save would make of it; null while that is read, or where it could not be.
+  const telling: Telling | null = mine.failed
+    ? null
+    : !notify.on
+      ? 'off'
+      : delivery.settings === null
+        ? null
+        : tellingOf(
+            {
+              draft: notify.draft,
+              pausedUntil: mine.subscription?.pausedUntil ?? null,
+              urgency: mine.urgency,
+              delivery: delivery.settings,
+            },
+            now,
+          );
+
   return {
     me,
     mine,
+    delivery: delivery.settings,
+    /** What comes to me of its matches, and whether that is read (or refused). */
+    telling: {
+      tells: telling,
+      read: mine.failed || (mine.loaded && (!notify.on || delivery.read)),
+    },
     notify,
     setNotify: (next: Omit<NotifyHeld, 'key'>) => {
       setNotifyHeld({ key: notifyKey, ...next });
@@ -271,10 +301,13 @@ export type ThenState = ReturnType<typeof useThen>;
 export function NotifyMeGroup({
   then,
   lists,
+  names,
 }: {
   then: ThenState;
   /** The filter asks for lists, whose matches keep their list's break. */
   lists: boolean;
+  /** The filter asks for names, each with a break of its own. */
+  names: boolean;
 }) {
   const { t } = useTranslation('core');
   const { mine, notify } = then;
@@ -311,7 +344,8 @@ export function NotifyMeGroup({
           urgency={mine.urgency}
           mayGoQuieter={subscription?.policy !== 'mandatory'}
           lists={lists}
-
+          names={names}
+          delivery={then.delivery}
           onChange={(draft) => {
             then.setNotify({ on: true, draft });
           }}

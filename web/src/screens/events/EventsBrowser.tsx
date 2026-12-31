@@ -229,13 +229,12 @@ export function EventsBrowser({
   // "+ New filter"'s draft, on the box only once saved; one asked for from another page (a zone, a
   // vehicle, a person) comes with what it is for chosen, held here like a link.
   const [drafting, setDrafting] = useState<Drafting | null>(() => draftOf(path, permissions.me));
-  // A wide screen edits the selected filter in the middle column, in place of the results; an
-  // address may ask for it (`filterEditHref`).
+  // The filter being edited, one for every width, so that a tablet that is turned goes on with it and
+  // one that was closed stays closed: in the middle column of a wide screen, in place of the results,
+  // and in a dialog of its own elsewhere. An address may ask for it (`filterEditHref`).
   const [editingId, setEditingId] = useState<string | null>(() =>
     editsFilter(path) ? filterIdOf(parsed.list ?? 'all') : null,
   );
-  // Elsewhere it is edited in a dialog of its own: a phone always, a mid screen when asked by address.
-  const [dialogEditing, setDialogEditing] = useState(() => layout !== 'wide' && editsFilter(path));
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
@@ -247,7 +246,6 @@ export function EventsBrowser({
     if (editsFilter(path)) {
       setDrafting(null);
       setEditingId(filterIdOf(parsed.list ?? 'all'));
-      setDialogEditing(layout !== 'wide');
     }
   }
   const linked = useLinkedEvent(api, link);
@@ -391,6 +389,8 @@ export function EventsBrowser({
   // The list is the base and the conditions an unsaved search over it: another list keeps
   // them (a search such as "Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
+    // The row of the filter being edited is no way out of its editor, which would lose a draft.
+    if (next !== list) setEditingId(null);
     setAddressList(null);
     setLink(null);
     feedState.choose(next);
@@ -398,6 +398,7 @@ export function EventsBrowser({
   // A filter just saved from the search holds its cameras and kinds now; only the time stays (the
   // range and the hours), as a filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
+    setEditingId(null);
     setAddressList(null);
     setLink(null);
     feedState.choose(next);
@@ -517,6 +518,11 @@ export function EventsBrowser({
     (savedId === null
       ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
       : null);
+  // Left before the filters are read again, or it would be said for a moment that it is gone.
+  const onDeleted = () => {
+    chooseList('detections');
+    void filters.reload();
+  };
   const editor = selected !== null && (
     <FilterEditor
       key={selected.id}
@@ -531,11 +537,7 @@ export function EventsBrowser({
       onChanged={() => {
         void filters.reload();
       }}
-      onDeleted={() => {
-        void filters.reload().then(() => {
-          chooseList('detections');
-        });
-      }}
+      onDeleted={onDeleted}
     />
   );
 
@@ -569,8 +571,9 @@ export function EventsBrowser({
         : {})}
     />
   );
-  const edited =
-    layout !== 'wide' ? null : (drafting?.filter ?? (selected?.id === editingId ? selected : null));
+  // Only the filter that was asked for: one that is gone has another list in its place.
+  const editing = selected?.id === editingId ? selected : null;
+  const edited = layout !== 'wide' ? null : (drafting?.filter ?? editing);
   const editingHere = edited !== null;
 
   return (
@@ -610,12 +613,7 @@ export function EventsBrowser({
                 onChanged={() => {
                   void filters.reload();
                 }}
-                onDeleted={() => {
-                  setEditingId(null);
-                  void filters.reload().then(() => {
-                    chooseList('detections');
-                  });
-                }}
+                onDeleted={onDeleted}
               />
             </div>
           ) : null
@@ -704,6 +702,11 @@ export function EventsBrowser({
         }
         chips={
           <>
+            {addressList !== null && feedState.gone && (
+              <div role="status">
+                <Callout>{t('notificationRows.notListed')}</Callout>
+              </div>
+            )}
             {chips.length > 0 && (
               <ul className={styles.eventsChips} aria-label="Active filters">
                 {chips.map((chip) => (
@@ -733,7 +736,7 @@ export function EventsBrowser({
                     className={styles.eventsTouch}
                     onClick={() => {
                       setSheet(false);
-                      setDialogEditing(true);
+                      setEditingId(selected.id);
                     }}
                   >
                     Edit {selected.name}
@@ -759,33 +762,29 @@ export function EventsBrowser({
           </Button>
         </BottomSheet>
       )}
-      {layout !== 'wide' && dialogEditing && selected !== null && (
+      {layout !== 'wide' && editing !== null && (
         <Modal
-          title={selected.name}
+          title={editing.name}
           initialFocus="title"
           onClose={() => {
-            setDialogEditing(false);
+            setEditingId(null);
           }}
         >
           <FilterEditor
-            key={selected.id}
-            filter={selected}
+            key={editing.id}
+            filter={editing}
             cameras={sheetCameras}
             search={conditions}
             onSavedAs={(made) => {
               void filters.reload().then(() => {
                 chooseSaved(filterChoice(made.id));
+                setEditingId(made.id);
               });
             }}
             onChanged={() => {
               void filters.reload();
             }}
-            onDeleted={() => {
-              setDialogEditing(false);
-              void filters.reload().then(() => {
-                chooseList('detections');
-              });
-            }}
+            onDeleted={onDeleted}
           />
         </Modal>
       )}

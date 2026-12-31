@@ -155,7 +155,8 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           rules.find((rule) => rule.id === id),
         );
       }
-      if (/^PUT filters\/[^/]+$/.test(route)) return json(200, { ...DOOR, ...(body as object) });
+      if (/^PUT filters\/[^/]+$/.test(route))
+        return json(200, { ...DOOR, id: path.split('/')[1], ...(body as object) });
       if (route === 'POST filters')
         return json(201, { ...MINE, id: 'made', ...(body as object), revision: 1 });
       if (/^DELETE filters\/[^/]+\/rules\/[^/]+$/.test(route)) {

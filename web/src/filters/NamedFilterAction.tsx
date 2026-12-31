@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { ApiClient } from '../api/client';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
-import type { SavedFilter } from '../api/types';
+import { FILTER_NAME_MAX, type SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
 import { filterEditHref, namedFilterHref } from '../screens/events/eventsAddress';
 import { useFilters } from './useFilters';
@@ -18,6 +18,25 @@ function isOf(filter: SavedFilter, id: string): boolean {
     only.identities.length === 1 &&
     only.identities[0] === id
   );
+}
+
+/**
+ * The thing's name as a new filter's: with a number once a filter of mine has it ("Grey van 2"), as
+ * two of my own may not be named alike. Another user's, a shared one and a list's take none of mine.
+ */
+export function freeName(name: string, filters: readonly SavedFilter[], me: string | null): string {
+  const mine = new Set(
+    filters
+      .filter((filter) => filter.ownerUserId === me && me !== null)
+      .map((filter) => filter.name.toLowerCase()),
+  );
+  const whole = name.trim().slice(0, FILTER_NAME_MAX).trimEnd();
+  let free = whole;
+  for (let number = 2; mine.has(free.toLowerCase()); number++) {
+    const ending = ` ${String(number)}`;
+    free = `${whole.slice(0, FILTER_NAME_MAX - ending.length).trimEnd()}${ending}`;
+  }
+  return free;
 }
 
 /** The reading in flight: a page of cards that open together asks once. */
@@ -83,15 +102,13 @@ export function NamedFilterAction({ id, name }: { id: string; name: string }) {
         }
         onClick={() => {
           window.location.hash =
-            held === undefined ? namedFilterHref({ id, name }) : filterEditHref(held.id);
+            held === undefined
+              ? namedFilterHref({ id, name: freeName(name, filters, me?.id ?? null) })
+              : filterEditHref(held.id);
         }}
       >
         {held === undefined ? t('filters.newFilter') : t('filters.openFilter')}
       </Button>
     </p>
   );
-}
-
-export function freeName(name: string, _: readonly SavedFilter[], __: string | null): string {
-  return name;
 }

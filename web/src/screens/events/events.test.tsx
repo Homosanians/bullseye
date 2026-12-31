@@ -644,6 +644,20 @@ test('a tablet that is turned goes on with the filter being edited, and never op
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test('choosing the filter that is being edited keeps its editor, another one closes it for good', async () => {
+  const back = () => screen.queryByRole('button', { name: 'Back to the results' });
+  const { user } = renderEvents('?filter=rule-door&edit=1', 1600);
+  expect(await screen.findByRole('button', { name: 'Back to the results' })).toBeInTheDocument();
+  const row = (name: string) =>
+    within(filtersNav()).getByRole('button', { name: new RegExp(`^${name}`) });
+  await user.click(row('Front door people'));
+  expect(back()).toBeInTheDocument();
+  await user.click(row('Detections'));
+  expect(back()).toBeNull();
+  await user.click(row('Front door people'));
+  expect(back()).toBeNull();
+});
+
 test('New filter by name with Notify me turned off is saved without telling me', async () => {
   const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);
   const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });

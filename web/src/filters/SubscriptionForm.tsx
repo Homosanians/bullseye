@@ -80,16 +80,29 @@ export interface SubscriptionFormProps {
 
 /** My channels for each level and every channel the box has, once read; null before or without a box. */
 export function useMyDelivery(enabled: boolean): DeliverySettings | null {
+  return useDeliveryRead(enabled).settings;
+}
+
+/** The same, with whether it was read or refused: `settings` null once `read` is not known. */
+export function useDeliveryRead(enabled: boolean): {
+  settings: DeliverySettings | null;
+  read: boolean;
+} {
   const api = useContext(ApiContext);
-  const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
+  const [delivery, setDelivery] = useState<{ settings: DeliverySettings | null; read: boolean }>({
+    settings: null,
+    read: false,
+  });
   useEffect(() => {
     if (!enabled || api === null) return;
     let current = true;
     api.getDelivery().then(
       (settings) => {
-        if (current) setDelivery(settings);
+        if (current) setDelivery({ settings, read: true });
       },
-      () => undefined,
+      () => {
+        if (current) setDelivery({ settings: null, read: true });
+      },
     );
     return () => {
       current = false;
