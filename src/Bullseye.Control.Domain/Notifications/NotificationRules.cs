@@ -501,9 +501,11 @@ public sealed class NoticeCoalescer
     /// <param name="critical">True for a critical notice: always sent, carrying what was held, and leaving the break, the window and the cap as
     /// they were.</param>
     /// <param name="about">The known person or thing the filter names and the notice is about; null for a notice of the camera's events.</param>
+    /// <param name="pass">What was seen, when several of a user's filters may each offer a notice of it: held by one break or window it counts
+    /// once however many offer it, and not at all once one of them tells the user. Null for a notice that stands alone.</param>
     public CoalesceDecision Offer(
         string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null, bool critical = false,
-        string? about = null)
+        string? about = null, string? pass = null)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(trigger);
@@ -524,7 +526,7 @@ public sealed class NoticeCoalescer
 
                 if (!critical && breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
                 {
-                    pause.Held++;
+                    pause.Hold(pass);
                     return new CoalesceDecision(false, 0, HeldBy: breakScope is null ? HoldReason.Break : HoldReason.OwnBreak, LastSent: started);
                 }
             }
@@ -546,6 +548,8 @@ public sealed class NoticeCoalescer
 
             if (critical)
             {
+                ToldOf(userId, pass);
+
                 // Critical always goes: it takes what the break and the window held into its text, and starts neither of them.
                 int carried = slot.Held;
                 slot.Held = 0;
@@ -562,14 +566,14 @@ public sealed class NoticeCoalescer
             bool windowOpen = NotificationTriggers.IsListMatch(trigger) || slot.LastSent is not { } last || now - last >= Window || now < last;
             if (!windowOpen)
             {
-                slot.Held++;
+                slot.Hold(pass);
                 return new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: slot.LastSent);
             }
 
             if (sent.Count >= MaxPerHour)
             {
                 // Over the cap: the notice is held, and the first one held in an hour asks for a summary to be sent in its place.
-                slot.Held++;
+                slot.Hold(pass);
                 if (!_caps.TryGetValue(bucket, out CapState? cap))
                 {
                     cap = new CapState();
@@ -586,6 +590,7 @@ public sealed class NoticeCoalescer
                 return new CoalesceDecision(false, 0, summarise, HeldBy: HoldReason.HourlyCap);
             }
 
+            ToldOf(userId, pass);
             int folded = slot.Held;
             slot.Held = 0;
             slot.LastSent = now;
@@ -607,6 +612,21 @@ public sealed class NoticeCoalescer
             }
 
             return new CoalesceDecision(true, folded, false, overCap, heldInBreak);
+        }
+    }
+
+    // The user is told of this pass now: what held it for another of their filters did not keep it from them.
+    private void ToldOf(string userId, string? pass)
+    {
+        if (pass is null)
+        {
+            return;
+        }
+
+        foreach (Slot slot in _slots.Where(pair => pair.Key.User == userId).Select(pair => pair.Value)
+            .Concat(_breaks.Where(pair => pair.Key.User == userId).Select(pair => pair.Value)))
+        {
+            slot.Told(pass);
         }
     }
 
@@ -658,5 +678,27 @@ public sealed class NoticeCoalescer
         public DateTimeOffset? LastSent { get; set; }
 
         public int Held { get; set; }
+
+        private string? LastPass { get; set; }
+
+        /// <summary>Counts a held notice, a pass it counted last already not again.</summary>
+        public void Hold(string? pass)
+        {
+            if (pass is null || pass != LastPass)
+            {
+                Held++;
+                LastPass = pass;
+            }
+        }
+
+        /// <summary>Takes back the count of a pass the user was told of after all.</summary>
+        public void Told(string pass)
+        {
+            if (pass == LastPass)
+            {
+                Held = Math.Max(0, Held - 1);
+                LastPass = null;
+            }
+        }
     }
 }

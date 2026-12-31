@@ -475,6 +475,22 @@ public sealed class ListMatchNoticeTests
     }
 
     [Fact]
+    public async Task A_send_a_restart_cut_off_is_never_taken_over_by_another_filter()
+    {
+        // It may have reached the phone: only what a break or the person's own settings held back is free again.
+        await using Box box = await StartAsync();
+        NotificationStore store = box.Walk.Host.Services.GetRequiredService<NotificationStore>();
+        BoxEvent first = await NamedReadAsync(box);
+        Assert.True(store.TryBeginDelivery(first.Id, "updated", box.Usera, "push", box.Walk.Host.Time.GetUtcNow()));
+        Assert.Equal(1, store.SettleAtStart(box.Walk.Host.Time.GetUtcNow()));
+
+        FollowsTheVan(box, box.Usera);
+        await SurerReadAsync(box, first);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
     public async Task A_pass_another_filter_told_of_is_not_counted_as_one_kept_back()
     {
         await using Box box = await StartAsync();

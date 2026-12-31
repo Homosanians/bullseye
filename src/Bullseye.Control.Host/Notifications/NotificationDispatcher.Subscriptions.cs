@@ -258,6 +258,7 @@ public sealed partial class NotificationDispatcher
         var built = new Dictionary<string, Notice>(StringComparer.Ordinal);
         var cameraMatch = new Dictionary<string, string?>(StringComparer.Ordinal);
         var cut = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool aRead = ReaderOf(e) is not null;
         bool pushed = false;
         string? pushedMatch = null;
         foreach (UserRecord user in _accounts.ListUsers())
@@ -303,8 +304,10 @@ public sealed partial class NotificationDispatcher
                 string trigger = found.Trigger;
                 NoticeDelivery decided = plan.Outcome;
 
-                // One push per track: what a module added, or a zone after it, never repeats one. A channel that already told this user of the event is left out.
-                HashSet<string> toldOn = told == EventPhase.Enriched
+                // One push per track, whichever of the user's filters told it: what a module added, a zone after it, or a surer read of the
+                // same pass never repeats one, unless that read names someone else than before. A channel that already told this user of the
+                // event is left out.
+                HashSet<string> toldOn = told == EventPhase.Enriched || aRead && change.Phase == EventPhase.Updated && !NamesAnew(user, filter, trigger, change)
                     ? [.. _notices!.ForEvent(e.Id, user.Id, 200).Where(row => row.Result is DeliveryStates.Sent or DeliveryStates.Sending or DeliveryStates.Pending).Select(row => row.Channel)]
                     : [];
                 bool Reachable(INotificationChannel channel) =>
@@ -364,21 +367,19 @@ public sealed partial class NotificationDispatcher
                     built[builtKey] = baseNotice;
                 }
 
-                var taken = new List<INotificationChannel>();
-                foreach (INotificationChannel channel in _channels.Values)
-                {
-                    if (Wanted(channel) && _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now))
-                    {
-                        taken.Add(channel);
-                        _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, channel.Name,
-                            NoticeLevels.ForChannel(subscription.Level, channel.Name), DeliveryStates.Sending, decided));
-                    }
-                }
-
-                if (taken.Count == 0)
+                // The channels no notice of this change went by. Of a module's read, one another filter's break held is still free: a filter that is
+                // held never keeps another from telling who came. A send that a restart cut off is not: it may have reached them. A detection's
+                // channel is its first notice's, held or not, as the alert rules always had it.
+                INotificationChannel[] free = [.. _channels.Values.Where(channel => Wanted(channel)
+                    && (_store.StateOf(e.Id, phase, user.Id, channel.Name) is null
+                        || aRead && _notices!.Find(e.Id, phase, user.Id, channel.Name) is { } logged && NoticeReasons.HeldBack(logged)))];
+                if (free.Length == 0)
                 {
                     continue;
                 }
+
+                NoticeLogRow LogOf(INotificationChannel channel, string result, NoticeReason? reason = null) => new(now, user.Id, subscription.Id, filter.Id,
+                    filter.Revision, e.Id, phase, trigger, channel.Name, NoticeLevels.ForChannel(subscription.Level, channel.Name), result, decided, reason);
 
                 // The subscription's own break, a slot of its own per user, camera and filter (a rule's cooldown); none: the camera's break.
                 // A critical notice is held by neither break, nor by the window or the cap: read on the subscription's own
@@ -387,21 +388,22 @@ public sealed partial class NotificationDispatcher
                     ? (TimeSpan.Zero, null)
                     : subscription.Break is { } own ? (own, filter.Id) : (_settings.Resolve(held).Settings.NotificationBreakTime, null);
                 bool critical = Urgencies.TimingLevel(subscription, subscription.Level) == NoticeLevel.Critical;
-                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, AboutFor(user, filter, e));
+                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, AboutFor(user, filter, e), aRead ? e.Id : null);
                 if (!decision.Send)
                 {
+                    // Logged for the first filter that is held; one that tells after all takes the channel and the log's row over.
                     NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
-                    foreach (INotificationChannel channel in taken)
+                    foreach (INotificationChannel channel in free.Where(channel => _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now)))
                     {
                         _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
-                        _notices!.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now, reason: heldBy);
+                        _notices!.Begin(LogOf(channel, DeliveryStates.Skipped, heldBy));
                         _held.Add(1);
                     }
 
                     if (decision.Summarise)
                     {
                         ControlLog.NotificationCapReached(_logger, NoticeCoalescer.MaxPerHour);
-                        foreach (INotificationChannel channel in taken)
+                        foreach (INotificationChannel channel in free)
                         {
                             await SendSummaryAsync(user, channel, cancellation).ConfigureAwait(false);
                         }
@@ -417,8 +419,9 @@ public sealed partial class NotificationDispatcher
 
                 Notice worded = found.ForCameraViewers ? baseNotice : WordsOfWho(baseNotice, trigger, e, filter, user);
                 Notice notice = NoticeTexts.WithHeld(worded, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
-                foreach (INotificationChannel channel in taken)
+                foreach (INotificationChannel channel in free.Where(channel => _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now, overHeld: true)))
                 {
+                    _notices!.Begin(LogOf(channel, DeliveryStates.Sending));
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
                     _notices!.Finish(e.Id, phase, user.Id, channel.Name, state, _time.GetUtcNow());
                     if (state == DeliveryStates.Sent)
@@ -842,6 +845,18 @@ public sealed partial class NotificationDispatcher
     /// see: a notice sent sooner would tell them that someone known was there.
     /// </summary>
     private string? AboutFor(UserRecord user, Filter filter, BoxEvent e) => NamedByBoth(filter, e) is { } named && ReadsWho(user, e) ? named : null;
+
+    /// <summary>
+    /// Whether a later look names whom this filter's notice to the recipient is about for the first time: another than the pass was told by, which
+    /// is news even to someone told of the pass.
+    /// </summary>
+    private bool NamesAnew(UserRecord user, Filter filter, string trigger, EventChange change)
+    {
+        BoxEvent e = change.Event;
+        string? about = NotificationTriggers.ListOf(trigger) is { } list ? ListMatchCondition.Identities(e.Data).GetValueOrDefault(list) : AboutFor(user, filter, e);
+        return about is not null
+            && change.NewFacts.Contains(e.Data.GetValueOrDefault(IdentityMatchCondition.DataKey) == about ? IdentityMatchCondition.DataKey : ListMatchCondition.IdentitiesKey);
+    }
 
     /// <summary>The known thing the filter names that this event names too; null for none.</summary>
     private static string? NamedByBoth(Filter filter, BoxEvent e) =>

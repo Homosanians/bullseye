@@ -61,6 +61,16 @@ public static class NoticeReasons
 
     /// <summary>No channel reached the user: the level's channels are on, but none is set up for them (no device, no address).</summary>
     public const string NotSetUp = "not_set_up";
+
+    /// <summary>
+    /// Whether a notice was held back before any send: by a break, the window or the hourly cap, or by the person's own quiet hours or pause.
+    /// Not one whose send was cut off or whose retry was dropped.
+    /// </summary>
+    public static bool HeldBack(NoticeLogRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Result == DeliveryStates.Skipped && (row.Reason is { Code: Break or OwnBreak or Window or HourlyCap } || !NoticeDeliveries.Goes(row.Delivery));
+    }
 }
 
 /// <summary>
@@ -72,7 +82,10 @@ public sealed class NoticeLogStore(LogDatabase database)
 {
     private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result, delivery, reason, reason_since_ms, reason_limit";
 
-    /// <summary>Writes the row of a notice about to go; false when that notice (event, phase, user, channel) has a row already.</summary>
+    /// <summary>
+    /// Writes the row of a notice about to go, or held back; false when that notice (event, phase, user, channel) has a row already. The row of
+    /// one that was held back gives way to one that goes, as its delivery does (<see cref="NotificationStore.TryBeginDelivery"/>).
+    /// </summary>
     public bool Begin(NoticeLogRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -81,6 +94,8 @@ public sealed class NoticeLogStore(LogDatabase database)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
+                DELETE FROM notice_log WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel
+                    AND result = '{DeliveryStates.Skipped}' AND $result <> '{DeliveryStates.Skipped}';
                 INSERT OR IGNORE INTO notice_log ({Columns}, updated_ms)
                 VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $delivery, $reason, $since, $limit, $at);
                 """;
@@ -97,7 +112,9 @@ public sealed class NoticeLogStore(LogDatabase database)
             command.Parameters.AddWithValue("$result", row.Result);
             command.Parameters.AddWithValue("$delivery", NoticeDeliveries.Name(row.Delivery));
             AddReason(command, row.Reason);
-            return command.ExecuteNonQuery() > 0;
+            command.ExecuteNonQuery();
+            command.CommandText = "SELECT changes();";
+            return (long)command.ExecuteScalar()! > 0;
         });
     }
 
