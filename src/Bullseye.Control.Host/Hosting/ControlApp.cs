@@ -1672,6 +1672,7 @@ public static class ControlApp
         {
             // A read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
             Lists = services.GetRequiredService<ListStore>(),
+            Identities = services.GetRequiredService<IdentityStore>(),
             Cooldowns = services.GetRequiredService<ListCooldowns>(),
             Registry = services.GetRequiredService<ModuleRegistry>(),
             ListReaders = services.GetRequiredService<Modules.ListReaders>(),

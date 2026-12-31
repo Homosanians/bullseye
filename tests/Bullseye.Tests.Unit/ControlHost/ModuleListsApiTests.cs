@@ -766,7 +766,7 @@ public sealed class ModuleListsApiTests
         using HttpResponseMessage off = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned anywhere", visibility = "public", conditions });
 
         // The module says which condition it adds, so the editor offers it only while the module is on.
-        Assert.Equal(["list_match", "text_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.Equal(["list_match", "identity_match", "text_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
         Assert.Equal(HttpStatusCode.Created, on.StatusCode);
         JsonElement problem = await Json(off, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("conditions", problem.GetProperty("errors")[0].GetProperty("path").GetString());

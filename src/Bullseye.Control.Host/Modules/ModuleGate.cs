@@ -81,18 +81,19 @@ public static class ModuleGate
     /// <summary>
     /// The refusal of filter conditions that use a kind a module contributes (<see cref="ModuleContributions.FilterConditions"/>, such as
     /// <c>list_match</c>) while no module contributing it is on: such a condition is offered, and accepted in a filter that is written, only
-    /// while one is. Null when every kind is free to use. <paramref name="keptLists"/>: the lists the stored filter names already, not asked again.
+    /// while one is. Null when every kind is free to use. <paramref name="kept"/>: the lists and the known things the stored filter names already
+    /// (<see cref="NamedIn"/>), not asked again.
     /// </summary>
-    public static FieldError? ConditionsRefusal(IServiceProvider services, Domain.Filters.FilterConditions? conditions, IReadOnlyList<string>? keptLists = null) =>
-        ConditionsOff(services, conditions, keptLists)?.Error;
+    public static FieldError? ConditionsRefusal(IServiceProvider services, Domain.Filters.FilterConditions? conditions, IReadOnlyList<string>? kept = null) =>
+        ConditionsOff(services, conditions, kept)?.Error;
 
     /// <summary>
-    /// <see cref="ConditionsRefusal"/> with the module that is off: the list's own module, or the first that offers the condition (null
-    /// when none does). Search answers it as <see cref="Problems.ModuleOff"/>, naming the module, so the page can say the module is off
-    /// and link to it instead of blaming what was typed.
+    /// <see cref="ConditionsRefusal"/> with the module that is off: that of a list or a known thing it names, or the first that offers the
+    /// condition (null when none does). Search answers it as <see cref="Problems.ModuleOff"/>, naming the module, so the page can say the module
+    /// is off and link to it instead of blaming what was typed. It names a module, so ask it only of what the asker is shown.
     /// </summary>
     public static (FieldError Error, ModuleManifest? Module)? ConditionsOff(IServiceProvider services, Domain.Filters.FilterConditions? conditions,
-        IReadOnlyList<string>? keptLists = null)
+        IReadOnlyList<string>? kept = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (conditions is null || services.GetService<ModuleRegistry>() is not { } registry)
@@ -100,24 +101,28 @@ public static class ModuleGate
             return null;
         }
 
-        // A list_match on known lists needs each list's own module on (PR 458): plates and faces both offer the kind.
-        string[] named = [.. Asked(conditions, keptLists)];
-        string?[] owners = [.. named.Select(id => services.GetService<ListStore>()?.Get(id)?.Module)];
-        if (named.Length > 0 && owners.All(owner => owner is not null))
+        // Several modules offer these kinds: what one names needs its own module on. A kind that names only what the stored filter had is kept as
+        // it is, whatever is off.
+        var keptKinds = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string kind, string what, IReadOnlyList<string> named, Func<string, string?> ownerOf) in new (string, string, IReadOnlyList<string>, Func<string, string?>)[]
         {
-            foreach (string owner in owners.OfType<string>().Distinct(StringComparer.Ordinal))
+            (Domain.Filters.ListMatchCondition.Name, "a list", Domain.Filters.ListMatchCondition.Named(conditions.All), id => services.GetService<ListStore>()?.Get(id)?.Module),
+            (Domain.Filters.IdentityMatchCondition.Name, "someone or something known", Domain.Filters.IdentityMatchCondition.Named(conditions.All), id => services.GetService<IdentityStore>()?.Get(id)?.Module),
+        })
+        {
+            string?[] owners = [.. Asked(named, kept).Select(ownerOf)];
+            if (named.Count > 0 && owners.Length == 0)
             {
-                if (registry.Find(owner) is { } module && !IsOn(services, registry, module))
-                {
-                    return (new FieldError("conditions", $"The condition {Domain.Filters.ListMatchCondition.Name} names a list of {module.Name}, which needs switching on for a camera first."), module);
-                }
+                keptKinds.Add(kind);
+            }
+            else if (owners.All(owner => owner is not null)
+                && owners.OfType<string>().Distinct(StringComparer.Ordinal).Select(registry.Find).FirstOrDefault(module => module is not null && !IsOn(services, registry, module)) is { } off)
+            {
+                return (new FieldError("conditions", $"The condition {kind} names {what} of {off.Name}, which needs switching on for a camera first."), off);
             }
         }
 
-        // A list_match that names only lists the stored filter had is kept as it is, whatever is off.
-        bool keptOnly = named.Length == 0 && Domain.Filters.ListMatchCondition.Named(conditions.All).Count > 0;
-        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal)
-            .Where(kind => !(keptOnly && kind == Domain.Filters.ListMatchCondition.Name)))
+        foreach (string kind in KindsOf(conditions).Where(kind => ModuleContributions.FilterConditionKinds.Contains(kind) && !keptKinds.Contains(kind)))
         {
             ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
             if (!givers.Any(module => IsOn(services, registry, module)))
@@ -131,19 +136,11 @@ public static class ModuleGate
     }
 
     /// <summary>
-    /// The refusal of filter conditions whose kind a module contributes (its reads' <c>text_match</c>, its lists' <c>list_match</c>) for a
-    /// user below view on that module's feature (its manifest's <c>userAccess</c>; permissions layer 1): the 403 of
-    /// <see cref="Access.FeatureRefusal"/>, logged and audited. A kind is allowed when the user views the feature of one module that
-    /// contributes it, or when one contributing module declares no feature. Null when every kind is allowed. The core names no module.
-    /// <paramref name="reading"/>: a filter read for its user (the feed, Search's <c>filter=</c>, a preview, the explain view), not written;
-    /// its face conditions are then never refused, as they are read through the reader's own access (<see cref="FaceConditionReaders"/>):
-    /// a saved filter whose owner lost the faces access keeps working and finds no face. Its lists are read the same way (<see cref="FilterReading"/>)
-    /// as long as they may view one of them. <paramref name="keptLists"/>: the lists the stored filter names already, not asked again when it is
-    /// written: someone who lost one still changes the rest of their filter. <paramref name="cutLists"/>: a draft that is only previewed, whose
-    /// lists are read as a saved filter's are.
+    /// The refusal of filter conditions whose kind a module contributes for a user below view on that module's feature (its manifest's
+    /// <c>userAccess</c>; permissions layer 1): the 403 of <see cref="Access.FeatureRefusal"/>, logged and audited. Null when every one is
+    /// allowed (<see cref="FeatureNotViewed(Domain.Access.Principal?, Domain.Filters.FilterConditions?, ModuleRegistry, FilterReading, ConditionUse, IReadOnlyList{string}?)"/>).
     /// </summary>
-    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions, bool reading = false, IReadOnlyList<string>? keptLists = null,
-        bool cutLists = false)
+    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions, ConditionUse use, IReadOnlyList<string>? kept = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (conditions is null || context.RequestServices.GetService<ModuleRegistry>() is not { } registry)
@@ -151,7 +148,7 @@ public static class ModuleGate
             return null;
         }
 
-        return FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<ListStore>(), reading, keptLists, cutLists) is { } feature
+        return FeatureNotViewed(context.Principal(), conditions, registry, FilterReading.Of(context.RequestServices), use, kept) is { } feature
             ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
             : null;
     }
@@ -159,6 +156,10 @@ public static class ModuleGate
     /// <summary>Every condition kind a filter's conditions use, those inside an any-of too.</summary>
     public static IEnumerable<string> KindsOf(Domain.Filters.FilterConditions? conditions) =>
         conditions is null ? [] : Kinds(conditions.All).Distinct(StringComparer.Ordinal);
+
+    /// <summary>The ids of the lists and of the known things a filter's conditions name, those inside an any-of too.</summary>
+    public static IReadOnlyList<string> NamedIn(Domain.Filters.FilterConditions? conditions) =>
+        conditions is null ? [] : [.. Domain.Filters.ListMatchCondition.Named(conditions.All), .. Domain.Filters.IdentityMatchCondition.Named(conditions.All)];
 
     /// <summary>
     /// The first module feature that <paramref name="who"/> does not view among those of the modules contributing <paramref name="kinds"/>
@@ -188,64 +189,57 @@ public static class ModuleGate
     }
 
     /// <summary>
-    /// The first module feature that <paramref name="who"/> does not view among those a filter's conditions need (permissions layer 1): a
-    /// <c>list_match</c> by the modules whose lists it names (faces and plates both offer the kind, and a plate list must never be
-    /// told to a user who may not view plates because faces offers it too); every other kind by the modules offering it. A list whose module
-    /// is not known (gone, never there, or no <paramref name="lists"/>) needs the feature of every module offering <c>list_match</c> that
-    /// declares one. Null when every condition is allowed. <paramref name="reading"/>: the face conditions are left out, read through the
-    /// reader's own access instead (<see cref="FaceConditionReaders"/>), and so are the lists while one of them is allowed (<see cref="Domain.Filters.ListScope"/>).
+    /// The first module feature that <paramref name="who"/> does not view among those a filter's conditions need for this
+    /// <paramref name="use"/> of them; null when every condition is allowed. What a filter names (its lists, the known things, an unknown face) is
+    /// never asked of a filter that is read, since the reader is shown only what is theirs of it (<see cref="FilterReading"/>); any other kind a
+    /// module offers (a read's text) is. A list written needs the feature of the module whose list it is (one of no known module, of every module
+    /// with lists), <paramref name="kept"/> ones not asked again: someone who lost one still changes the rest of their filter.
     /// </summary>
     public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, Domain.Filters.FilterConditions? conditions, ModuleRegistry registry,
-        ListStore? lists, bool reading = false, IReadOnlyList<string>? keptLists = null, bool cutLists = false)
+        FilterReading reading, ConditionUse use, IReadOnlyList<string>? kept = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(reading);
         if (conditions is null)
         {
             return null;
         }
 
-        Domain.Access.UserFeature?[] refusals = [.. Asked(conditions, keptLists).Select(id => ListNotViewed(who, id, registry, lists))];
-        if (refusals.FirstOrDefault(feature => feature is not null) is { } notViewed && !((reading || cutLists) && refusals.Any(feature => feature is null)))
+        if (use == ConditionUse.Written && Asked(Domain.Filters.ListMatchCondition.Named(conditions.All), kept).SelectMany(reading.ModulesOfList)
+            .Select(module => FeatureOfModuleNotViewed(who, module, registry)).FirstOrDefault(feature => feature is not null) is { } notViewed)
         {
             return notViewed;
         }
 
-        return FeatureNotViewed(who, KindsOf(conditions).Where(kind => kind != Domain.Filters.ListMatchCondition.Name
-            && !(reading && kind is Domain.Filters.IdentityMatchCondition.Name or Domain.Filters.UnknownFaceCondition.Name)), registry);
+        IEnumerable<string> kinds = KindsOf(conditions);
+        return FeatureNotViewed(who, use switch
+        {
+            ConditionUse.Read => kinds.Except([Domain.Filters.ListMatchCondition.Name, Domain.Filters.IdentityMatchCondition.Name, Domain.Filters.UnknownFaceCondition.Name], StringComparer.Ordinal),
+            ConditionUse.Written => kinds.Where(kind => !NamesOnlyKept(conditions, kind, kept)),
+            _ => kinds,
+        }, registry);
     }
 
-    /// <summary>
-    /// The feature <paramref name="who"/> would need to view this list and does not: its module's, or, of a list whose module is not known (gone,
-    /// or no <paramref name="lists"/>), that of any module that has lists. Null when they may view it.
-    /// </summary>
-    public static Domain.Access.UserFeature? ListNotViewed(Domain.Access.Principal? who, string listId, ModuleRegistry registry, ListStore? lists)
+    /// <summary>Whether every list, or every known thing, a kind names in these conditions is one the stored filter names already.</summary>
+    private static bool NamesOnlyKept(Domain.Filters.FilterConditions conditions, string kind, IReadOnlyList<string>? kept)
     {
-        ArgumentNullException.ThrowIfNull(listId);
-        ArgumentNullException.ThrowIfNull(registry);
-        return ModulesOfList(listId, registry, lists).Select(module => ListFeatureNotViewed(who, module, registry)).FirstOrDefault(feature => feature is not null);
+        IReadOnlyList<string> named = kind switch
+        {
+            Domain.Filters.ListMatchCondition.Name => Domain.Filters.ListMatchCondition.Named(conditions.All),
+            Domain.Filters.IdentityMatchCondition.Name => Domain.Filters.IdentityMatchCondition.Named(conditions.All),
+            _ => [],
+        };
+        return named.Count > 0 && !Asked(named, kept).Any();
     }
 
-    /// <summary>
-    /// The modules whose rules decide who reads a list: its own, or, of a list whose module is not known (gone, or no <paramref name="lists"/>),
-    /// every module that has lists, so that deleting a list never shows its old matches to anyone new.
-    /// </summary>
-    public static IReadOnlyList<string> ModulesOfList(string listId, ModuleRegistry registry, ListStore? lists)
-    {
-        ArgumentNullException.ThrowIfNull(registry);
-        return lists?.Get(listId)?.Module is { } owner
-            ? [owner]
-            : [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(Domain.Filters.ListMatchCondition.Name, StringComparer.Ordinal)).Select(module => module.Id)];
-    }
-
-    /// <summary>The lists the conditions name, less those the stored filter names already.</summary>
-    private static IEnumerable<string> Asked(Domain.Filters.FilterConditions conditions, IReadOnlyList<string>? keptLists) =>
-        Domain.Filters.ListMatchCondition.Named(conditions.All).Where(id => keptLists?.Contains(id, StringComparer.Ordinal) != true);
+    /// <summary>What is named, less what the stored filter names already.</summary>
+    private static IEnumerable<string> Asked(IReadOnlyList<string> named, IReadOnlyList<string>? kept) => named.Where(id => kept?.Contains(id, StringComparer.Ordinal) != true);
 
     /// <summary>
-    /// The feature of the module whose list a match is of, when <paramref name="who"/> does not view it (permissions layer 1); null when they
-    /// do, or when the module declares no feature.
+    /// The feature of a module when <paramref name="who"/> does not view it (permissions layer 1); null when they do, or when the module
+    /// declares no feature.
     /// </summary>
-    public static Domain.Access.UserFeature? ListFeatureNotViewed(Domain.Access.Principal? who, string module, ModuleRegistry registry)
+    public static Domain.Access.UserFeature? FeatureOfModuleNotViewed(Domain.Access.Principal? who, string module, ModuleRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(registry);
@@ -302,6 +296,19 @@ public static class ModuleGate
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 
     private sealed class AnswersWhileOffMetadata;
+}
+
+/// <summary>What a person does with filter conditions, and so what they are asked for (<see cref="ModuleGate.ConditionsFeatureRefusal"/>).</summary>
+public enum ConditionUse
+{
+    /// <summary>They write them into a filter: every list they add is of a module they view.</summary>
+    Written,
+
+    /// <summary>They ask Search for them by its own words: they view a module that offers each kind, and find only what is theirs.</summary>
+    Asked,
+
+    /// <summary>A filter, saved or a draft, is read for them (the feed, Search, a preview, the explain view, a notice): they find only what is theirs.</summary>
+    Read,
 }
 
 /// <summary>The stored setting layers as <see cref="ISettingsView"/>: one snapshot, so every camera is read from the same save.</summary>

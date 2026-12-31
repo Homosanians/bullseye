@@ -205,8 +205,10 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["text match and a list"] = (Of(new TextMatchCondition("QX7KZ93"), new ListMatchCondition(["l-banned"])), false),
         ["identity match: a person, named with a word only"] = (Of(new IdentityMatchCondition(["p-a"])), false),
         ["identity match: either of two, one gone"] = (Of(new IdentityMatchCondition(["p-a", "p-b", "p-gone"])), false),
-        ["identity match as Search asks it: on the cameras the asker reads faces of"] = (Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }), false),
-        ["identity match as Search asks it: on no camera, nothing"] = (Of(new IdentityMatchCondition(["p-a"]) { Cameras = new HashSet<string>() }), true),
+        ["identity match as Search asks it: on the cameras the asker reads faces of"] = (Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>(["yard"]), ["p-b"] = new HashSet<string>(["yard"]) } }), false),
+        ["identity match as Search asks it: on no camera, nothing"] = (Of(new IdentityMatchCondition(["p-a"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>() } }), true),
+        ["identity match as a person reads it: a person on one camera, a vehicle on every one"] = (Of(new IdentityMatchCondition(["p-a", "p-b", "v-a"])
+        { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>(["yard"]), ["p-b"] = new HashSet<string>(["yard"]) } }), false),
         ["identity match: a vehicle its read names, on a list or not"] = (Of(new IdentityMatchCondition(["v-a"])), false),
         ["identity match: a vehicle known only by the list it was on"] = (Of(new IdentityMatchCondition(["v-b"])), false),
         ["identity match: a person or a vehicle"] = (Of(new IdentityMatchCondition(["p-a", "v-a"])), false),
@@ -340,7 +342,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         // A name without its word, a suggestion and a plate naming an id are never the person; a suggestion is an unknown face.
         Assert.Equal(["f00"], Query(sql => Of(new IdentityMatchCondition(["p-a"])).Sql(sql, Context)));
         Assert.Equal(["f00"], [.. Events.Where(e => Of(new IdentityMatchCondition(["p-a"])).Passes(e, Context)).Select(e => e.Id)]);
-        Assert.Equal(["f01"], Query(sql => Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }).Sql(sql, Context)));
+        Assert.Equal(["f01"], Query(sql => Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>(["yard"]), ["p-b"] = new HashSet<string>(["yard"]) } }).Sql(sql, Context)));
         Assert.Equal(["f03", "f04"], Query(sql => Of(new UnknownFaceCondition()).Sql(sql, Context)));
         Assert.Equal(["f03", "f04"], [.. Events.Where(e => Of(new UnknownFaceCondition()).Passes(e, Context)).Select(e => e.Id)]);
         Assert.Empty(Query(sql => Of(new IdentityMatchCondition(["p-c"])).Sql(sql, Context)));

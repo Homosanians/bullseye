@@ -143,14 +143,20 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
-        // A module's conditions need its feature at view (permissions layer 1): a user without plates searches no plate text or list.
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, asked) is { } refused)
+        // A module's conditions need its feature at view (permissions layer 1): someone who views no module that has plates searches no plate text.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, asked, Modules.ConditionUse.Asked) is { } refused)
         {
             return refused;
         }
 
+        // Every list, person and known thing asked for is read through the asker's own rights, as a saved filter's is (FilterReading). One the asker
+        // is not shown (deleted or merged since the address was made, only on cameras they may not watch, or a made-up id) finds nothing and is
+        // never refused: a search keeps them in its address, and one gone must not turn the whole search into an error. A hidden one and a made-up
+        // id answer alike, so the search never tells who or what is known. Writing a filter still refuses one (FilterReading.Unshown).
+        asked = Modules.FilterReading.For(context.RequestServices, asked, viewer, cameraStore);
+
         // A module that is off is its own problem, naming the module, so the page says the module is off (with a way to its tab) and never
-        // that what was typed is wrong.
+        // that what was typed is wrong. Asked of what is theirs only: the module of anything else is not named.
         if (asked is not null && Modules.ModuleGate.ConditionsOff(context.RequestServices, asked) is { } off)
         {
             string field = text is not null ? "text" : list is { Length: > 0 } ? "list" : person is { Length: > 0 } ? "person" : "unknownFaces";
@@ -159,14 +165,6 @@ public static class SearchApi
                 errors: [new FieldError(field, off.Error.Message)],
                 extensions: off.Module is null ? null : new Dictionary<string, object?> { ["module"] = off.Module.Id });
         }
-
-        // Person and Unknown faces pass only on the cameras whose faces the asker may read (each module's own rule, the faces module's
-        // FaceReaders). A person asked whom the asker is not shown (deleted or merged since the address was made, only on cameras they may
-        // not watch, or a made-up id) finds nothing and is never refused: a search keeps its people in its address, and one person gone must
-        // not turn the whole search into an error. A saved filter's deleted person finds nothing the same way; a hidden person and a made-up
-        // id answer alike, so the search never tells who exists. Writing a filter still refuses one (FaceConditionReaders.Unshown). A list is read
-        // on the cameras its module's rule allows, as a saved filter's is.
-        asked = Modules.FilterReading.For(context.RequestServices, asked, viewer, cameraStore);
 
         (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)

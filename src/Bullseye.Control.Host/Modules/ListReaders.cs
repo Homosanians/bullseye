@@ -40,6 +40,21 @@ public sealed class ListReaders(IEnumerable<IListReaders> readers)
         return _readers.FirstOrDefault(reader => string.Equals(reader.ModuleId, module, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Whether <paramref name="who"/> may read all the lists and identities of a module with no rule of its own, every member's text among
+    /// them: an admin, a user with the module's <paramref name="feature"/> at manage (who changes them, so sees them), or a user who may see the
+    /// recordings of every camera. A camera-scoped user at view sees none: only the reads of their own cameras, with the names of the lists
+    /// those reads matched.
+    /// </summary>
+    public static bool SeesAll(Principal? who, UserFeature? feature, IEnumerable<string> cameraIds)
+    {
+        ArgumentNullException.ThrowIfNull(cameraIds);
+        return who is not null
+            && (AccessControl.Decide(who, AccessAction.ChangeSystemSettings).Allowed
+                || (feature is not null && AccessControl.DecideFeature(who, feature, FeatureLevel.Manage).Allowed)
+                || cameraIds.All(camera => AccessControl.Decide(who, AccessAction.ViewRecordings, camera).Allowed));
+    }
+
     /// <summary>True when <paramref name="module"/> has a rule and <paramref name="who"/> fails it for a match on <paramref name="cameraId"/>.</summary>
     public bool Refuses(Principal? who, string module, string? cameraId)
     {

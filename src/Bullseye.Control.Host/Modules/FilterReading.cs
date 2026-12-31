@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -7,12 +8,24 @@ namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
 /// A saved filter, or what Search asks, as one person reads it, wherever its events are shown to them (the feed, Search, a preview, a count, the
-/// explain view): its faces only on the cameras whose faces they may read (<see cref="FaceConditionReaders"/>), and of the lists it names only
-/// those of the modules they view, each on the cameras its module's own rule lets them read it (<see cref="ListReaders"/>); of a list that is
-/// gone, on those every module with lists allows. A notice asks its recipient the same, for the event's camera. The core names no module.
+/// explain view) and wherever they are told of one (a notice). The one rule for every list and known thing a filter names: it is read by who
+/// views its module's feature, on the cameras that module's own rule allows (<see cref="ListReaders"/>); one that is gone, whose module is not
+/// known any more, by who may read it in every module that offers the condition, so that deleting it never shows its old matches to anyone new.
+/// An unknown face is of no one, and is read by the rule of any module that offers it. The rest is cut out, never refused and never told. The
+/// core names no module.
 /// </summary>
-public static class FilterReading
+public sealed class FilterReading(ModuleRegistry? registry, ListReaders? rules, ListStore? lists, IdentityStore? identities)
 {
+    /// <summary>The one answer to a known thing one is not shown and to one that is none, so it never tells who or what is known.</summary>
+    public const string NotFound = "One of those named was not found.";
+
+    /// <summary>The rules of the host's modules.</summary>
+    public static FilterReading Of(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return new FilterReading(services.GetService<ModuleRegistry>(), services.GetService<ListReaders>(), services.GetService<ListStore>(), services.GetService<IdentityStore>());
+    }
+
     /// <summary>The filter as <paramref name="who"/> reads it.</summary>
     public static Filter For(IServiceProvider services, Filter filter, Principal? who, CameraStore cameras)
     {
@@ -23,24 +36,73 @@ public static class FilterReading
     /// <summary>The conditions as <paramref name="who"/> reads them; null stays null.</summary>
     public static FilterConditions? For(IServiceProvider services, FilterConditions? conditions, Principal? who, CameraStore cameras)
     {
-        ArgumentNullException.ThrowIfNull(services);
-        FilterConditions? scoped = FaceConditionReaders.Of(services).Scoped(conditions, who, cameras);
-        if (scoped is null || ListMatchCondition.Named(scoped.All).Count == 0 || services.GetService<ModuleRegistry>() is not { } registry)
-        {
-            return scoped;
-        }
-
-        ListStore? lists = services.GetService<ListStore>();
-        string[] seen = [.. cameras.List().Select(camera => camera.Id)];
-        return ListScope.Within(scoped, id => ModuleGate.ListNotViewed(who, id, registry, lists) is not null
-            ? new HashSet<string>()
-            : CamerasOf(services.GetService<ListReaders>(), who, ModuleGate.ModulesOfList(id, registry, lists), seen));
+        ArgumentNullException.ThrowIfNull(cameras);
+        return conditions is null || !Cuts(conditions) ? conditions : Of(services).Within(conditions, who, [.. cameras.List().Select(camera => camera.Id)]);
     }
 
-    /// <summary>The cameras <paramref name="who"/> may read lists of all these modules on; null, every one, while no rule refuses one (a removed camera's old matches too).</summary>
-    private static HashSet<string>? CamerasOf(ListReaders? readers, Principal? who, IReadOnlyList<string> modules, string[] cameras)
+    /// <summary>The conditions as <paramref name="who"/> reads them on <paramref name="cameras"/>, all there are or the one of the event asked about.</summary>
+    public FilterConditions Within(FilterConditions conditions, Principal? who, IReadOnlyList<string?> cameras)
     {
-        HashSet<string> read = [.. cameras.Where(camera => !modules.Any(module => readers?.Refuses(who, module, camera) == true))];
-        return read.Count == cameras.Length ? null : read;
+        return FilterScope.Within(conditions, new FilterSight(
+            id => On(camera => ReadsList(who, id, camera)),
+            id => On(camera => ReadsNamed(who, id, camera)),
+            () => On(camera => ReadsUnknown(who, camera))));
+
+        // Null, every camera, while no rule refuses one: a removed camera's old matches too.
+        IReadOnlySet<string>? On(Func<string?, bool> reads)
+        {
+            IReadOnlyList<string?> asked = cameras.Count > 0 ? cameras : [null];
+            string?[] read = [.. asked.Where(reads)];
+            return read.Length == asked.Count ? null : read.OfType<string>().ToHashSet(StringComparer.Ordinal);
+        }
     }
+
+    /// <summary>Whether <paramref name="who"/> may read a match of the list <paramref name="listId"/> on this camera.</summary>
+    public bool ReadsList(Principal? who, string listId, string? cameraId) => ReadsAll(who, ModulesOfList(listId), cameraId);
+
+    /// <summary>Whether <paramref name="who"/> may read that <paramref name="identityId"/> was seen on this camera.</summary>
+    public bool ReadsNamed(Principal? who, string identityId, string? cameraId) => ReadsAll(who, ModulesOfNamed(identityId), cameraId);
+
+    /// <summary>Whether <paramref name="who"/> may read a face of no known person on this camera.</summary>
+    public bool ReadsUnknown(Principal? who, string? cameraId) => Offering(UnknownFaceCondition.Name).Any(module => Reads(who, module, cameraId));
+
+    /// <summary>
+    /// Whether <paramref name="who"/> may read what <paramref name="module"/> knows of an event on this camera: they view its feature, and its own
+    /// rule, if it has one, does not refuse them.
+    /// </summary>
+    public bool Reads(Principal? who, string module, string? cameraId) =>
+        (registry is null || ModuleGate.FeatureOfModuleNotViewed(who, module, registry) is null) && rules?.Refuses(who, module, cameraId) != true;
+
+    /// <summary>The module whose rule decides who reads a list: its own; of one that is gone, every module that has lists.</summary>
+    public IReadOnlyList<string> ModulesOfList(string listId) => lists?.Get(listId)?.Module is { } owner ? [owner] : Offering(ListMatchCondition.Name);
+
+    /// <summary>The module whose rule decides who reads a known thing: its own; of one that is gone, every module that offers to name one.</summary>
+    public IReadOnlyList<string> ModulesOfNamed(string identityId) =>
+        identities?.Get(identityId)?.Module is { } owner ? [owner] : Offering(IdentityMatchCondition.Name);
+
+    /// <summary>
+    /// The refusal of a known thing that <paramref name="who"/> writes into a filter and is not shown: answered as a made-up id is. Those in
+    /// <paramref name="kept"/> (the stored filter's) are not asked again. Null when every one is shown.
+    /// </summary>
+    public FieldError? Unshown(FilterConditions? conditions, Principal? who, CameraStore cameras, string field, IReadOnlyList<string>? kept = null)
+    {
+        ArgumentNullException.ThrowIfNull(cameras);
+        string[] asked = [.. IdentityMatchCondition.Named(conditions?.All ?? []).Except(kept ?? [], StringComparer.Ordinal)];
+        return asked.Length > 0 && cameras.List() is { } all && asked.Any(id => !Shows(who, id, all.Select(camera => camera.Id))) ? new FieldError(field, NotFound) : null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="who"/> is shown this known thing where its module lists them: by its module's own rule, or, without one, as a
+    /// module's lists and identities are read (<see cref="ListReaders.SeesAll"/>).
+    /// </summary>
+    private bool Shows(Principal? who, string identityId, IEnumerable<string> cameras) =>
+        identities?.Get(identityId) is { } known && registry?.Find(known.Module) is { } module && ModuleGate.FeatureOfModuleNotViewed(who, module.Id, registry) is null
+        && (rules?.Of(module.Id) is { } rule ? rule.Shows(who, identityId) : ListReaders.SeesAll(who, module.UserAccess?.ToFeature(), cameras));
+
+    private static bool Cuts(FilterConditions conditions) => FilterScope.AsksWho(conditions.All) || ListMatchCondition.Named(conditions.All).Count > 0;
+
+    private bool ReadsAll(Principal? who, IReadOnlyList<string> modules, string? cameraId) => modules.Count > 0 && modules.All(module => Reads(who, module, cameraId));
+
+    private IReadOnlyList<string> Offering(string kind) =>
+        [.. (registry?.All ?? []).Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal)).Select(module => module.Id)];
 }
