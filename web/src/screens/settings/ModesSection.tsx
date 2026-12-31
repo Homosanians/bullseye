@@ -159,7 +159,7 @@ export function ModesSection({ cards }: { cards?: ReactNode }) {
       <SettingNote icon={Info}>
         {t('modes.programs')}{' '}
         <a href={`${areaHref('settings')}/api`} className={styles.link}>
-          {t('modes.programsLink')}
+          {t('accessTokens.title')}
         </a>
       </SettingNote>
     </>

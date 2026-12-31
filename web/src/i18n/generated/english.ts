@@ -2003,6 +2003,7 @@ export const english = {
     },
     accessTokens: {
       expiring: 'Access token expiring',
+      one: 'Access token',
       title: 'Access tokens',
       info: "A token lets a home automation, or any other program, use Bullseye without a user's password. It never sees passwords or camera addresses, and never changes settings or deletes footage.",
       name: 'Name',
@@ -2272,8 +2273,7 @@ export const english = {
       captionAway: 'Away: {away, select, on {on} other {off}}.',
       captionLink: 'Set in Modes',
       cancel: 'Cancel',
-      programs: 'A program switches the mode with an access token, made in',
-      programsLink: 'Settings › API',
+      programs: 'Programs can switch the mode too, each with a token of its own.',
     },
     feedList: {
       loadNewer: 'Load newer',

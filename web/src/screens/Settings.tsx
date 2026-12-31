@@ -490,7 +490,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return (
           <>
             {/* Beside the settings' form, not in it: the tokens' dialogs are forms of their own, which save no setting. */}
-            <Suspense fallback={<ScreenPending label="API" />}>
+            <Suspense fallback={<ScreenPending label={section.label} />}>
               <ApiSection
                 query={asks}
                 devices={devices}

@@ -127,7 +127,7 @@ test('the tokens of programs are not here: a link leads to where they are', asyn
   window.location.hash = '#/settings/modes';
   renderApi();
 
-  const link = await screen.findByRole('link', { name: 'Settings › API' });
+  const link = await screen.findByRole('link', { name: 'Access tokens' });
   expect(link).toHaveAttribute('href', '#/settings/api');
   expect(screen.queryByText('Automation tokens')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'New token' })).not.toBeInTheDocument();

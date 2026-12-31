@@ -1,5 +1,6 @@
 import { Camera, KeyRound, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
@@ -279,10 +280,15 @@ const eventGlyph = (event: BoxEventModel) =>
     <Glyph icon={Camera} word="Camera" />
   );
 
+function TokenGlyph() {
+  const { t } = useTranslation('core');
+  return <Glyph icon={KeyRound} word={t('accessTokens.one')} />;
+}
+
 function auditGlyph(entry: AuditEntryModel) {
   if (entry.actorKind === 'user') return <Glyph icon={User} word="User" />;
   if (entry.actorKind === 'share') return <Glyph icon={Link2} word="Share link" />;
-  if (entry.actorKind === 'token') return <Glyph icon={KeyRound} word="Access token" />;
+  if (entry.actorKind === 'token') return <TokenGlyph />;
   return <Glyph icon={Server} word="Server" />;
 }
 
