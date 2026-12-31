@@ -409,6 +409,22 @@ public sealed class ListMatchNoticeTests
         Assert.StartsWith("Contractor", Assert.Single(Pushes(box)).Title, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_filter_of_a_plate_by_its_text_tells_of_a_fresh_read_and_not_of_one_of_old_footage(bool orTheCamera)
+    {
+        await using Box box = await StartAsync();
+        FilterCondition text = new TextMatchCondition(Plate);
+        Follow(box, box.Usera, "By its plate", orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [text]]) : text);
+
+        await ReadOfAsync(box, listed: false, [ListMatchCondition.QuietKey]);
+        Assert.Empty(Pushes(box));
+
+        await ReadOfAsync(box, listed: false, []);
+        Assert.Single(Pushes(box));
+    }
+
     /// <summary>Who tells of one car that passes at 0 s, 30 s, 2 min and 6 min, by the filters its owner follows.</summary>
     [Theory]
     [InlineData("the list", "list, -, list, list")]

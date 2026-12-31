@@ -321,6 +321,21 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Theory]
+    [InlineData(Tier2Classes.Reindex, "true")]
+    [InlineData(Tier2Classes.Catchup, "true")]
+    [InlineData(Tier2Classes.Detection, null)]
+    public void Every_face_of_old_footage_is_marked_so_an_unknown_one_too(string klass, string? old)
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job with { Klass = klass }, Reply(job, Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal("true", face.Data[FaceIngest.UnknownData]);
+        Assert.Equal(old, face.Data.GetValueOrDefault(EnrichmentIngest.ListsQuietData));
+    }
+
+    [Theory]
     [InlineData(Tier2Classes.Reindex)]
     [InlineData(Tier2Classes.Catchup)]
     public void A_face_read_from_old_footage_is_no_live_change_of_the_journal(string klass)

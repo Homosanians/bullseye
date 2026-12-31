@@ -524,6 +524,19 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal("true", plate.Data.GetValueOrDefault(ListMatchCondition.QuietKey));
     }
 
+    [Theory]
+    [InlineData(Tier2Classes.Reindex, "true")]
+    [InlineData(Tier2Classes.Catchup, "true")]
+    [InlineData(Tier2Classes.Detection, null)]
+    public void Every_read_of_old_footage_is_marked_so_one_of_no_known_vehicle_too(string klass, string? old)
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job with { Klass = klass }, Reply(job, (Plate, 0.95)));
+
+        Assert.Equal(old, Assert.Single(PlateEvents()).Data.GetValueOrDefault(ListMatchCondition.QuietKey));
+    }
+
     [Fact]
     public void A_better_read_is_matched_again_and_its_lists_replace_the_held_ones()
     {

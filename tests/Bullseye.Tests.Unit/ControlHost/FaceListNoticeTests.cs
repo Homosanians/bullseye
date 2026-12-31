@@ -147,7 +147,7 @@ public sealed class FaceListNoticeTests
     /// A person track on <paramref name="camera"/> and its face event naming Person A (no list), or, not <paramref name="named"/>, naming no one,
     /// told to the dispatcher at its start.
     /// </summary>
-    private static async Task<BoxEvent> NamedTrackAsync(Box box, string camera, bool named = true)
+    private static async Task<BoxEvent> NamedTrackAsync(Box box, string camera, bool named = true, bool old = false)
     {
         IServiceProvider services = box.Walk.Host.Services;
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
@@ -175,6 +175,11 @@ public sealed class FaceListNoticeTests
             }
 
             data[UnknownFaceCondition.DataKey] = "true";
+        }
+
+        if (old)
+        {
+            data[EnrichmentIngest.ListsQuietData] = "true";
         }
 
         var e = new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", camera, EventSeverity.Info, now, null,
@@ -206,6 +211,23 @@ public sealed class FaceListNoticeTests
         Notice told = Assert.Single(box.Walk.Push.Calls, call => call.UserId == vic.Id).Notice;
         Assert.Equal("Unknown face, Door", told.Title);
         Assert.Equal(CropOf(face), told.Image);
+    }
+
+    [Fact]
+    public async Task An_unknown_face_of_old_footage_is_told_to_no_one_and_a_fresh_one_beside_it_is()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord vic = DoorReader(services, "vic");
+        UserRecord admin = services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Strangers", new FilterConditions([new UnknownFaceCondition()]));
+        Subscribe(services, vic.Id, filter!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        await NamedTrackAsync(box, "door", named: false, old: true);
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == vic.Id);
+
+        await NamedTrackAsync(box, "door", named: false);
+        Assert.Single(box.Walk.Push.Calls, call => call.UserId == vic.Id);
     }
 
     [Theory]
