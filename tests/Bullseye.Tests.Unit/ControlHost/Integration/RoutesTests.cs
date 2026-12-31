@@ -166,7 +166,8 @@ public sealed class RoutesTests
         await using IntegrationWorld world = await StartAsync();
         DateTimeOffset end = world.Start.AddDays(30);
         (AccessToken narrow, string narrowKey) = world.Token(TokenRights.Read | TokenRights.Names, [Two, One], end);
-        (AccessToken wide, string wideKey) = world.Token(TokenRights.SeeMode);
+        (AccessToken wide, string wideKey) = world.Token(TokenRights.Read);
+        (_, string modeKey) = world.Token(TokenRights.SeeMode);
 
         JsonElement me = await OkAsync(world.Program(narrowKey), "me");
         Assert.Equal(["name", "rights", "allCameras", "cameras", "expires", "version"], me.EnumerateObject().Select(property => property.Name));
@@ -181,6 +182,10 @@ public sealed class RoutesTests
         Assert.Equal((wide.Name, true, JsonValueKind.Null, JsonValueKind.Null), (me.GetProperty("name").GetString(), me.GetProperty("allCameras").GetBoolean(), me.GetProperty("cameras").ValueKind, me.GetProperty("expires").ValueKind));
         Assert.DoesNotContain(world.Admin.Id, me.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("Ann", me.GetRawText(), StringComparison.Ordinal);
+
+        // A token of the mode alone has no cameras to choose, and may read none.
+        me = await OkAsync(world.Program(modeKey), "me");
+        Assert.Equal((false, "[]"), (me.GetProperty("allCameras").GetBoolean(), me.GetProperty("cameras").GetRawText()));
     }
 
     /// <summary>What the recorder says of a camera's main stream.</summary>
