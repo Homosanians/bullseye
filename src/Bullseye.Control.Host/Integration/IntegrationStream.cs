@@ -182,12 +182,12 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
         }
 
         /// <summary>
-        /// Reads the next page. Until the stream is live it takes its turn for that, and gives it back before anything of the page is sent: a
-        /// program that is slow to take its events holds up no other.
+        /// Reads the next page. While there is something the program missed it takes a turn for that, and gives it back before anything of the
+        /// page is sent: a program that is slow to take its events holds up no other.
         /// </summary>
         private async Task<EventPage> NextPageAsync()
         {
-            using IDisposable? turn = _live ? null : await stream._reads.EnterCatchUpAsync(done).ConfigureAwait(false);
+            using IDisposable? turn = !_live && _cursor < boundary ? await stream._reads.EnterCatchUpAsync(done).ConfigureAwait(false) : null;
             _ = watch.Look();
 
             // Looked at for each page, not only by what is sent: a program that hung up, a token that is refused or a server that stops ends the
