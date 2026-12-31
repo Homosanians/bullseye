@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Stills;
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
 using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.DependencyInjection;
@@ -232,6 +233,56 @@ public sealed class LimitsTests
     }
 
     [Fact]
+    public async Task Programs_read_the_recorder_for_one_picture_at_a_time_and_a_refused_one_reads_nothing()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        world.Limit(images: 8);
+        HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
+        TaskCompletionSource held = world.Hold();
+        Task<HttpResponseMessage>[] asked = [.. Enumerable.Range(0, 8).Select(n => program.GetAsync(PictureAt(n)))];
+        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramStillEncoder.Places && world.Host.Services.GetRequiredService<ProgramStillEncoder>().Waiting == 8 - ProgramStillEncoder.Places);
+        Assert.Equal(ProgramStillEncoder.Places, SlicesRead());
+
+        world.Host.Time.Advance(FfmpegStillEncoder.WaitForPlace);
+        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramStillEncoder.Places);
+        foreach (Task<HttpResponseMessage> refused in asked.Where(each => each.IsCompleted))
+        {
+            await TooManyPicturesAsync(await refused);
+        }
+
+        held.SetResult();
+        await Task.WhenAll(asked);
+        Assert.Equal(ProgramStillEncoder.Places, SlicesRead());
+
+        // The place is given back: the next picture is read and made.
+        Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(20))).StatusCode);
+        Assert.Equal(ProgramStillEncoder.Places + 1, SlicesRead());
+
+        // Where the keyframe is, is asked for every picture, a ready one too: the recorder's index answers that.
+        int SlicesRead() => world.Host.Media.StillRequests.ToArray().Count(request => !request.Head);
+    }
+
+    [Fact]
+    public async Task The_limits_are_those_of_the_last_save_from_the_moment_it_is_stored()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        SettingsStore settings = world.Host.Services.GetRequiredService<SettingsStore>();
+        Func<ProgramLimits>? limits = null;
+        var seen = new List<int>();
+
+        // Told of each save before whoever follows the settings from now on.
+        settings.Changed += () => seen.Add(limits!().RequestsPerMinute);
+        limits = ProgramLimits.Follow(settings);
+        Assert.Equal(120, limits().RequestsPerMinute);
+
+        world.Limit(requests: 10);
+        world.Limit(requests: 20);
+
+        Assert.Equal([10, 20], seen);
+        Assert.Equal(20, limits().RequestsPerMinute);
+    }
+
+    [Fact]
     public async Task A_picture_that_is_ready_does_not_wait_for_one_that_is_being_made()
     {
         await using IntegrationWorld world = await StartWithPicturesAsync();
@@ -263,7 +314,7 @@ public sealed class LimitsTests
         held.SetResult();
 
         // The test server tells the program so only now.
-        await Assert.ThrowsAnyAsync<Exception>(() => left);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
         await ClockRig.UntilAsync(() => world.Pictures.Asked == 0);
         Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(2))).StatusCode);
     }
