@@ -9,6 +9,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
@@ -656,6 +657,99 @@ public sealed class ModuleListsApiTests
         UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
         Assert.True(host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule)!.FollowsLevel);
         Assert.Equal(viaAppRule, lists.Get(viaApp)!.RuleId);
+    }
+
+    [Theory]
+    [InlineData("plates")]
+    [InlineData("faces")]
+    public async Task A_list_whose_filter_is_gone_gets_it_back_at_start_and_tells_nobody_unasked(string module)
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        IdentityList Made(string name) => lists.Create(module, name, born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, admin.Id, [admin.Id]))!;
+        IdentityList lost = Made("Banned");
+        IdentityList healthy = Made("VIP");
+        Subscription follows = subscriptions.Of(admin.Id, healthy.RuleId!)!;
+        Filter kept = filters.Find(healthy.RuleId!)!;
+        // As an earlier version let anyone do: the filter deleted, the list still naming it.
+        Sql(control, $"DELETE FROM filters WHERE id = '{lost.RuleId}';");
+        ListFilterBackfill backfill = host.Services.GetRequiredService<ListFilterBackfill>();
+
+        Assert.Equal(1, backfill.Run());
+
+        string rule = lists.Get(lost.Id)!.RuleId!;
+        Filter back = filters.Find(rule)!;
+        Assert.NotEqual(lost.RuleId, rule);
+        Assert.Equal("Banned", back.Name);
+        Assert.Equal(module, back.Module);
+        Assert.Equal(FilterVisibility.Public, back.Visibility);
+        Assert.Equal([lost.Id], Assert.IsType<ListMatchCondition>(Assert.Single(back.Conditions!.All)).Lists);
+        // Whoever deleted it may have wanted silence: no phone starts by itself.
+        Assert.Empty(subscriptions.List(null, rule));
+
+        // A healthy list, its filter and its followers are as they were, and a second start changes nothing.
+        Assert.Equal(0, backfill.Run());
+        Assert.Equal(rule, lists.Get(lost.Id)!.RuleId);
+        Assert.Empty(subscriptions.List(null, rule));
+        Assert.Equal(healthy.RuleId, lists.Get(healthy.Id)!.RuleId);
+        Assert.Equivalent(kept, filters.Find(healthy.RuleId!));
+        Assert.Equivalent(follows, subscriptions.Of(admin.Id, healthy.RuleId!));
+    }
+
+    [Fact]
+    public async Task A_list_that_names_a_persons_private_filter_gets_one_of_its_own_and_the_persons_stays()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        IdentityList list = lists.Create("plates", "Banned")!;
+        (Filter? mine, _, _) = filters.AddPrivate(admin.Id, "Banned", new FilterConditions([new ListMatchCondition([list.Id])]));
+        Assert.True(lists.Update(list.Id, "Banned", null, mine!.Id));
+
+        Assert.Equal(1, host.Services.GetRequiredService<ListFilterBackfill>().Run());
+
+        string rule = lists.Get(list.Id)!.RuleId!;
+        Assert.Equal("plates", filters.Find(rule)!.Module);
+        Assert.Equal(admin.Id, filters.Find(mine.Id)!.OwnerUserId);
+    }
+
+    [Fact]
+    public async Task An_old_alert_rule_of_a_list_filters_id_neither_changes_nor_deletes_the_filter()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        string rule = host.Services.GetRequiredService<ListStore>().Get(list)!.RuleId!;
+        string conditions = filters.Find(rule)!.Conditions!.ToJson();
+        var old = new Bullseye.Control.Domain.Alerts.AlertRule(rule, "Old rule", true, null, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, null, false, false, null, [], 0);
+
+        control.Write((connection, transaction) =>
+        {
+            using (SqliteCommand done = connection.CreateCommand())
+            {
+                done.Transaction = transaction;
+                done.CommandText = $"INSERT INTO meta (key, value) VALUES ('{FilterMigration.DoneKey}', '1') ON CONFLICT (key) DO NOTHING;";
+                done.ExecuteNonQuery();
+            }
+
+            FilterSync.Rule(connection, transaction, old, null, DateTimeOffset.UtcNow);
+            return 0;
+        });
+        Assert.Equal("Banned", filters.Find(rule)!.Name);
+        Assert.Equal(conditions, filters.Find(rule)!.Conditions!.ToJson());
+
+        control.Write((connection, transaction) =>
+        {
+            FilterSync.RuleGone(connection, transaction, rule);
+            return 0;
+        });
+        Assert.NotNull(filters.Find(rule));
     }
 
     [Fact]
