@@ -105,7 +105,7 @@ public sealed class ModeTests
         {
             (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await program.PutAsJsonAsync(Address, body));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
-            Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+            Assert.Equal([field], problem.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
         }
 
         Assert.Equal(HttpStatusCode.BadRequest, (await program.PutAsJsonAsync(Address, new { mode = "away", until = "2026-01-01T00:00:00Z" })).StatusCode);

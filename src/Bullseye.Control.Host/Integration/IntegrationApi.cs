@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Net.WebSockets;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.HomeAway;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -73,10 +75,10 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
 
-        api.MapGet("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+        api.MapGet("mode", (ModeClock clock) => ModeNow(clock))
             .Produces<IntegrationMode>()
             .RequireToken(AccessAction.SeeMode);
-        api.MapPut("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+        api.MapPut("mode", SwitchModeAsync)
             .TakesJson<IntegrationModeSwitch>()
             .Produces<IntegrationMode>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -84,7 +86,11 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireToken(AccessAction.SwitchMode);
-        api.MapDelete("mode", () => Results.StatusCode(StatusCodes.Status501NotImplemented))
+        api.MapDelete("mode", (HttpContext context, ModeClock clock) =>
+            {
+                clock.BackToSchedule(ModesApi.ActorOf(context));
+                return ModeNow(clock);
+            })
             .Produces<IntegrationMode>()
             .RequireToken(AccessAction.SwitchMode);
 
@@ -297,6 +303,19 @@ public static class IntegrationApi
         ControlLog.ProgramStreamOpened(logger, token);
         await stream.ServeAsync(socket, watch, new EventCursor(journal, from), last, context.RequestAborted, lifetime.ApplicationStopping).ConfigureAwait(false);
         return Results.Empty;
+    }
+
+    private static async Task<IResult> SwitchModeAsync(HttpContext context, ModeClock clock)
+    {
+        JsonBody.Read<IntegrationModeSwitch> body = await JsonBody.ReadAsync<IntegrationModeSwitch>(context, ModesApi.MaxBodyBytes).ConfigureAwait(false);
+        return body.Problem ?? ModesApi.Switch(context, clock, body.Value!.Mode, body.Value.Hold) ?? ModeNow(clock);
+    }
+
+    private static IResult ModeNow(ModeClock clock)
+    {
+        ActiveMode active = clock.Current;
+        bool manual = active.Reason != ActiveModeReason.Schedule;
+        return Results.Ok(new IntegrationMode(active.Mode, manual ? active.Until : clock.NextScheduledChange(), manual));
     }
 
     /// <summary>
