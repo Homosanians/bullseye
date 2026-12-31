@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Stills;
 
@@ -52,7 +53,7 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
     /// The picture for a caller that has only <paramref name="places"/> to make pictures in: one whose masked copy is not kept yet is made once it
     /// has a place, and is <see cref="MaskedPicture.Busy"/> when none comes free.
     /// </summary>
-    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, StillPlaces? places, CancellationToken cancellation)
+    internal async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, Places? places, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(path);

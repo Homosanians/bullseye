@@ -1,13 +1,10 @@
-namespace Bullseye.Control.Host.Stills;
+namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// A share of the picture making for callers that may not take all of it: <paramref name="count"/> places. A place is held from before the
-/// slice is read from the recorder until the picture is encoded, so a caller without one reads no slice and takes nothing from the encoder.
-/// Where the keyframe is, is looked up before, and that may still take a read of the recorder. A caller waits for a place as long as a
-/// picture waits for the encoder (<see cref="FfmpegStillEncoder.WaitForPlace"/>). With a place it then stands in the encoder's own line like
-/// everybody, and may wait there as long again when other callers have the encoder. Threads: any.
+/// A share of some work for callers that may not take all of it: <paramref name="count"/> places. Who finds them all taken waits
+/// for one as long as <paramref name="patience"/>. Threads: any.
 /// </summary>
-public sealed class StillPlaces(int count, TimeProvider time) : IDisposable
+public sealed class Places(int count, TimeSpan patience, TimeProvider time) : IDisposable
 {
     private readonly SemaphoreSlim _places = new(count, count);
     private int _waiting;
@@ -17,14 +14,14 @@ public sealed class StillPlaces(int count, TimeProvider time) : IDisposable
 
     public void Dispose() => _places.Dispose();
 
-    /// <summary>A place, to be disposed when the picture is made; null when none came free in time.</summary>
+    /// <summary>A place, to be disposed when the work is done; null when none came free in time.</summary>
     public async Task<IDisposable?> EnterAsync(CancellationToken cancellation) =>
         _places.Wait(0, CancellationToken.None) || await WaitAsync(cancellation).ConfigureAwait(false) ? new Place(_places) : null;
 
     private async Task<bool> WaitAsync(CancellationToken cancellation)
     {
-        using var patience = new CancellationTokenSource(FfmpegStillEncoder.WaitForPlace, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellation, patience.Token);
+        using var over = new CancellationTokenSource(patience, time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellation, over.Token);
         Interlocked.Increment(ref _waiting);
         try
         {

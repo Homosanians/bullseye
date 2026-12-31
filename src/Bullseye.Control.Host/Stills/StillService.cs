@@ -106,7 +106,7 @@ public sealed class StillService : IStillReadiness
     /// it has a place, and is <see cref="StillResult.Busy"/> when none comes free. Nobody who asks without them waits for its run: the
     /// pictures that are kept are all they share.
     /// </summary>
-    internal async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, StillPlaces? places, CancellationToken cancellation)
+    internal async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, Places? places, CancellationToken cancellation)
     {
         if (!StillWidths.IsAllowed(widthPx))
         {
@@ -151,7 +151,7 @@ public sealed class StillService : IStillReadiness
         }
     }
 
-    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs, int WidthPx, StillPlaces? Places);
+    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs, int WidthPx, Places? Places);
 
     /// <summary>The slice and the encoder for one keyframe; the one run that every waiting asker shares.</summary>
     private async Task<StillResult> MakeAsync(Flight key, string viewer, long atMs)

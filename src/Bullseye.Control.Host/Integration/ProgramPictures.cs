@@ -2,6 +2,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
@@ -28,7 +29,13 @@ public sealed class ProgramPictures(
     /// <summary>The most pictures that are made for programs at once: all but one of the encoder's places.</summary>
     public static readonly int PlacesToMake = Math.Max(1, FfmpegStillEncoder.MaxRuns - 1);
 
-    private readonly StillPlaces _places = new(PlacesToMake, time);
+    /// <summary>
+    /// A place is held from before the slice is read from the recorder until the picture is encoded, so a caller without one reads no slice and
+    /// takes nothing from the encoder. Where the keyframe is, is looked up before, and that may still take a read of the recorder. A caller
+    /// waits for a place as long as a picture waits for the encoder. With a place it then stands in the encoder's own line like everybody, and
+    /// may wait there as long again when other callers have the encoder.
+    /// </summary>
+    private readonly Places _places = new(PlacesToMake, FfmpegStillEncoder.WaitForPlace, time);
     private readonly Lock _gate = new();
     private int _asked;
 
