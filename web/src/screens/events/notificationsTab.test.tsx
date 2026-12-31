@@ -283,6 +283,32 @@ test('the switch subscribes and unsubscribes', async () => {
   expect(mine).toEqual([]);
 });
 
+test('the break of a filter with a list says that a list keeps to its own', async () => {
+  const harness = setup();
+  const lists = await harness.api.createFilter({
+    name: 'Cars',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'list_match', lists: ['list-staff'] }] },
+  });
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  for (const id of [lists.id, gate?.id ?? ''])
+    await harness.api.putMyFilterSubscription(id, { channels: null, level: 'normal' });
+  show(<NotificationsList devices={[]} />, harness);
+  const user = userEvent.setup();
+  const shared = await screen.findByRole('list', { name: 'Shared' });
+  const words = "Matches of a list follow that list's break, not this one.";
+
+  await user.click(within(shared).getByRole('button', { name: /^Cars/ }));
+  const cars = await screen.findByRole('complementary', { name: 'Cars' });
+  await user.click(await within(cars).findByRole('button', { name: /^At most once every: / }));
+  expect(await within(cars).findByText(words)).toBeInTheDocument();
+
+  await user.click(within(shared).getByRole('button', { name: /^Gate/ }));
+  const other = await screen.findByRole('complementary', { name: 'Gate' });
+  await user.click(await within(other).findByRole('button', { name: /^At most once every: / }));
+  expect(within(other).queryByText(words)).toBeNull();
+});
+
 test('a row opens its panel: the name, the notices, the fields, two text buttons and a plain link; Send a test calls the route', async () => {
   const harness = setup();
   const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');

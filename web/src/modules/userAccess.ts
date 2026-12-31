@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { featureLevel } from '../api/featureAccess';
+import { featureLevel, reaches } from '../api/featureAccess';
 import type { Me } from '../api/types';
 
 /*
@@ -54,4 +54,15 @@ const FEATURES: Readonly<Record<string, string>> = Object.fromEntries(
 export function moduleViewed(me: Me | null, module: string): boolean {
   const feature = FEATURES[module];
   return feature === undefined || featureLevel(me, feature) !== 'none';
+}
+
+/**
+ * Whether the user may change what a module keeps (make a list): its feature at manage, or an
+ * administrator for a module that declares none, or one the app has no folder for.
+ */
+export function moduleManaged(me: Me | null, module: string): boolean {
+  const feature = FEATURES[module];
+  return feature === undefined
+    ? me?.isAdmin === true
+    : reaches(featureLevel(me, feature), 'manage');
 }

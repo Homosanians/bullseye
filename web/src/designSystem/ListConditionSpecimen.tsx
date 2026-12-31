@@ -6,7 +6,7 @@ import type { FilterCondition } from '../api/types';
 import { Button } from '../components/Button';
 import { SettingGroup, SettingNote } from '../components/SettingRow';
 import faces from '../modules/faces/manifest.json';
-import { LIST_CONDITION } from '../modules/listCondition';
+import { LIST_CONDITION, ModuleListsProvider } from '../modules/listCondition';
 import plates from '../modules/plates/manifest.json';
 import { DoDont } from './DoDont';
 
@@ -49,7 +49,11 @@ export function ListConditionSpecimen() {
     <ApiContext value={DS_LISTS_API}>
       <DoDont
         good={{
-          example: <Picked />,
+          example: (
+            <ModuleListsProvider>
+              <Picked />
+            </ModuleListsProvider>
+          ),
           why: 'Every module’s lists in one card, each under its own name; a deleted one counted and kept.',
         }}
         bad={{

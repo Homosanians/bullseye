@@ -163,7 +163,8 @@ you have it at View:
 
 - **On a list:** a match of any of the lists ticked. The lists of every module are there together, so
   one filter can hold a plate list and a [face list](./faces.md#face-lists): "my cars or my family,
-  only in Away".
+  only in Away". A filter takes this condition once: tick every list you want in it. A list's own
+  filter keeps to its one list, so make a filter of your own for several.
 - **Read text:** one plate, `?` and `*` included. It matches the whole plate: Search also
   finds parts of a plate, and a filter does not. Without `?` or `*` it also matches a plate one character
   off.
@@ -171,11 +172,13 @@ you have it at View:
 A filter saved from a search keeps the plate and the lists searched for, and opens with both.
 
 **Each person is told only of the lists they may view.** Someone with Licence plates but without Face
-recognition gets a shared filter's plate notices, and none of its faces. The Events page, the filter's
-preview and its count follow the same rule.
+recognition gets a shared filter's plate notices, and none of its faces. A face list's match also needs
+the recordings of the camera it was seen on. The Events page, the filter's preview and its count follow
+the same rule. A filter that asks only for what you may not view shows you nothing, and no count.
 
 A list you are not shown is kept in the filter and counted under the card, never named. It was
-deleted, is not yours to view, or belongs to a module that is off.
+deleted, is not yours to view, or belongs to a module that is off. **Save as copy** leaves such lists out
+and says how many. A filter that would have none of its lists left cannot be copied.
 
 ### When a list notifies
 
@@ -187,7 +190,8 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
 - **One notice per vehicle, list and camera** within the camera's break between notices
   (`notifications.break_time`, 60 seconds by default). What comes in between is held back and
   counted. The break is the list's, whichever filter it is in: a filter of a plate list and a face
-  list holds each match by its own list's break.
+  list holds each match by its own list's break. **At most once every** in the filter's **Notify me** does
+  not hold a list's matches; it holds what the filter's other conditions let through.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
 - **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
   at once, ahead of other

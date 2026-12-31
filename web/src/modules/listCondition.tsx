@@ -1,8 +1,18 @@
 import { ListChecks } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import type { ModuleInfo, ModuleList } from '../api/types';
 import { Button } from '../components/Button';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -15,13 +25,17 @@ import { CORE_GROUPS } from '../filters/filterGroups';
 import { useFilters } from '../filters/useFilters';
 import type { ConditionCardProps, ConditionSpec } from './conditions';
 import { useViewedModules } from './ModuleSearchFilters';
-import { isModuleOn } from './useModules';
+import { isModuleOn, useModules } from './useModules';
+import { moduleManaged } from './userAccess';
 
 /*
  * "On a list" (`list_match`) in the filter editor: the one kind every module with lists shares, so
  * its card is the core's, and one filter may name a face list and a plate list. It names no module:
  * a module that declares `list_match` answers `GET {its API prefix}/lists` with each list's id and
  * name, and its `filterGroup` says what its lists are called and the page they are made on.
+ *
+ * The editor reads the lists once, for the card and for "Save as copy", which must know the lists I
+ * am not shown (`useModuleLists`, handed to the card by `ModuleListsContext`).
  */
 
 const LIST_MATCH = 'list_match';
@@ -37,13 +51,23 @@ interface ModuleLists {
   read: Read | null;
 }
 
-/** The modules with lists that are on and that I view, each with its lists, in their groups' order. */
-function useModuleLists(): {
+export interface ModuleListsRead {
   modules: readonly ModuleLists[];
+  /** Reads a module's lists again. */
   again: (module: ModuleInfo) => void;
-} {
+  /**
+   * The ids among these that no module shows me: deleted, not mine to view, or of a module that is
+   * off. Null while that is not known (still read, or a read that failed).
+   */
+  hidden: (ids: readonly string[]) => string[] | null;
+}
+
+/** The modules with lists that are on and that I view, each with its lists, in their groups' order. */
+export function useModuleLists(enabled = true): ModuleListsRead {
   const api = useApi();
   const viewed = useViewedModules();
+  // Empty until the modules are read: a server always has some.
+  const known = useModules().length > 0;
   const { groups = CORE_GROUPS } = useFilters();
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const givers = useMemo(
@@ -55,32 +79,30 @@ function useModuleLists(): {
       ),
     [viewed],
   );
+  // The last read asked of each module: an older one that lands after it is dropped.
+  const asked = useRef(new Map<string, number>());
   const read = useCallback(
-    (module: ModuleInfo) =>
+    (module: ModuleInfo) => {
+      const ticket = (asked.current.get(module.id) ?? 0) + 1;
+      asked.current.set(module.id, ticket);
+      const put = (found: Read) => {
+        if (asked.current.get(module.id) === ticket)
+          setReads((was) => new Map(was).set(module.id, found));
+      };
       api.listModuleLists(module).then(
-        (lists): Read => ({ lists }),
-        (error: unknown): Read => ({ error }),
-      ),
+        (lists) => {
+          put({ lists });
+        },
+        (error: unknown) => {
+          put({ error });
+        },
+      );
+    },
     [api],
   );
-  const put = useCallback((module: ModuleInfo, found: Read | null) => {
-    setReads((was) => {
-      const next = new Map(was);
-      if (found === null) next.delete(module.id);
-      else next.set(module.id, found);
-      return next;
-    });
-  }, []);
   useEffect(() => {
-    let live = true;
-    for (const module of givers)
-      void read(module).then((found) => {
-        if (live) put(module, found);
-      });
-    return () => {
-      live = false;
-    };
-  }, [givers, read, put]);
+    if (enabled) givers.forEach(read);
+  }, [enabled, givers, read]);
   const modules = givers
     .flatMap((module) => {
       const found = reads.get(module.id) ?? null;
@@ -101,30 +123,45 @@ function useModuleLists(): {
   return {
     modules,
     again: (module) => {
-      put(module, null);
-      void read(module).then((found) => {
-        put(module, found);
+      setReads((was) => {
+        const next = new Map(was);
+        next.delete(module.id);
+        return next;
       });
+      read(module);
+    },
+    hidden: (ids) => {
+      if (!known) return null;
+      const shown = new Set<string>();
+      for (const { read: found } of modules) {
+        if (found === null || 'error' in found) return null;
+        for (const list of found.lists) shown.add(list.id);
+      }
+      return ids.filter((id) => !shown.has(id));
     },
   };
+}
+
+/** The lists the editor read, for its card. */
+export const ModuleListsContext = createContext<ModuleListsRead | null>(null);
+
+/** Reads the lists for a card that stands outside the editor. */
+export function ModuleListsProvider({ children }: { children: ReactNode }) {
+  return <ModuleListsContext value={useModuleLists()}>{children}</ModuleListsContext>;
 }
 
 const isRefused = (error: unknown) => error instanceof ApiError && error.status === 403;
 
 function ListsCard({ condition, onChange, onLeave, action, writable, error }: ConditionCardProps) {
   const { t } = useTranslation('core');
-  const { modules, again } = useModuleLists();
-  if (condition.kind !== LIST_MATCH) return null;
+  const { me } = usePermissions();
+  const read = useContext(ModuleListsContext);
+  if (condition.kind !== LIST_MATCH || read === null) return null;
+  const { modules, again } = read;
   const asked = condition.lists;
-  // Lists the filter holds that no module shows me (deleted, not mine to view, or of a module that
-  // is off): said once every module has answered, and kept by every change.
-  const shown = new Set(
-    modules.flatMap(({ read }) =>
-      read !== null && 'lists' in read ? read.lists.map((list) => list.id) : [],
-    ),
-  );
-  const answered = modules.every(({ read }) => read !== null && 'lists' in read);
-  const hidden = answered ? asked.filter((id) => !shown.has(id)) : [];
+  // Lists the filter holds that no module shows me: said once every module has answered, and kept
+  // by every change.
+  const hidden = read.hidden(asked) ?? [];
   // On a filter I may not change (or a list's own), only what it asks for: there is nothing to pick.
   const drawn = writable
     ? modules
@@ -171,8 +208,12 @@ function ListsCard({ condition, onChange, onLeave, action, writable, error }: Co
             <EmptyState
               compact
               icon={ListChecks}
+              // Where lists are made is no way on for someone who may make none.
+              detail={
+                moduleManaged(me, module.id) ? undefined : t('filters.onList.askAdministrator')
+              }
               action={
-                route === null
+                route === null || !moduleManaged(me, module.id)
                   ? undefined
                   : {
                       label: t('filters.onList.open', { lists: label }),
@@ -219,4 +260,7 @@ function ListsCard({ condition, onChange, onLeave, action, writable, error }: Co
 export const LIST_CONDITION: ConditionSpec = {
   Card: ListsCard,
   create: () => ({ kind: LIST_MATCH, lists: [] }),
+  // Its card holds the lists of every module, and a read is of one module: a face list in one card
+  // and a plate list in another would never both match, so nobody would be told of either.
+  once: true,
 };

@@ -256,7 +256,14 @@ export type ThenState = ReturnType<typeof useThen>;
  * "Notify me": a card, its switch on the title line; on, its settings as rows
  * under it. One an administrator set says so, and may be left only when its policy allows.
  */
-export function NotifyMeGroup({ then }: { then: ThenState }) {
+export function NotifyMeGroup({
+  then,
+  lists,
+}: {
+  then: ThenState;
+  /** The filter asks for lists, whose matches keep their list's break. */
+  lists: boolean;
+}) {
   const { t } = useTranslation('core');
   const { mine, notify } = then;
   if (!mine.loaded && !mine.failed) return null;
@@ -291,6 +298,7 @@ export function NotifyMeGroup({ then }: { then: ThenState }) {
           draft={notify.draft}
           urgency={mine.urgency}
           mayGoQuieter={subscription?.policy !== 'mandatory'}
+          lists={lists}
 
           onChange={(draft) => {
             then.setNotify({ on: true, draft });

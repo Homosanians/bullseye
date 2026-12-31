@@ -45,6 +45,11 @@ export interface ConditionSpec {
   Card: ComponentType<ConditionCardProps>;
   /** A new one, as "Add condition" puts it in. */
   create: () => FilterCondition;
+  /**
+   * A filter takes one: "Add condition" offers it only while the filter has none. For a kind whose
+   * card holds every choice there is, where a second one would have to match as well.
+   */
+  once?: boolean;
 }
 
 /** A module kind's words, in the page's language. */

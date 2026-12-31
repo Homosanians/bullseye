@@ -181,11 +181,17 @@ export const english = {
         title: 'On a list',
         info: 'A match of any of the lists ticked. Everyone the filter notifies is told only of the lists they may view.',
         none: 'No lists yet',
+        askAdministrator: 'An administrator can make one.',
         open: 'Open {lists}',
         unread: 'The lists could not be read.',
         tryAgain: 'Try again',
         hidden:
           '{count, plural, one {# list you are not shown is kept} other {# lists you are not shown are kept}}: deleted, not yours to view, or of a module that is off. A deleted list matches nothing.',
+      },
+      copy: {
+        leftOut:
+          '{count, plural, one {# list you are not shown is left out of the copy.} other {# lists you are not shown are left out of the copy.}}',
+        noLists: "This filter can't be copied: you are shown none of its lists.",
       },
       ofModule: {
         note: 'Made by {module} for its list. Rename or delete it there.',
@@ -226,6 +232,7 @@ export const english = {
         breakLabel: 'At most once every',
         breakInfo:
           "The camera's default is its own break between notices. A critical notice always goes.",
+        breakLists: "Matches of a list follow that list's break, not this one.",
         breakDefault: "Camera's default",
         breakSeconds: '{count} sec',
         breakMinutes: '{count} min',

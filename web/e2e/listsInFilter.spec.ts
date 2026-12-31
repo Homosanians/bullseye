@@ -59,20 +59,29 @@ test('one filter takes a face list and a plate list, only in Away, and notifies 
 
   // Saved, it opens as it was made, at every width.
   await expect(page).toHaveURL(/filter=/);
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Filters' })
+      .getByRole('button', { name: /^Family or cars.*, notifies you/ }),
+  ).toBeVisible();
   for (const [width, height] of [
     [1440, 900],
     [768, 1024],
     [375, 812],
   ] as const) {
     await page.setViewportSize({ width, height });
-    const card = (await openEditor(page, 'Family or cars')).getByRole('region', {
-      name: 'On a list',
-    });
+    const editor = await openEditor(page, 'Family or cars');
+    const card = editor.getByRole('region', { name: 'On a list' });
     await card.scrollIntoViewIfNeeded();
     for (const group of ['Face lists', 'Plate lists'])
       await expect(
         card.getByRole('group', { name: group }).getByRole('checkbox', { name: 'Staff' }),
       ).toBeChecked();
+    // Only in Away, and I am told of it.
+    const mode = editor.getByRole('region', { name: 'Mode' });
+    await expect(mode.getByRole('checkbox', { name: 'Away' })).toBeChecked();
+    await expect(mode.getByRole('checkbox', { name: 'Home' })).not.toBeChecked();
+    await expect(editor.getByRole('switch', { name: 'Notify me' })).toBeChecked();
     await expectNoSidewaysScroll(page, `#/events at ${String(width)}`);
     await shoot(page, `both-lists-${String(width)}`);
   }

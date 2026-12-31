@@ -39,12 +39,14 @@ import {
   ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
+  asksForLists,
   conditionFieldErrors,
   errorsByPlace,
   hiddenWords,
   isFact,
   keptAsIs,
   leastScoreOf,
+  listsIn,
   newFact,
   picksOf,
   sameConditions,
@@ -53,6 +55,7 @@ import {
   withLeastScore,
   withPicks,
   withSearch,
+  withoutLists,
   withModes,
   withTime,
   type ErrorPlace,
@@ -61,6 +64,7 @@ import {
 } from './filterDraft';
 import { DETECTOR_SOURCE } from '../events/eventKinds';
 import { useModuleConditionWords, useModuleConditions } from '../modules/conditions';
+import { ModuleListsContext, useModuleLists } from '../modules/listCondition';
 import { useModules } from '../modules/useModules';
 import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
@@ -338,6 +342,12 @@ export function FilterEditor({
   // The modules' kinds: each its module's card while it is on, kept as it is otherwise.
   const moduleConditions = useModuleConditions();
   const moduleWords = useModuleConditionWords();
+  // A copy is mine: it takes no list I am not shown, which the server would refuse of a new filter.
+  const copied = withSearch(draft, search);
+  const copiedLists = listsIn(copied.all);
+  const moduleLists = useModuleLists(asksForLists(all) || copiedLists.length > 0);
+  const leftOut = copiedLists.length === 0 ? [] : moduleLists.hidden(copiedLists);
+  const copy = leftOut === null ? null : withoutLists(copied, new Set(leftOut));
   const drawnKinds = new Map(moduleConditions.map((placed) => [placed.kind, placed.spec]));
   const kindName = (kind: FilterCondition['kind']) => moduleWords[kind]?.name ?? KIND_WORDS[kind];
   const kept = keptAsIs(all, new Set(drawnKinds.keys()));
@@ -647,11 +657,16 @@ export function FilterEditor({
       label: KIND_WORDS[kind],
     })),
     ...(time === null ? [{ value: 'time', label: 'Schedule' }] : []),
-    // A module's kinds may be added again (a top colour and a bottom colour).
-    ...moduleConditions.map((placed) => ({
-      value: `${MODULE_KIND}${placed.kind}`,
-      label: kindName(placed.kind as FilterCondition['kind']),
-    })),
+    // A module's kinds may be added again (a top colour and a bottom colour), but for one a filter
+    // takes once.
+    ...moduleConditions
+      .filter(
+        (placed) => placed.spec.once !== true || !used.has(placed.kind as FilterCondition['kind']),
+      )
+      .map((placed) => ({
+        value: `${MODULE_KIND}${placed.kind}`,
+        label: kindName(placed.kind as FilterCondition['kind']),
+      })),
   ];
   const add = (value: string) => {
     const moduleKind = value.startsWith(MODULE_KIND)
@@ -824,35 +839,37 @@ export function FilterEditor({
       )}
       {/* A module's cards draw in its own words, read as its catalog arrives. */}
       <Suspense fallback={null}>
-        {all.map((condition, index) => {
-          const spec = drawnKinds.get(condition.kind);
-          if (spec === undefined) return null;
-          const { Card } = spec;
-          const own = index === ownList;
-          return (
-            <Card
-              key={`module-${String(index)}`}
-              condition={condition}
-              writable={writable && !own}
-              onChange={(next) => {
-                set(all.map((one, at) => (at === index ? next : one)));
-              }}
-              onLeave={(route) => {
-                leave(t('filters.leave.page'), () => {
-                  window.location.hash = `#${route}`;
-                });
-              }}
-              action={
-                own
-                  ? undefined
-                  : removeButton(kindName(condition.kind), () => {
-                      removeCondition(index);
-                    })
-              }
-              error={fieldErrors.get(index)}
-            />
-          );
-        })}
+        <ModuleListsContext value={moduleLists}>
+          {all.map((condition, index) => {
+            const spec = drawnKinds.get(condition.kind);
+            if (spec === undefined) return null;
+            const { Card } = spec;
+            const own = index === ownList;
+            return (
+              <Card
+                key={`module-${String(index)}`}
+                condition={condition}
+                writable={writable && !own}
+                onChange={(next) => {
+                  set(all.map((one, at) => (at === index ? next : one)));
+                }}
+                onLeave={(route) => {
+                  leave(t('filters.leave.page'), () => {
+                    window.location.hash = `#${route}`;
+                  });
+                }}
+                action={
+                  own
+                    ? undefined
+                    : removeButton(kindName(condition.kind), () => {
+                        removeCondition(index);
+                      })
+                }
+                error={fieldErrors.get(index)}
+              />
+            );
+          })}
+        </ModuleListsContext>
       </Suspense>
       {time !== null && (
         <SettingGroup
@@ -914,7 +931,7 @@ export function FilterEditor({
 
   const thenSection = (
     <Section title="Then">
-      <NotifyMeGroup then={then} />
+      <NotifyMeGroup then={then} lists={asksForLists(all)} />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
         <FilterRules
@@ -1040,6 +1057,9 @@ export function FilterEditor({
             A copy can&apos;t take the cameras you can&apos;t see: ask an administrator.
           </SettingNote>
         )}
+        {!isNew && !cut && leftOut !== null && copy === null && (
+          <SettingNote>{t('filters.copy.noLists')}</SettingNote>
+        )}
         {inUse && (
           <p role="status" className={styles.filtersNote}>
             <strong>{SWITCH_OVER_WORDS}.</strong> {SWITCH_OVER_DETAIL}
@@ -1081,7 +1101,7 @@ export function FilterEditor({
           {!isNew && (
             <Button
               className={styles.filtersCopyLink}
-              disabled={busy || unreadable || cut}
+              disabled={busy || unreadable || cut || copy === null}
               onClick={() => {
                 setSavingAs(true);
               }}
@@ -1135,9 +1155,10 @@ export function FilterEditor({
           {leaving.words}
         </ConfirmDialog>
       )}
-      {savingAs && (
+      {savingAs && copy !== null && (
         <SaveAsDialog
-          conditions={withSearch(draft, search)}
+          conditions={copy}
+          leftOut={leftOut?.length ?? 0}
           admin={isAdmin}
           onCancel={() => {
             setSavingAs(false);
@@ -1200,15 +1221,19 @@ export function useZones(cameras: readonly SheetCamera[]): FoundZones {
 /** "Save as copy": a name (and, for an administrator, who sees it); the 422s at their fields. */
 function SaveAsDialog({
   conditions,
+  leftOut,
   admin,
   onCancel,
   onSaved,
 }: {
   conditions: FilterConditions;
+  /** How many lists I am not shown the copy goes without. */
+  leftOut: number;
   admin: boolean;
   onCancel: () => void;
   onSaved: (filter: SavedFilter) => void;
 }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [name, setName] = useState('');
   const [visibility, setVisibility] = useState<FilterVisibility>('private');
@@ -1263,6 +1288,7 @@ function SaveAsDialog({
               {message}
             </p>
           ))}
+        {leftOut > 0 && <SettingNote>{t('filters.copy.leftOut', { count: leftOut })}</SettingNote>}
         <ModalActions>
           <Button block type="button" onClick={onCancel}>
             Cancel
