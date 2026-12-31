@@ -141,6 +141,9 @@ const filterNames = () =>
       `button.${cssClass(filterStyles, 'filtersListButton')} .${cssClass(filterStyles, 'filtersListName')}`,
     ),
   ].map((button) => button.textContent);
+/** A dialog's title, by what it is labelled with. */
+const titleOf = (dialog: HTMLElement) =>
+  document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.textContent ?? '';
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
@@ -642,6 +645,22 @@ test('a tablet that is turned goes on with the filter being edited, and never op
   await user.click(await screen.findByRole('button', { name: 'Back to the results' }));
   turn(820);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a new filter begun while another is edited is the only one open after a turn', async () => {
+  const { user, turn } = renderEvents('?filter=rule-door&edit=1', 1600);
+  await screen.findByRole('button', { name: 'Back to the results' });
+  await user.click(screen.getByRole('button', { name: 'New filter' }));
+  turn(820);
+  expect(
+    screen
+      .getAllByRole('dialog')
+      .map((dialog) => dialog.getAttribute('aria-label') ?? titleOf(dialog)),
+  ).toEqual(['New filter']);
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 test('choosing the filter that is being edited keeps its editor, another one closes it for good', async () => {
