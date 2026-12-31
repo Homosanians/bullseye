@@ -193,6 +193,7 @@ export const english = {
         title: 'By name',
         info: 'A match of anyone or anything ticked. Everyone the filter notifies is told only of those they may see.',
         none: 'None added yet',
+        noneShown: 'None you are shown',
         askAdministrator: 'An administrator can add one.',
         unread: 'The names could not be read.',
         hidden:
@@ -200,6 +201,28 @@ export const english = {
         leftOut:
           '{count, plural, one {# name you are not shown is left out of the copy.} other {# names you are not shown are left out of the copy.}}',
         copyUnread: "This filter can't be copied yet: its names could not be read.",
+      },
+      sentence: {
+        what: '{what}.',
+        anyCamera: '{what}, on any camera.',
+        notifies: 'Notifies me.',
+        notNotifies: 'Does not notify me.',
+        camera: 'camera {cameras}',
+        zone: 'the {name} zone',
+        aZone: 'a zone',
+        inZone: 'in {zones}',
+        notInZone: 'not in {zones}',
+        onList: 'on {lists}',
+        noList: 'on no list yet',
+        noName: 'no one by name yet',
+        hiddenCameras:
+          "{count, plural, one {# camera you can't see} other {# cameras you can't see}}",
+        hiddenZones: "{count, plural, one {# zone you can't see} other {# zones you can't see}}",
+        hiddenLists:
+          '{count, plural, one {a list you are not shown} other {# lists you are not shown}}',
+        hiddenNames: '{count, plural, one {one you are not shown} other {# you are not shown}}',
+        unread:
+          '{count, plural, one {one whose name could not be read} other {# whose names could not be read}}',
       },
       openPage: 'Open {page}',
       tryAgain: 'Try again',

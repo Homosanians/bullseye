@@ -166,6 +166,17 @@ export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST
 /** A saved filter on the Events page: its results and its editor. */
 export const filterHref = (filterId: string) => eventsHref(`filter:${filterId}`);
 
+/** The same with its editor open: where a page that shows what the filter is for leads to it. */
+export const filterEditHref = (filterId: string) => `${filterHref(filterId)}&edit=1`;
+
+/** Whether the address asks for its filter's editor (`filterEditHref`): once, then it is the list's own. */
+export function editsFilter(path: string): boolean {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return false;
+  const params = new URLSearchParams(path.slice(queryAt + 1));
+  return params.get('edit') === '1' && (params.get('filter') ?? '') !== '';
+}
+
 /**
  * The Detections search of one camera's people: where "Make a filter for this camera" goes from the camera's
  * Autotrack card, its camera and Person already chosen, for Save as filter.

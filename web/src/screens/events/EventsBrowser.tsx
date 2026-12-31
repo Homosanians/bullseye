@@ -82,6 +82,7 @@ import { rankedQueryOf, type EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import {
   LIST_AS_IS,
+  editsFilter,
   eventsHref,
   isListAsIs,
   linkedEventOf,
@@ -228,6 +229,13 @@ export function EventsBrowser({
   // "+ New filter"'s draft, on the box only once saved; one asked for from another page (a zone, a
   // vehicle, a person) comes with what it is for chosen, held here like a link.
   const [drafting, setDrafting] = useState<Drafting | null>(() => draftOf(path, permissions.me));
+  // A wide screen edits the selected filter in the middle column, in place of the results; an
+  // address may ask for it (`filterEditHref`).
+  const [editingId, setEditingId] = useState<string | null>(() =>
+    editsFilter(path) ? filterIdOf(parsed.list ?? 'all') : null,
+  );
+  // Elsewhere it is edited in a dialog of its own: a phone always, a mid screen when asked by address.
+  const [dialogEditing, setDialogEditing] = useState(() => editsFilter(path));
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
@@ -236,6 +244,11 @@ export function EventsBrowser({
     if (asked !== null) setLink({ id: asked });
     const draft = draftOf(path, permissions.me);
     if (draft !== null) setDrafting(draft);
+    if (editsFilter(path)) {
+      setDrafting(null);
+      setEditingId(filterIdOf(parsed.list ?? 'all'));
+      setDialogEditing(true);
+    }
   }
   const linked = useLinkedEvent(api, link);
   const feedState = useFeedState(true, addressList);
@@ -369,13 +382,9 @@ export function EventsBrowser({
   );
 
   const [sheet, setSheet] = useState(false);
-  // A wide screen edits the selected filter in the middle column, in place of the results.
-  const [editingId, setEditingId] = useState<string | null>(null);
   // Edit list; "+ New filter"'s draft is held above.
   const [arranging, setArranging] = useState(false);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
-  // A phone edits in a full-screen sheet of its own, not inside Filters.
-  const [phoneEditing, setPhoneEditing] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
@@ -724,7 +733,7 @@ export function EventsBrowser({
                     className={styles.eventsTouch}
                     onClick={() => {
                       setSheet(false);
-                      setPhoneEditing(true);
+                      setDialogEditing(true);
                     }}
                   >
                     Edit {selected.name}
@@ -750,12 +759,12 @@ export function EventsBrowser({
           </Button>
         </BottomSheet>
       )}
-      {phone && phoneEditing && selected !== null && (
+      {layout !== 'wide' && dialogEditing && selected !== null && (
         <Modal
           title={selected.name}
           initialFocus="title"
           onClose={() => {
-            setPhoneEditing(false);
+            setDialogEditing(false);
           }}
         >
           <FilterEditor
@@ -772,7 +781,7 @@ export function EventsBrowser({
               void filters.reload();
             }}
             onDeleted={() => {
-              setPhoneEditing(false);
+              setDialogEditing(false);
               void filters.reload().then(() => {
                 chooseList('detections');
               });

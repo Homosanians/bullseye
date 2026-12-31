@@ -36,6 +36,13 @@ for (const [width, height] of [
     const editor = page.getByRole('region', { name: 'Grey van: conditions' });
     const names = editor.getByRole('region', { name: 'By name' });
     await expect(names).toBeVisible();
+    // What Save makes, in one sentence, on the screen together with Save.
+    const sentence = editor.getByTestId('filter-sentence');
+    await expect(sentence).toHaveText('Grey van, on any camera. Notifies me.');
+    await expect(sentence).toBeInViewport({ ratio: 1 });
+    await expect(editor.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
     await shoot(page, `editor-opens-${String(width)}`);
     await expect(
       names.getByRole('group', { name: 'Vehicles' }).getByRole('checkbox', { name: 'Grey van' }),
@@ -45,6 +52,7 @@ for (const [width, height] of [
       .getByRole('group', { name: 'People' })
       .getByRole('checkbox', { name: 'Person A' })
       .check();
+    await expect(sentence).toHaveText('Grey van or Person A, on any camera. Notifies me.');
     await names.scrollIntoViewIfNeeded();
     await shoot(page, `by-name-${String(width)}`);
     await editor.getByRole('switch', { name: 'Notify me' }).scrollIntoViewIfNeeded();
@@ -62,6 +70,12 @@ for (const [width, height] of [
     });
     await expect(card.getByRole('button', { name: 'Open filter for Grey van' })).toBeVisible();
     await shoot(page, `vehicle-open-${String(width)}`);
+    // It opens to be changed, not its results alone.
+    await card.getByRole('button', { name: 'Open filter for Grey van' }).click();
+    await expect(editor.getByTestId('filter-sentence')).toHaveText(
+      'Grey van, on any camera. Notifies me.',
+    );
+    await expect(page).not.toHaveURL(/edit=/);
 
     await page.evaluate(() => {
       window.location.hash = '#/faces';
@@ -91,6 +105,59 @@ for (const [width, height] of [
     if (!(await person.isVisible())) await listed.click();
     await expect(person.getByRole('button', { name: 'Open filter for Person A' })).toBeVisible();
     await shoot(page, `person-open-${String(width)}`);
+  });
+}
+
+for (const [width, height] of [
+  [375, 812],
+  [768, 1024],
+  [1440, 900],
+] as const) {
+  test(`a stored filter with a list and an empty new one say what they do at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('./?modules=faces,plates#/events');
+    if (width === 1440) await page.getByRole('button', { name: 'New filter' }).click();
+    else {
+      await page.getByRole('button', { name: /^Saved filter/ }).click();
+      await page.getByRole('menuitem', { name: 'New filter' }).click();
+    }
+    const fresh = page.getByRole('region', { name: 'New filter: conditions' });
+    await expect(fresh.getByTestId('filter-sentence')).toHaveText(
+      'Every event, on any camera. Does not notify me.',
+    );
+    await shoot(page, `new-empty-${String(width)}`);
+    await expectNoSidewaysScroll(page, `an empty new filter at ${String(width)}`);
+
+    await fresh.getByRole('textbox', { name: 'Name' }).fill('Staff seen');
+    const made = page.getByRole('region', { name: /: conditions$/ });
+    await made.getByRole('button', { name: 'Add condition' }).click();
+    await page.getByRole('menuitem', { name: 'On a list' }).click();
+    await made
+      .getByRole('region', { name: 'On a list' })
+      .getByRole('group', { name: 'Face lists' })
+      .getByRole('checkbox', { name: 'Staff' })
+      .check();
+    await made.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(/filter=/);
+
+    // Stored, and opened to be changed.
+    await page.evaluate(() => {
+      window.location.hash = `${window.location.hash}&edit=1`;
+    });
+    const stored = page.getByRole('region', { name: 'Staff seen: conditions' });
+    const sentence = stored.getByTestId('filter-sentence');
+    await expect(sentence).toHaveText('On Staff, on any camera. Does not notify me.');
+    await expect(sentence).toBeInViewport({ ratio: 1 });
+    await shoot(page, `stored-list-${String(width)}`);
+    await expectNoSidewaysScroll(page, `a stored filter at ${String(width)}`);
+
+    // Turning Notify me changes the words, not where the page stands.
+    const tall = (await sentence.boundingBox())?.height;
+    await stored.getByRole('switch', { name: 'Notify me' }).click();
+    await expect(sentence).toHaveText('On Staff, on any camera. Notifies me.');
+    expect((await sentence.boundingBox())?.height).toBe(tall);
   });
 }
 

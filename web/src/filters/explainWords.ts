@@ -5,6 +5,7 @@ import {
   type FilterCondition,
   type NoticeLevel,
 } from '../api/types';
+import type { ModuleConditionWords } from '../modules/conditions';
 import { filterSummary, modeName, orWords, type SummaryNames } from './conditionWords';
 import { formatPercent } from '../screens/format';
 
@@ -181,13 +182,18 @@ const percent = (score: number) => formatPercent(score);
 const unseen = (hidden: number, what: string) =>
   `${String(hidden)} ${what}${hidden === 1 ? '' : 's'} you can't see`;
 
+/** The names, and the modules' whole words: a row says what the event had, too. */
+interface ExplainNames extends SummaryNames {
+  conditions?: ModuleConditionWords;
+}
+
 /**
  * A condition's name and its value as the event had it: "Camera" "Dune", "Person" "89%". One
  * the filter no longer has at that place is "A condition", never its kind's code.
  */
 function conditionWords(
   condition: FilterCondition | undefined,
-  names: SummaryNames,
+  names: ExplainNames,
 ): { label: string; value: string } {
   if (condition === undefined) return { label: 'A condition', value: '' };
   const hidden = condition.hidden ?? 0;
@@ -237,7 +243,7 @@ export interface ExplainPanel {
  * tick, a cross or a clock and what the event had; then each notice and the footage, in plain
  * words. Never a middle dot, never a bare paragraph.
  */
-export function explainPanel(explain: EventExplain, names: SummaryNames): ExplainPanel {
+export function explainPanel(explain: EventExplain, names: ExplainNames): ExplainPanel {
   const all = explain.filter.conditions?.all ?? [];
   const conditions = explain.conditions.map((line): ExplainRow => {
     const condition = all[line.index];

@@ -251,10 +251,15 @@ test('one filter takes a person and a vehicle by name', async () => {
 
 /** The one sentence under the filter's name. */
 const sentence = () => screen.getByTestId('filter-sentence');
+/** The filter these tests hold does not notify me yet. */
+const NOT_FOLLOWED = {
+  'GET filters/held/subscription': () => json({ subscription: null, urgency: 'normal' }),
+};
 
 test('the sentence under the name follows each change, and says whether the filter notifies me', async () => {
   const { user } = await renderEditor({
     held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: NOT_FOLLOWED,
   });
   await waitFor(() => {
     expect(sentence()).toHaveTextContent('Grey van, on any camera. Does not notify me.');
@@ -264,11 +269,14 @@ test('the sentence under the name follows each change, and says whether the filt
   await user.click(await screen.findByRole('switch', { name: 'Notify me' }));
   expect(sentence()).toHaveTextContent('Grey van or Person A, on any camera. Notifies me.');
   await user.click(screen.getByRole('checkbox', { name: 'Gate' }));
-  expect(sentence()).toHaveTextContent(/^Grey van or Person A, camera Gate\. Notifies me\.$/);
+  expect(sentence()).toHaveTextContent(/^Camera Gate, Grey van or Person A\. Notifies me\.$/);
 });
 
 test("a filter's lists are said by name too, and a new filter says that it is every event", async () => {
-  await renderEditor({ held: [{ kind: 'list_match', lists: ['face-list-staff'] }] });
+  await renderEditor({
+    held: [{ kind: 'list_match', lists: ['face-list-staff'] }],
+    answers: NOT_FOLLOWED,
+  });
   await waitFor(() => {
     expect(sentence()).toHaveTextContent('On Staff, on any camera. Does not notify me.');
   });

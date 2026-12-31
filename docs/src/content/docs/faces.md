@@ -358,8 +358,8 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   turn **Notify me** on again. Until then the card says that the list notifies no one.
 - **For one person, no list is needed.** **New filter** on the person's page opens the filter editor with
   them ticked under **By name**, their name as the filter's, and **Notify me** on. Nothing is made until
-  you press **Save**. Once you have a filter of that person alone, the page says **Open filter** instead.
-  Anyone who sees the person can do this.
+  you press **Save**. Once a filter of that person alone, on any camera and at any time, notifies you, the
+  page says **Open filter** instead and opens it to change. Anyone who sees the person can do this.
 - **Any other filter can use the list too,** under **Add condition**, **On a list**, together with the
   lists of other modules: see [Lists and plates in a filter](./plates.md#lists-and-plates-in-a-filter).
 - **A list's break between pushes** is under **Change break** in the card's menu: see

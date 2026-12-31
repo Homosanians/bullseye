@@ -281,7 +281,7 @@ function NamedCard({
                     }
               }
             >
-              {words.none}
+              {moduleManaged(me, module.id) ? words.none : words.noneShown}
             </EmptyState>
           ) : (
             <CheckboxTree

@@ -195,8 +195,8 @@ you press **Save**. Add a camera, a schedule or a **Mode** first if you like, or
 Anyone who sees the vehicle can do this: the filter is theirs alone.
 
 - **Once a filter of that vehicle alone notifies you,** the card says **Open filter** and opens it to
-  change. A shared one you follow counts too. One that does not notify you, or that names other vehicles,
-  people or lists beside it, does not.
+  change. A shared one you follow counts too. One that does not notify you, that names others beside
+  it, or that is kept to a camera, hours or a mode, does not.
 - **Under the filter's name one sentence says what is set** and whether it notifies you: "Grey van, on any
   camera. Notifies me."
 - **A vehicle needs no list for this.** The filter matches the plates the vehicle has when it is read, so

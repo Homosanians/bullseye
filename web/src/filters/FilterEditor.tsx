@@ -91,6 +91,7 @@ import {
   withPlacesSynced,
   type Places,
 } from './places';
+import { FilterSentence } from './FilterSentence';
 import { FilterRules } from './FilterRules';
 import { NotifyMeGroup, NotifyOthersGroup, ThenRefused, useThen } from './NotifyMe';
 import {
@@ -388,6 +389,21 @@ export function FilterEditor({
       'identity_match',
       asksFor('identity_match', all) || copiedNames.identity_match.length > 0,
     ),
+  };
+  // The sentence under the name says them by name, so it waits until they are read (or refused).
+  const askedKinds = NAMED_KINDS.filter((kind) => asksFor(kind, all));
+  const namesUnread = askedKinds.some((kind) => moduleThings[kind].failed);
+  const namesRead =
+    namesUnread ||
+    askedKinds.every((kind) => moduleThings[kind].hidden(namedIn(kind, all)) !== null);
+  const thingNameOf = (id: string) => {
+    for (const kind of askedKinds)
+      for (const { read } of moduleThings[kind].modules) {
+        const thing =
+          read !== null && 'things' in read ? read.things.find((one) => one.id === id) : undefined;
+        if (thing !== undefined) return thing.name;
+      }
+    return null;
   };
   const leftOut = NAMED_KINDS.map((kind) => ({
     kind,
@@ -1068,6 +1084,16 @@ export function FilterEditor({
           {errors.get('visibility')}
         </p>
       )}
+      <FilterSentence
+        all={unreadable ? null : all}
+        ready={namesRead && (then.mine.loaded || then.mine.failed)}
+        notifies={then.mine.failed ? null : then.notify.on}
+        cameraName={cameraNameOf}
+        zoneName={(id) => zonesById.get(id)?.name ?? null}
+        thingName={thingNameOf}
+        unread={namesUnread}
+        moduleWords={moduleWords}
+      />
       <PreviewStrip
         state={preview}
         cameraName={cameraNameOf}
