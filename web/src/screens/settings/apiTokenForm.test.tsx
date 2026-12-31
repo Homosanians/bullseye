@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fetch } from '../../api/client';
@@ -263,6 +263,7 @@ test('the dialog waits for the first use, asking every 2 seconds, and says when 
 
 test('closed, the dialog asks no more', async () => {
   const { user, dialog, reads, pass } = await madeWithClock();
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
   await user.click(within(dialog).getByRole('button', { name: 'Done' }));
   await pass(100);
   const before = reads();
@@ -311,12 +312,9 @@ test('Replace is the same form filled in, and asks when the old token stops: in 
   await user.click(box(dialog, 'See the mode'));
   await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
 
-  await user.click(
-    within(await screen.findByRole('dialog', { name: 'Token for Gate opener' })).getByRole(
-      'button',
-      { name: 'Done' },
-    ),
-  );
+  const key = await screen.findByRole('dialog', { name: 'Token for Gate opener' });
+  await user.click(within(key).getByRole('button', { name: 'Copy token' }));
+  await user.click(within(key).getByRole('button', { name: 'Done' }));
   expect(posted(sent)).toEqual([
     {
       name: 'Gate opener',
@@ -340,6 +338,7 @@ test('the old token can be stopped now, and is gone from the list', async () => 
   await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
 
   const key = await screen.findByRole('dialog', { name: 'Token for Home automation' });
+  await user.click(within(key).getByRole('button', { name: 'Copy token' }));
   await user.click(within(key).getByRole('button', { name: 'Done' }));
   await waitFor(() => {
     expect(screen.getAllByRole('button', { name: /^Home automation/ })).toHaveLength(1);
@@ -426,4 +425,255 @@ test('a link opens no form for anyone but an administrator', async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+/*
+ * The dialog holds the only copy of the key. Until it was copied, or its program has called, nothing closes it or leaves the page
+ * without a question.
+ */
+
+const KEY_DIALOG = 'Token for Porch light';
+const CLOSE_QUESTION = 'Close without copying the token?';
+const LEAVE_QUESTION = 'Leave without the token?';
+
+/** Makes a token and stops at its key's dialog. */
+async function made(user = userEvent.setup(), over?: (fetch: Fetch) => Fetch) {
+  const drawn = renderApi({}, over);
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Porch light');
+  await user.click(create(form));
+  return { ...drawn, user, dialog: await screen.findByRole('dialog', { name: KEY_DIALOG }) };
+}
+
+/** A press beside the dialog that is on top, as the pointer's first click or as the second half of a double one. */
+const pressBeside = (detail = 1) => {
+  fireEvent.mouseDown(screen.getAllByTestId('scrim').at(-1) as HTMLElement, { detail });
+};
+
+/** Holds the answer to a POST back until the test lets it go. */
+function holding() {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const over =
+    (fetch: Fetch): Fetch =>
+    async (input, init) => {
+      const answer = await fetch(input, init);
+      if (init?.method === 'POST') await held;
+      return answer;
+    };
+  return {
+    over,
+    release: () =>
+      act(async () => {
+        release();
+        await held;
+      }),
+  };
+}
+
+const go = (hash: string) =>
+  act(async () => {
+    window.location.hash = hash;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+const unload = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+test.each([
+  [
+    'a press beside it',
+    () => {
+      pressBeside();
+      return Promise.resolve();
+    },
+  ],
+  ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+  [
+    'the ×',
+    (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) =>
+      user.click(within(dialog).getByRole('button', { name: 'Close' })),
+  ],
+  [
+    'Done',
+    (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) =>
+      user.click(within(dialog).getByRole('button', { name: 'Done' })),
+  ],
+])('a key nobody copied is not closed by %s without a question', async (_way, close) => {
+  const { user, dialog } = await made();
+  await close(user, dialog);
+
+  const question = screen.getByRole('dialog', { name: CLOSE_QUESTION });
+  expect(question).toHaveTextContent('It is shown only once.');
+  expect(within(question).getByRole('button', { name: 'Keep open' })).toHaveFocus();
+  // The way out of the question that takes no thought keeps the key.
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: CLOSE_QUESTION })).not.toBeInTheDocument();
+  expect(dialog).toBeInTheDocument();
+
+  await close(user, dialog);
+  pressBeside();
+  expect(screen.queryByRole('dialog', { name: CLOSE_QUESTION })).not.toBeInTheDocument();
+  expect(dialog).toBeInTheDocument();
+
+  // Who copied it by hand gets out through the question.
+  await close(user, dialog);
+  await user.click(
+    within(screen.getByRole('dialog', { name: CLOSE_QUESTION })).getByRole('button', {
+      name: 'Close without it',
+    }),
+  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a copy that did not work does not count as one', async () => {
+  const { user, dialog } = await made();
+  // As over plain HTTP: no clipboard, and the browser copies nothing either.
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('no'));
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.getByRole('dialog', { name: CLOSE_QUESTION })).toBeInTheDocument();
+});
+
+test('copying the command is not copying the key', async () => {
+  const { user, dialog } = await made();
+  await user.click(within(dialog).getByRole('button', { name: 'Copy command' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.getByRole('dialog', { name: CLOSE_QUESTION })).toBeInTheDocument();
+});
+
+test('once copied, it closes at once', async () => {
+  const { user, dialog } = await made();
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
+  pressBeside();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('once its program has called, it closes at once', async () => {
+  const { box: server, user, dialog, pass, id } = await madeWithClock();
+  server.useAccessToken(id);
+  await pass(2100);
+  expect(dialog).toHaveTextContent('It works');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('the second half of a double-click on Create closes nothing and asks nothing', async () => {
+  const { dialog } = await made();
+  pressBeside(2);
+  expect(dialog).toBeInTheDocument();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
+
+test('nor does that of a double-click on Replace', async () => {
+  const user = userEvent.setup();
+  renderApi();
+  const panel = await openTokenPanel('Gate opener', user);
+  await user.click(within(panel).getByRole('button', { name: 'Replace' }));
+  const form = await screen.findByRole('dialog', { name: 'Replace Gate opener' });
+  await user.click(within(form).getByRole('button', { name: 'Replace' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Token for Gate opener' });
+  pressBeside(2);
+  expect(dialog).toBeInTheDocument();
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
+
+test('leaving the section with a key nobody copied asks, and Stay keeps it', async () => {
+  const { user, dialog } = await made();
+  expect(unload()).toBe(true);
+  await go('#/settings/users');
+
+  const question = await screen.findByRole('dialog', { name: LEAVE_QUESTION });
+  expect(question).toHaveTextContent('It is shown only once.');
+  expect(window.location.hash).toBe('#/settings/api');
+  expect(within(question).getByRole('button', { name: 'Stay' })).toHaveFocus();
+  await user.click(within(question).getByRole('button', { name: 'Stay' }));
+  expect(dialog).toBeInTheDocument();
+
+  await go('#/live');
+  await user.click(
+    within(await screen.findByRole('dialog', { name: LEAVE_QUESTION })).getByRole('button', {
+      name: 'Leave without it',
+    }),
+  );
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+});
+
+test('a key that was copied holds nobody on the page', async () => {
+  const { user, dialog } = await made();
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
+  expect(unload()).toBe(false);
+  await go('#/settings/users');
+  expect(window.location.hash).toBe('#/settings/users');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('leaving while the token is being made asks, and Stay brings the key', async () => {
+  const user = userEvent.setup();
+  const { over, release } = holding();
+  renderApi({}, over);
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Porch light');
+  await user.click(create(form));
+  // Closed, it is being made all the same.
+  await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  expect(unload()).toBe(true);
+  await go('#/settings/users');
+  await user.click(
+    within(await screen.findByRole('dialog', { name: LEAVE_QUESTION })).getByRole('button', {
+      name: 'Stay',
+    }),
+  );
+  await release();
+  expect(await screen.findByRole('dialog', { name: KEY_DIALOG })).toBeInTheDocument();
+});
+
+test('a search in the settings while the token is being made does not lose the key', async () => {
+  const user = userEvent.setup();
+  const { over, release } = holding();
+  renderApi({}, over);
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Porch light');
+  await user.click(create(form));
+  await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'disk');
+  await screen.findByRole('heading', { name: 'Search results' });
+  await release();
+  expect(await screen.findByRole('dialog', { name: KEY_DIALOG })).toBeInTheDocument();
+});
+
+test('two tokens made at once show their keys one after the other', async () => {
+  const user = userEvent.setup();
+  const { over, release } = holding();
+  renderApi({}, over);
+  for (const name of ['Porch light', 'Hall light']) {
+    const form = await newToken(user);
+    await user.type(nameField(form), name);
+    await user.click(create(form));
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+  }
+  await release();
+  for (const name of ['Porch light', 'Hall light']) {
+    const key = await screen.findByRole('dialog', { name: `Token for ${name}` });
+    await user.click(within(key).getByRole('button', { name: 'Copy token' }));
+    await user.click(within(key).getByRole('button', { name: 'Done' }));
+  }
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('once the token could not be made, nothing holds the page', async () => {
+  const user = userEvent.setup();
+  renderApi();
+  const form = await newToken(user);
+  await user.type(nameField(form), 'Gate opener');
+  await user.click(create(form));
+  await within(form).findByText(/with this name exists/);
+  expect(unload()).toBe(false);
 });
