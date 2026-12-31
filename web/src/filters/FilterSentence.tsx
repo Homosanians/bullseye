@@ -22,6 +22,8 @@ export interface FilterSentenceProps {
   /** The names could not be read, so one without a name is not said to be hidden from me. */
   unread?: boolean;
   moduleWords: ModuleConditionWords;
+  /** The editor has a wide column, where the sentence is one line; elsewhere it may take two. */
+  wide?: boolean;
 }
 
 /** Whether a condition keeps the filter to some cameras: a zone and a line stand on one. */
@@ -64,6 +66,7 @@ function partsOf(
     if (rest === 0) return named;
     return [...named, unread ? t('filters.sentence.unread', { count: rest }) : hidden(rest)];
   };
+  const nameOfZone = (id: string) => zoneName(id) ?? t('filters.sentence.aZone');
   return {
     camera: {
       summary: (condition) => {
@@ -101,6 +104,23 @@ function partsOf(
         ]
           .filter((part) => part !== '')
           .join(', ');
+      },
+    },
+    any_of: {
+      summary: (condition) => {
+        if (condition.kind !== 'any_of') return '';
+        const names = { camera: cameraName, zone: nameOfZone };
+        // A group whose camera I can't see says nothing but that it is there.
+        const unseen = (group: readonly FilterCondition[]) =>
+          group.some((one) => one.kind === 'camera' && one.include.length === 0 && one.hidden);
+        const hidden = condition.groups
+          .flat()
+          .reduce((sum, one) => sum + (one.kind === 'camera' ? (one.hidden ?? 0) : 0), 0);
+        const groups = condition.groups.filter((group) => !unseen(group));
+        return orWords([
+          ...(groups.length > 0 ? [filterSummary([{ kind: 'any_of', groups }], names)] : []),
+          ...(hidden > 0 ? [t('filters.sentence.hiddenCameras', { count: hidden })] : []),
+        ]);
       },
     },
     source: {
@@ -149,7 +169,7 @@ const capitalised = (words: string) => words.charAt(0).toUpperCase() + words.sli
  * says what Save would make, without reading the cards.
  */
 export function FilterSentence(props: FilterSentenceProps) {
-  const { all, ready, notifies, cameraName, zoneName, moduleWords } = props;
+  const { all, ready, notifies, cameraName, zoneName, moduleWords, wide = false } = props;
   const { t } = useTranslation('core');
   const what = () => {
     if (all === null) return null;
@@ -171,7 +191,11 @@ export function FilterSentence(props: FilterSentenceProps) {
         ? t('filters.sentence.notifies')
         : t('filters.sentence.notNotifies');
   return (
-    <p className={styles.filtersSentence} data-testid="filter-sentence">
+    <p
+      className={styles.filtersSentence}
+      data-wide={wide || undefined}
+      data-testid="filter-sentence"
+    >
       {ready && [what(), tells].filter((part) => part !== null).join(' ')}
     </p>
   );

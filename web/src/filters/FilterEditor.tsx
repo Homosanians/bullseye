@@ -1093,6 +1093,7 @@ export function FilterEditor({
         thingName={thingNameOf}
         unread={namesUnread}
         moduleWords={moduleWords}
+        wide={wide}
       />
       <PreviewStrip
         state={preview}
