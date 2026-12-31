@@ -228,7 +228,9 @@ export function PlateVehicles() {
                     ))}
                   </p>
                 )}
-                <NamedFilterAction id={vehicle.id} name={vehicle.name} />
+                <div className={styles.newFilter}>
+                  <NamedFilterAction id={vehicle.id} name={vehicle.name} />
+                </div>
               </Card>
             ))}
           </div>
