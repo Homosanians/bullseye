@@ -55,7 +55,9 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No plates read yet': "the Plates screen's EmptyState words (plates.noReads)",
     'No filter checks the mode yet':
       "Settings › Modes' EmptyState words (modes.filtersNone, ModeFiltersCard)",
-    'No token yet': "Settings › Modes' EmptyState words (modes.tokensNone, ModeTokensCard)",
+    'No token yet': "Settings › API's EmptyState words (accessTokens.none, ApiSection)",
+    'No cameras yet':
+      "the token form's EmptyState words, with no camera to choose (accessTokens.noCameras, TokenForm)",
     'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",

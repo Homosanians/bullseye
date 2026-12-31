@@ -984,6 +984,32 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: seconds(3600, 31_536_000),
   },
   {
+    path: 'api.requests_per_minute',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['api.requests_per_minute'] ?? null,
+    unit: 'requests',
+    description:
+      'How many requests one access token may make in a minute, 10 to 6000. An open stream of events counts once, when it opens.',
+    check: between(10, 6000, true),
+  },
+  {
+    path: 'api.images_at_once',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['api.images_at_once'] ?? null,
+    unit: 'pictures',
+    description:
+      'How many pictures are answered to programs at once, all access tokens together, 1 to 8. More lets more requests wait and lets pictures that are ready through side by side; it does not make more pictures at once.',
+    check: between(1, 8, true),
+  },
+  {
+    path: 'api.streams_per_token',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['api.streams_per_token'] ?? null,
+    unit: 'streams',
+    description: 'How many streams of events one access token may have open at once, 1 to 32.',
+    check: between(1, 32, true),
+  },
+  {
     path: 'clock.sync',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['clock.sync'] ?? null,

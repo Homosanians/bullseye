@@ -118,7 +118,7 @@ public static class AuditActions
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
-        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
+        AlertRuleChanged, ArmedChanged, SwitchedMode, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
         ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, IdentityDeleteStarted, IdentityDeleted,
         IdentityMerged, ReindexCancelled, ModelChanged, PtzFollow,
         FootageDeleted, UpdateRequested, UpdateEnded, StaticPlaceForgotten,

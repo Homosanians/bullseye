@@ -157,9 +157,13 @@ The actions in a user's panel:
   are signed out everywhere and cannot sign in until they choose a new password with the new link.
 - **Set a password:** sets one for them.
 - **Disable / Enable:** a disabled user cannot sign in until enabled again. The
-  [access tokens](./modes.md#access-tokens) a disabled admin made stop too, and work again once the admin
+  [access tokens](./api.md#revoke) a disabled admin made stop too, and work again once the admin
   is enabled.
 - **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
+
+**An admin's access tokens go with them.** Making an admin something less than an admin revokes every token they made, as
+deleting them does. The panel always asks before it takes an admin's level away, and names the tokens if there are any. A new password ends
+no token: if someone else may have used the account, [revoke](./api.md#revoke) those tokens as well.
 
 ## How long a sign-in lasts
 

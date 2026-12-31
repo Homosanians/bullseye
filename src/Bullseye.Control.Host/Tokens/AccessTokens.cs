@@ -309,6 +309,17 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         return revoked;
     }
 
+    /// <summary>True when there is or was a token of that id: its row stays when it is revoked.</summary>
+    public bool Existed(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM access_tokens WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is not null;
+    }
+
     /// <summary>True while the token is neither revoked nor expired.</summary>
     public bool IsLive(string id)
     {

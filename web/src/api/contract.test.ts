@@ -32,13 +32,8 @@ const API_ONLY: readonly string[] = [
   // The body matching measurement: an admin starts and reads it through the API, with no card in the app yet.
   'POST faces/body-matching',
   'GET faces/body-matching',
-  // Access tokens: an admin makes and manages them through the API, with no screen in the app yet.
-  'GET access-tokens',
-  'GET access-tokens/openapi.json',
-  'POST access-tokens',
-  'PUT access-tokens/{tokenId}/expiry',
-  'POST access-tokens/{tokenId}/replacement',
-  'DELETE access-tokens/{tokenId}',
+  // The server's local CA as text, for the program that calls the API: the docs name it, the app links the phones' form.
+  'GET network/ca.pem',
 ];
 
 /**

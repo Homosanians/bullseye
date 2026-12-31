@@ -90,6 +90,31 @@ public sealed class NetworkApiTests
     }
 
     [Fact]
+    public async Task The_local_ca_is_given_as_text_too_without_a_session_and_is_the_same_certificate()
+    {
+        using var keys = new TempDirectory();
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 28, 8, 0, 0, TimeSpan.Zero));
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(_ => ServingCertificate.Load(new ControlOptions { DataDirectory = keys.Path }, time)),
+            withAdmin: true,
+            https: true);
+
+        byte[] binary = await host.Client.GetByteArrayAsync(Api + "/ca.crt");
+        using HttpResponseMessage download = await host.Client.GetAsync(Api + "/ca.pem");
+        string text = await download.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal("application/x-pem-file", download.Content.Headers.ContentType!.ToString());
+        Assert.Equal("attachment", download.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("bullseye-ca.pem", download.Content.Headers.ContentDisposition.FileName);
+
+        // One certificate and nothing after it: never the key that the authority signs with.
+        Assert.Matches("^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----\n$", text);
+        using X509Certificate2 authority = X509Certificate2.CreateFromPem(text);
+        Assert.Equal(binary, authority.RawData);
+    }
+
+    [Fact]
     public async Task With_the_users_own_certificate_no_ca_is_made_and_the_download_answers_404()
     {
         using var files = new TempDirectory();
@@ -105,10 +130,12 @@ public sealed class NetworkApiTests
             options: started => started with { TlsCertificateFile = certificateFile });
 
         using HttpResponseMessage download = await host.Client.GetAsync(Api + "/ca.crt");
+        using HttpResponseMessage text = await host.Client.GetAsync(Api + "/ca.pem");
         await host.SignInAsync();
         JsonElement facts = JsonDocument.Parse(await host.Client.GetStringAsync(Api)).RootElement;
 
         Assert.Equal(HttpStatusCode.NotFound, download.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, text.StatusCode);
         Assert.False(File.Exists(Path.Combine(options.Keys, LocalAuthority.FileName)));
         Assert.Equal("own", facts.GetProperty("certificate").GetString());
         Assert.Equal(JsonValueKind.Null, facts.GetProperty("localCa").ValueKind);

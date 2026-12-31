@@ -195,12 +195,13 @@ public sealed class LimitsTests
     [Fact]
     public async Task Programs_never_hold_the_encoders_last_place_and_do_not_wait_in_its_line()
     {
-        await using IntegrationWorld world = await StartWithPicturesAsync();
+        // A clock for the line alone: the other services of the host start and end timers on theirs whenever they come to it.
+        var clock = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        await using IntegrationWorld world = await StartWithPicturesAsync(services => services.AddSingleton(host => ActivatorUtilities.CreateInstance<ProgramPictures>(host, clock)));
         await world.Host.SignInAsync();
         world.Limit(images: 8);
         HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
         TaskCompletionSource held = world.Hold();
-        int timers = world.Host.Time.ActiveTimers;
         Task<HttpResponseMessage>[] asked = [.. Enumerable.Range(0, 8).Select(n => program.GetAsync(PictureAt(n)))];
         await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramPictures.PlacesToMake && world.Pictures.Waiting == 8 - ProgramPictures.PlacesToMake);
 
@@ -219,17 +220,22 @@ public sealed class LimitsTests
         }
 
         // Those that found no place are told so in a moment, and do not wait without end.
-        world.Host.Time.Advance(FfmpegStillEncoder.WaitForPlace);
+        Assert.Equal(8 - ProgramPictures.PlacesToMake, clock.ActiveTimers);
+        clock.Advance(FfmpegStillEncoder.WaitForPlace);
         await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramPictures.PlacesToMake);
         foreach (Task<HttpResponseMessage> refused in asked.Where(each => each.IsCompleted))
         {
             Assert.True(await TooManyPicturesAsync(await refused) > 0);
         }
 
+        // One that is given a place leaves its timer before it is due, so it has to be ended: those above ran out by themselves.
+        Task<HttpResponseMessage> next = program.GetAsync(PictureAt(8));
+        await ClockRig.UntilAsync(() => world.Pictures.Waiting == 1);
         held.SetResult();
         HttpResponseMessage[] answers = await Task.WhenAll(asked);
         Assert.Equal(ProgramPictures.PlacesToMake, answers.Count(answer => answer.StatusCode == HttpStatusCode.OK));
-        Assert.True(world.Host.Time.ActiveTimers <= timers, "A wait that is over left its timer.");
+        Assert.Equal(HttpStatusCode.OK, (await next).StatusCode);
+        Assert.True(clock.ActiveTimers == 0, "A wait that is over left its timer.");
     }
 
     [Fact]

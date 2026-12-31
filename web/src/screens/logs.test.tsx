@@ -225,7 +225,7 @@ test("audit filters by user: the user's id is sent, the filter is counted and ke
     expect(sent.some((url) => /\/users$/.test(url))).toBe(true);
   });
 
-  await chooseOption('User', 'Ann', user);
+  await chooseOption('Who', 'Ann', user);
   await waitFor(() => {
     expect(sent.some((url) => url.includes('logs/audit') && url.includes('actor=ann'))).toBe(true);
   });
@@ -242,7 +242,7 @@ test("audit filters by user: the user's id is sent, the filter is counted and ke
 
   // Anyone again asks for every actor, the server's own actions among them.
   const asked = sent.length;
-  await chooseOption('User', 'Anyone', user);
+  await chooseOption('Who', 'Anyone', user);
   await waitFor(() => {
     expect(sent.slice(asked).some((url) => url.includes('logs/audit'))).toBe(true);
   });
@@ -256,16 +256,71 @@ test('a link to the audit tab with a user opens with that user chosen', async ()
   const { sent } = renderLogs({ path: 'audit?user=ben' });
   await screen.findByRole('table', { name: 'Audit log' });
   await waitFor(() => {
-    expect(screen.getByRole('combobox', { name: 'User' })).toHaveTextContent('Ben');
+    expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent('Ben');
   });
   expect(sent.some((url) => url.includes('logs/audit') && url.includes('actor=ben'))).toBe(true);
   expect(sent.some((url) => url.includes('logs/audit') && !url.includes('actor='))).toBe(false);
 });
 
+test("a token's lines say that an access token did them, by its name", async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  renderLogs({ path: 'audit', fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  const row = bodyRows(table).find((candidate) =>
+    candidate.textContent.includes('Home automation switched the mode to Away.'),
+  ) as HTMLElement;
+
+  expect(within(row).getByText('Access token')).toBeInTheDocument();
+  expect(within(row).queryByText('Server')).not.toBeInTheDocument();
+  expect(within(row).getByText('Home automation')).toBeInTheDocument();
+});
+
+test("a link to a token's lines names the token in the filter, and lists its lines alone", async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const [token] = await createApiClient({ fetch }).listAccessTokens();
+  renderLogs({ path: `audit?user=${token?.id ?? ''}`, fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+
+  await waitFor(() => {
+    expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent('Home automation');
+  });
+  expect(bodyRows(table)).toHaveLength(1);
+});
+
+/** The mocked server with a token that was revoked: its lines are there, the token is in no list. */
+async function revokedToken(lines: boolean) {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const [token] = await createApiClient({ fetch }).listAccessTokens();
+  const over: typeof fetch = async (input, init) => {
+    if (input.endsWith('/access-tokens')) return Response.json({ items: [] });
+    if (!lines && input.includes('logs/audit')) return Response.json({ items: [] });
+    return fetch(input, init);
+  };
+  return { id: token?.id ?? '', fetch: over };
+}
+
+test('a token that is revoked is named in the filter by its lines', async () => {
+  const { id, fetch } = await revokedToken(true);
+  renderLogs({ path: `audit?user=${id}`, fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  await waitFor(() => {
+    expect(bodyRows(table)).toHaveLength(1);
+  });
+  expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent('Home automation');
+});
+
+test('with no name to be had the filter says so in words, never by an id', async () => {
+  const { id, fetch } = await revokedToken(false);
+  renderLogs({ path: `audit?user=${id}`, fetch });
+  const who = await screen.findByRole('combobox', { name: 'Who' });
+  expect(who).toHaveTextContent('One user or access token');
+  expect(document.body).not.toHaveTextContent(id);
+});
+
 test('the events tab has no user filter and never sends one', async () => {
   const { sent } = renderLogs({ path: '?user=ann' });
   await eventsTable();
-  expect(screen.queryByRole('combobox', { name: 'User' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Who' })).not.toBeInTheDocument();
   expect(sent.some((url) => url.includes('actor='))).toBe(false);
   expect(sent.some((url) => url.includes('/users'))).toBe(false);
 });
@@ -799,4 +854,25 @@ test('While the first page of events is on its way, the log shows skeleton rows 
   act(() => answer?.());
   await eventsTable();
   expect(screen.queryByTestId('skeleton-group')).not.toBeInTheDocument();
+});
+
+test('what an administrator did to a token is among its lines, and does not name the filter after them', async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const api = createApiClient({ fetch });
+  const { token } = await api.createAccessToken({
+    name: 'Porch light',
+    rights: ['read'],
+    cameras: null,
+    expiresInDays: null,
+  });
+  await api.revokeAccessToken(token.id);
+  renderLogs({ path: `audit?user=${token.id}`, fetch });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  await waitFor(() => {
+    expect(bodyRows(table)).toHaveLength(2);
+  });
+  expect(table).toHaveTextContent('Admin revoked the access token Porch light.');
+  expect(screen.getByRole('combobox', { name: 'Who' })).toHaveTextContent(
+    'One user or access token',
+  );
 });

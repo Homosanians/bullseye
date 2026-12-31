@@ -108,8 +108,8 @@ test('the audit tab lists who did what', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Clear actions' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear actions' }).click();
 
-  // The User filter lists one user's actions, by id in the address.
-  await page.getByRole('combobox', { name: 'User' }).click();
+  // The Who filter lists one user's actions, by id in the address.
+  await page.getByRole('combobox', { name: 'Who' }).click();
   await page.getByRole('option', { name: 'Ben' }).click();
   await expect(page).toHaveURL(/#\/logs\/audit\?user=ben$/);
   await expect(table.locator('tbody tr').first()).toContainText('Ben');

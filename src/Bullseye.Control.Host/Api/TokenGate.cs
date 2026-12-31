@@ -207,7 +207,7 @@ public static class TokenGate
         TokenRights needed = TokenRightRules.NeededFor(action);
         string right = TokenRightRules.WireName(needed);
         context.RequestServices.GetRequiredService<RefusedRights>().Note(token.Id, needed);
-        return RefuseToken(context, token, $"it lacks the right {right}", cameraId, Problems.Of(
+        return RefuseToken(context, token, $"it may not {RightWords.Of(needed)}", cameraId, Problems.Of(
             StatusCodes.Status403Forbidden,
             Problems.TokenRightMissing,
             "This token lacks a right",

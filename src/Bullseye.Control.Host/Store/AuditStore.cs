@@ -5,8 +5,10 @@ namespace Bullseye.Control.Host.Store;
 
 /// <summary>What <see cref="AuditStore.List"/> is asked for. Every filter that is null is not applied.</summary>
 /// <param name="Actor">The id or the name of the actor, exactly.</param>
+/// <param name="AboutActorToo">Also the rows whose target the actor is.</param>
 /// <param name="BeforeId">The id of the last row of the previous page: the page continues below it.</param>
-public sealed record AuditQuery(DateTimeOffset? From, DateTimeOffset? To, string? Actor, string? Action, string? Outcome, string? CameraId, long? BeforeId, int Limit);
+public sealed record AuditQuery(DateTimeOffset? From, DateTimeOffset? To, string? Actor, string? Action, string? Outcome, string? CameraId, long? BeforeId, int Limit,
+    bool AboutActorToo = false);
 
 /// <summary>One row of the audit log.</summary>
 public sealed record StoredAudit(
@@ -115,7 +117,9 @@ public sealed class AuditStore(LogDatabase database)
 
         if (query.Actor is not null)
         {
-            where.Add("(actor_id = $actor OR actor_name = $actor COLLATE NOCASE)");
+            where.Add(query.AboutActorToo
+                ? "(actor_id = $actor OR actor_name = $actor COLLATE NOCASE OR target = $actor)"
+                : "(actor_id = $actor OR actor_name = $actor COLLATE NOCASE)");
             command.Parameters.AddWithValue("$actor", query.Actor);
         }
 

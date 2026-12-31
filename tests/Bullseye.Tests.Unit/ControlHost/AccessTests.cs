@@ -41,7 +41,8 @@ public class AccessTests
     /// <remarks>
     /// <c>GET network/ca.crt</c> (local CA, 2026-10-28): a phone opens it outside the app, with no session, to install the server's
     /// local CA. It is a public certificate and nothing else (the key stays in the key directory), only over HTTPS (plain HTTP is
-    /// redirected), and 404 when the server serves the user's own certificate.
+    /// redirected), and 404 when the server serves the user's own certificate. <c>GET network/ca.pem</c> is the same certificate as
+    /// text, for the program that calls the API: it has no session either, and needs the file before it can trust the server.
     /// </remarks>
     /// <remarks>
     /// <c>GET i18n/{locale}/{ns}.json</c>: the sign-in form needs its words before anyone is signed in. A catalog is the
@@ -50,6 +51,7 @@ public class AccessTests
     private static readonly string[] Open =
     [
         "GET api/v1/network/ca.crt",
+        "GET api/v1/network/ca.pem",
         "GET api/v1/session",
         "POST api/v1/session",
         "POST api/v1/setup",

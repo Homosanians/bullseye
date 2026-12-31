@@ -54,6 +54,7 @@ export default defineConfig({
         '**/mobile.spec.ts',
         '**/phoneLayout.spec.ts',
         '**/cases.spec.ts',
+        '**/apiTokens.spec.ts',
         '**/timelineRange.spec.ts',
         '**/gridZoomTouch.spec.ts',
         '**/logsPhone.spec.ts',

@@ -311,6 +311,8 @@ test('a user panel: a refusal keeps the choice and Save on', async () => {
   const form = await openUser(user, 'Admin');
   await user.click(within(form).getByRole('radio', { name: 'View only' }));
   await user.click(saveButton());
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Admin?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
 
   expect(await screen.findByText('There must be at least one active admin.')).toBeInTheDocument();
   expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();

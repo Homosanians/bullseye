@@ -142,7 +142,7 @@ export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 /** 429: too many failed sign-ins; `Retry-After` says when to try again. */
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
-/** A mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
+/** An access token not valid, revoked, expired, or sent where none is taken (401). The app never sends one. */
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 403: a working access token without the right the address asks for, whose name is in `right`. */
 export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-missing';
@@ -4398,23 +4398,6 @@ export interface ModeSettingsView {
   values: ModeSettingValues;
 }
 
-/** A mode token as it is listed: never its secret. `lastUsed` is null before it ever read or switched the mode. */
-export interface ModeToken {
-  id: string;
-  name: string;
-  /** The name of the admin who made it, as it was then. */
-  createdBy: string;
-  created: string;
-  lastUsed: string | null;
-}
-/** `POST modes/tokens`: the token just made and its secret, the one answer that holds it. */
-export interface ModeTokenCreated {
-  token: ModeToken;
-  secret: string;
-}
-/** The longest name of a mode token, in characters. */
-export const MODE_TOKEN_NAME_MAX = 60;
-
 /**
  * `POST modes/suggested`: where the perimeter is, as the filter editor's places: cameras on their
  * whole picture, and cameras in some of their zones (camera id → zone ids). One at least.
@@ -4430,7 +4413,7 @@ export interface SuggestedSetupResult {
 }
 
 export interface ApiRoutes {
-  /** Any signed-in user, or a mode token. */
+  /** Any signed-in user, or an access token that may see the mode. */
   'GET modes': Route<undefined, ModesView>;
   /** Admins (403). 404 for a mode that is not there. */
   'GET settings/modes/{modeId}': Route<undefined, ModeSettingsView>;
@@ -4442,12 +4425,6 @@ export interface ApiRoutes {
   'DELETE modes/active': Route<undefined, ModesView>;
   /** Admins (403). 168 known mode ids, or null for no schedule; 422 at `hours`. */
   'PUT modes/schedule': Route<{ hours: string[] | null }, ModesView>;
-  /** Admins (403). The mode tokens, oldest first, without their secrets. */
-  'GET modes/tokens': Route<undefined, { items: ModeToken[] }>;
-  /** Admins (403). Makes a token (201) and answers its secret, once. 422 at `name`: empty, too long, or taken. */
-  'POST modes/tokens': Route<{ name: string }, ModeTokenCreated>;
-  /** Admins (403). Revokes a token (204): it is refused from the next request on, and no longer listed. 404 for none. */
-  'DELETE modes/tokens/{tokenId}': Route<undefined, undefined>;
   /**
    * Admins (403). Set up as suggested: makes what is missing of Perimeter at night and Any person,
    * subscribes the caller, and sets automatic autotrack per mode where unset. 422 when nothing is
@@ -4464,10 +4441,85 @@ export const MODES_ROUTES = [
   'PUT modes/schedule',
   'GET settings/modes/{modeId}',
   'PUT settings/modes/{modeId}',
-  'GET modes/tokens',
-  'POST modes/tokens',
-  'DELETE modes/tokens/{tokenId}',
   'POST modes/suggested',
+] as const satisfies readonly RouteKey[];
+
+// ---------- Access tokens ----------
+
+/** What an access token may do, in the order it is listed. Pictures and names need `read`, switching the mode needs seeing it. */
+export const ACCESS_RIGHTS = ['read', 'images', 'names', 'see_mode', 'switch_mode'] as const;
+export type AccessRight = (typeof ACCESS_RIGHTS)[number];
+
+/** An access token as it is listed: never its key. */
+export interface AccessToken {
+  id: string;
+  name: string;
+  rights: AccessRight[];
+  /** The cameras it reads; null for all of them, later ones too, and for a token without `read`. */
+  cameras: string[] | null;
+  /** The name of the admin who made it, as it was then. */
+  createdBy: string;
+  /** Their id. */
+  createdById: string;
+  /** False while they are disabled: every request with it is refused until they are enabled again. */
+  makerActive: boolean;
+  created: string;
+  /** When it stops working; null for never. */
+  expires: string | null;
+  /** To the minute; null before its first use. */
+  lastUsed: string | null;
+  /** The token made to take its place; null while none was, and again once this one is given another end. */
+  replacedBy: string | null;
+  /** The last right it asked for and does not have, since the server started; null for none. */
+  refused: { right: AccessRight; at: string } | null;
+}
+
+/** A token just made and its key: the one answer that holds the key. */
+export interface AccessTokenCreated {
+  token: AccessToken;
+  key: string;
+}
+
+/** How long a token works: 30 or 365 days from now, or null for no end. */
+export type AccessTokenDays = 30 | 365 | null;
+
+/** A new token. `cameras` null is all of them, and `expiresInDays` null is no end: both are always sent. */
+export interface AccessTokenRequest {
+  name: string;
+  rights: AccessRight[];
+  cameras: string[] | null;
+  expiresInDays: AccessTokenDays;
+}
+
+/** When the token that is replaced stops. */
+export type OldTokenStops = 'now' | 'in24Hours';
+
+/** The longest name of an access token, in characters. */
+export const ACCESS_TOKEN_NAME_MAX = 60;
+
+export interface ApiRoutes {
+  /** Admins (403), as every route here. The tokens, oldest first, without their keys. */
+  'GET access-tokens': Route<undefined, { items: AccessToken[] }>;
+  /** Makes a token (201) and answers its key, once. 422 at `name`, `rights` or `cameras`. */
+  'POST access-tokens': Route<AccessTokenRequest, AccessTokenCreated>;
+  /** Gives a token another end, counted from now. 404 for none. */
+  'PUT access-tokens/{tokenId}/expiry': Route<{ expiresInDays: AccessTokenDays }, AccessToken>;
+  /** Makes a token in the place of another (201). The old one stops now, or in 24 hours at the latest and is marked (old). */
+  'POST access-tokens/{tokenId}/replacement': Route<
+    AccessTokenRequest & { oldStops: OldTokenStops },
+    AccessTokenCreated
+  >;
+  /** Revokes a token (204). 404 for none. */
+  'DELETE access-tokens/{tokenId}': Route<undefined, undefined>;
+}
+
+/** The routes of the access tokens. */
+export const ACCESS_TOKENS_ROUTES = [
+  'GET access-tokens',
+  'POST access-tokens',
+  'PUT access-tokens/{tokenId}/expiry',
+  'POST access-tokens/{tokenId}/replacement',
+  'DELETE access-tokens/{tokenId}',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes of people, events, audit, notifications, cases, network and time. */
@@ -5333,6 +5385,7 @@ export const ROUTES = [
   ...REPLAY_ROUTES,
   ...PHASE_1K_ROUTES,
   ...MODES_ROUTES,
+  ...ACCESS_TOKENS_ROUTES,
   ...FACE_COVERAGE_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
@@ -5387,6 +5440,8 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/snapshot',
   // The server's local CA as DER, for a phone to install: no session, 404 with the user's own certificate.
   'GET network/ca.crt',
+  // What a token opens, as an OpenAPI file: for whoever writes the program.
+  'GET access-tokens/openapi.json',
   // A plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
   'GET plates/reads/{id}/crop',
   'GET plates/reads/{id}/context',

@@ -50,7 +50,7 @@ public sealed class NoticeTextsTests
         Assert.Equal(("Front Gate is recording again", "The problem lasted 4 min, no footage lost.", "#/devices/gate"), (back.Title, back.Body, back.Path));
         Assert.Equal(("The recorder is not answering", "Since 1:05 PM. Recording may still be running.", "#/live"), (recorder.Title, recorder.Body, recorder.Path));
         Assert.Equal(("Storage needs attention", "The disk is full.", "#/settings/storage"), (storage.Title, storage.Body, storage.Path));
-        Assert.Equal(("An access token expires soon", "The access token Dashboard stops working on 1 November 2026.", "#/system"), (token.Title, token.Body, token.Path));
+        Assert.Equal(("An access token expires soon", "The access token Dashboard stops working on 1 November 2026.", "#/settings/api"), (token.Title, token.Body, token.Path));
     }
 
     private static BoxEvent Problem(string kind, EventSeverity severity, DateTimeOffset? end, params (string Key, string Value)[] data) =>

@@ -1,3 +1,5 @@
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Network;
@@ -39,9 +41,9 @@ public static class NetworkApi
         // notification. 404 when the server serves the user's own certificate, or none (behind a proxy).
         api.MapGet("network/ca.crt", (HttpContext context) =>
         {
-            if (context.RequestServices.GetService<ServingCertificate>()?.Authority is not { } authority)
+            if (LocalCa(context) is not { } authority)
             {
-                return Problems.Missing("The server's own certificate authority");
+                return NoLocalCa();
             }
 
             // Inline, not attachment: iOS Safari then offers the configuration profile instead of saving the file to Files.
@@ -52,11 +54,30 @@ public static class NetworkApi
         .AllowWithoutSession()
         .Produces(StatusCodes.Status200OK, contentType: CaContentType)
         .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // The same certificate as text, open for the same reason: curl and most programs read a CA only so.
+        api.MapGet("network/ca.pem", (HttpContext context) => LocalCa(context) is { } authority
+            ? Results.File(Encoding.ASCII.GetBytes(authority.ExportCertificatePem() + "\n"), CaTextContentType, CaTextFileName)
+            : NoLocalCa())
+        .WithName("DownloadLocalCaAsText").WithTags("Network")
+        .AllowWithoutSession()
+        .Produces(StatusCodes.Status200OK, contentType: CaTextContentType)
+        .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    private static X509Certificate2? LocalCa(HttpContext context) => context.RequestServices.GetService<ServingCertificate>()?.Authority;
+
+    private static IResult NoLocalCa() => Problems.Missing("The server's own certificate authority");
 
     /// <summary>The media type phones open as a CA certificate to install.</summary>
     public const string CaContentType = "application/x-x509-ca-cert";
 
     /// <summary>The name the CA is saved under.</summary>
     public const string CaFileName = "bullseye-ca.crt";
+
+    /// <summary>The media type of the CA as text: a browser saves it and does not offer to install it.</summary>
+    public const string CaTextContentType = "application/x-pem-file";
+
+    /// <summary>The name the CA is saved under as text.</summary>
+    public const string CaTextFileName = "bullseye-ca.pem";
 }

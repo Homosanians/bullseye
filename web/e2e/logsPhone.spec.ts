@@ -43,8 +43,8 @@ test('the sheet, "Select all actions" and "Load more" are 44 px targets', async 
     'Select all actions',
   );
   await expectTouchTarget(
-    page.getByRole('dialog', { name: 'Filters' }).getByRole('combobox', { name: 'User' }),
-    'The User filter',
+    page.getByRole('dialog', { name: 'Filters' }).getByRole('combobox', { name: 'Who' }),
+    'The Who filter',
   );
   await expectNoSidewaysScroll(page, '#/logs/audit sheet');
 });

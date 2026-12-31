@@ -4,12 +4,16 @@ import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cx } from './cx';
 import styles from './Modal.module.css';
+import { useOpeningPress } from './openingPress';
 import { useFocusTrap } from './useFocusTrap';
 
 export interface ModalProps {
   /** Words, or words with a `NameChip` when the title names a person ("Set a password for …"). */
   title: ReactNode;
-  /** Called on Escape, on the close button and on a press on the scrim. */
+  /**
+   * Called on Escape, on the close button and on a press on the scrim. It is a request: a dialog that holds what cannot be
+   * had again asks first (a `ConfirmDialog` over it) and stays until the answer.
+   */
   onClose: () => void;
   /**
    * Where the focus goes when the dialog opens. `content` (default): the first field
@@ -67,6 +71,7 @@ export function Modal({
       }
     }, 300);
   };
+  const isOpeningPress = useOpeningPress();
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(scrim, dialog, {
@@ -88,7 +93,7 @@ export function Modal({
       className={styles.scrim}
       data-testid="scrim"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !isOpeningPress(event)) onClose();
       }}
     >
       <div

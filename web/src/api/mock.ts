@@ -14,6 +14,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockModes } from './mockModes';
+import { createMockAccessTokens } from './mockAccessTokens';
 import { createMockPhase1f } from './mockPhase1f';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
@@ -28,6 +29,7 @@ import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
 import { rowEvent } from '../feed/feedRows';
 import {
+  type AccessRight,
   PROBLEM_CAMERA_SETTINGS_REFUSED,
   type PtzCapabilities,
   PROBLEM_ADOPTION_NOT_TESTED,
@@ -558,6 +560,10 @@ export interface MockControlPlane {
    * `PUT session/password` and `DELETE session` answers 403 `password-change-required` for them.
    */
   requirePasswordChange(userId: string, required?: boolean): void;
+  /** Has a program use an access token, as its first request that is let in does, for tests. */
+  useAccessToken(tokenId: string): void;
+  /** Has the program of an access token ask for a right the token does not have, for tests. */
+  refuseAccessToken(tokenId: string, right: AccessRight): void;
   /**
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
@@ -673,6 +679,15 @@ export interface MockOptions {
    */
   detection?: boolean;
   /**
+   * `demo` starts with an access token of each kind (`?tokens=demo`): in use, soon at its end, of the mode alone, expired. None unless asked.
+   * `team` adds a second administrator, `cleo`, with tokens of their own (`?tokens=team`).
+   */
+  accessTokens?: 'demo' | 'team';
+  /** A new access token is first used this many ms after it was made (`?tokenUsed=<ms>`), to see its dialog say so. */
+  accessTokenUsedAfterMs?: number;
+  /** Its program is refused the mode this many ms after it was made (`?tokenRefused=<ms>`). */
+  accessTokenRefusedAfterMs?: number;
+  /**
    * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
    * recording camera's does, instead of the moment the box was made.
    */
@@ -775,8 +790,23 @@ export function createMockControlPlane(
   /** The share token of the request being answered, from its `X-Bullseye-Share` header. */
   let shareToken: string | null = null;
   /** The routes of people, events, the audit log, notifications, cases, network, time. */
+  const accessTokens = createMockAccessTokens({
+    now,
+    me: () => phase1b.me(),
+    cameraIds: () => devices.map((device) => device.id),
+    makerActive: (userId) => phase1b.isActiveAdmin(userId),
+    log: (line) => {
+      phase1b.logToken(line);
+    },
+    demo: options.accessTokens ?? null,
+    usedAfterMs: options.accessTokenUsedAfterMs ?? null,
+    refusedAfterMs: options.accessTokenRefusedAfterMs ?? null,
+  });
   const phase1b = createMockPhase1b({
     now,
+    tokenLines: accessTokens.lines,
+    team: options.accessTokens === 'team',
+    onAdminGone: accessTokens.revokeMadeBy,
     cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
     shareToken: () => shareToken,
     adminPassword: MOCK_ADMIN_PASSWORD,
@@ -1532,6 +1562,7 @@ export function createMockControlPlane(
     ...phase1b.handlers,
     ...phase1j.handlers,
     ...modes.handlers,
+    ...accessTokens.handlers,
     ...phase1f.handlers,
     ...replay.handlers,
     ...phase1c.handlers,
@@ -2527,6 +2558,8 @@ export function createMockControlPlane(
     requirePasswordChange: (userId, required) => {
       phase1b.requirePasswordChange(userId, required);
     },
+    useAccessToken: accessTokens.use,
+    refuseAccessToken: accessTokens.refuse,
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);
     },
