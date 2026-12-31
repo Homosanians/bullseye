@@ -401,6 +401,9 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
     /// <summary>The network between the program and the server. While it is cut, whoever connects is hung up on.</summary>
     private sealed class Line : IDisposable
     {
+        /// <summary>The first byte of a pong on the line.</summary>
+        private const byte Pong = 0x8A;
+
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly List<TcpClient> _ends = [];
         private readonly Lock _gate = new();
@@ -436,7 +439,7 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
         /// <summary>How long after the request before it the last one was made.</summary>
         public TimeSpan BetweenTheLastTwo { get; private set; }
 
-        /// <summary>How many times the program has answered a ping: it sends nothing else while a stream is open.</summary>
+        /// <summary>How many of the server's pings the program has answered.</summary>
         public int Answers { get; private set; }
 
         /// <summary>All that came back over the line. The server sends its messages as they are, so an event's id can be read in it.</summary>
@@ -544,8 +547,9 @@ public sealed class IntegrationClientTests : IAsyncLifetime, IDisposable
                         BetweenTheLastTwo = Stopwatch.GetElapsedTime(_askedAt);
                         _askedAt = Stopwatch.GetTimestamp();
                     }
-                    else
+                    else if (part[0] == Pong && (part[1] & 0x7F) > 0)
                     {
+                        // An answer repeats what the ping held. The program also sends empty ones of itself, and they say nothing.
                         Answers++;
                     }
                 }
