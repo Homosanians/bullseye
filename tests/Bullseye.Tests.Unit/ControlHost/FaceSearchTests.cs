@@ -140,6 +140,15 @@ public sealed class FaceSearchTests
         Assert.Equal([EventOf(track)], await Found(host.Client, $"list={staff}"));
         Assert.Equal([EventOf(track)], await Found(watches, $"list={staff}"));
         Assert.Empty(await Found(live, $"list={staff}"));
+
+        // A list that is deleted is still in someone's address: it finds no more than it did.
+        HttpClient liveOfBoth = await UserAsync(host, ScopedUser.LiveOnly("both", "gate") with
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["faces"] = FeatureLevel.View, ["plates"] = FeatureLevel.View },
+        }, 105);
+        Assert.True(host.Services.GetRequiredService<ListStore>().Delete(staff));
+        Assert.Equal([EventOf(track)], await Found(host.Client, $"list={staff}"));
+        Assert.Empty(await Found(liveOfBoth, $"list={staff}"));
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
@@ -181,10 +182,10 @@ public sealed class FeatureAccessApiTests
     }
 
     /// <summary>
-    /// A shared filter of the face list "Staff" and the plate list "Banned", one match of each on the gate five minutes ago, and what each page
-    /// that reads a saved filter shows a person of them.
+    /// A shared filter of the face list "Staff" and the plate list "Banned", one match of each on the gate five minutes ago, both kept as critical by
+    /// the filter's urgency, and what each page that reads a saved filter shows a person of them.
     /// </summary>
-    private sealed record SharedLists(ControlHostFixture Host, string Filter, string Plate, string Face) : IAsyncDisposable
+    private sealed record SharedLists(ControlHostFixture Host, string Filter, string Faces, string Plate, string Face) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Host.DisposeAsync();
 
@@ -206,7 +207,13 @@ public sealed class FeatureAccessApiTests
                 return id;
             }
 
-            return new SharedLists(host, shared!.Id, Match("plate", plates), Match("face", faces));
+            var made = new SharedLists(host, shared!.Id, faces, Match("plate", plates), Match("face", faces));
+            foreach (string id in new[] { made.Plate, made.Face })
+            {
+                host.Services.GetRequiredService<VerdictStore>().Note(id, new StoredVerdict(new RuleVerdict(NoticeLevel.Critical, true), [shared.Id], [shared.Id]));
+            }
+
+            return made;
         }
 
         /// <summary>Asserts that every page shows the person the plate's match, the face's, both or neither, and explains each as it shows it.</summary>
@@ -226,6 +233,8 @@ public sealed class FeatureAccessApiTests
             {
                 (_, JsonElement explained) = await SendAsync(client, HttpMethod.Get, $"events/{id}/explain?filter={Filter}");
                 Assert.Equal((id, matched ? "matched" : "not_matched"), (id, explained.GetProperty("conditions")[0].GetProperty("state").GetString()));
+                // The urgency is of the match: said with it, or it would say what the condition does not.
+                Assert.Equal((id, matched ? "critical" : "normal"), (id, explained.GetProperty("urgency").GetString()));
             }
         }
     }
@@ -259,6 +268,22 @@ public sealed class FeatureAccessApiTests
         }, 41);
 
         await shared.ShowsAsync(live, plate: true, face: false);
+    }
+
+    [Fact]
+    public async Task Deleting_a_list_shows_its_old_matches_to_no_one_who_was_not_shown_them_before()
+    {
+        // The events and the filter keep the list's id. Whose it was is not known any more, so every module with lists has to allow it.
+        await using SharedLists shared = await SharedLists.StartAsync();
+        IReadOnlyDictionary<string, FeatureLevel> both = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.View, ["faces"] = FeatureLevel.View };
+        (HttpClient live, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.LiveOnly("live", "gate", "yard") with { Features = both }, 41);
+        (HttpClient watches, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.ViewOnly("watches", "gate", "yard") with { Features = both }, 42);
+
+        Assert.True(shared.Host.Services.GetRequiredService<ListStore>().Delete(shared.Faces));
+
+        await shared.ShowsAsync(live, plate: true, face: false);
+        await shared.ShowsAsync(watches, plate: true, face: true);
+        await shared.ShowsAsync(shared.Host.Client, plate: true, face: true);
     }
 
     [Fact]

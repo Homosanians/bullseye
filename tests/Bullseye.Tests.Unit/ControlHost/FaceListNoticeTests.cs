@@ -707,6 +707,27 @@ public sealed class FaceListNoticeTests
     }
 
     [Fact]
+    public async Task A_retry_of_a_match_of_a_list_deleted_since_is_not_sent_to_someone_who_lost_the_recordings()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord user = Viewer(services, "watched", FeatureLevel.View, FeatureLevel.View);
+        Subscribe(services, user.Id, box.Filter, box.Walk.Host.Time.GetUtcNow());
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Retry;
+        await FaceAsync(box, mode: "home");
+        int Told() => box.Walk.Push.Calls.Count(call => call.UserId == user.Id);
+        Assert.Equal(1, Told());
+
+        services.GetRequiredService<AccountStore>().UpdateUser(user.Id, new UserChange(Permissions: PermissionRules.Preset(AccessLevel.LiveOnly)));
+        Assert.True(services.GetRequiredService<ListStore>().Delete(box.List));
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Sent;
+        box.Walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+
+        Assert.Equal(1, Told());
+    }
+
+    [Fact]
     public async Task A_hidden_lists_match_is_not_told_through_another_branch_of_the_filter()
     {
         // "On the door, or on Banned": the face passes by the camera, but its notice would name the person.
