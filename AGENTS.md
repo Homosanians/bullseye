@@ -34,6 +34,8 @@ If `AGENTS.local.md` stands next to this file, read it too. It holds one person'
 - What a module makes stays the module's. It comes in through the module's manifest, says which module it is from, stands
   in that module's own group under its own name, and is renamed and deleted where the module keeps it. It never passes
   for something a person made or for a part of the core. The core never names a module to make room for it.
+- What one module can do is checked for every module of its kind. A gap is built, or reported.
+- A screen that says something is broken offers the way to repair it.
 
 ## Never
 

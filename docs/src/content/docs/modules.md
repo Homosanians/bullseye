@@ -186,8 +186,24 @@ they are listed under:
 - **`filterGroup` needs manifest schema 2.** The schema is `src/Bullseye.Contracts/module.schema.json`.
 
 The API gives each filter its `module` and its `group`. A module's filter cannot be renamed or
-deleted through the filters API (409, `module-filter`): that is done through its list. Its name has
-to be unique only within its module.
+deleted through the filters API (409, `module-filter`): that is done through its list. Nor can it let
+go of its list (422 at `conditions`). Its name has to be unique only within its module.
 
 While a module is off the lists of filters leave out its filters and its group, and its filters notify
 no one. The same goes for a module that is not in this build or whose manifest did not pass.
+
+## For developers: a module's filter conditions
+
+Each kind in `contributes.filterConditions` needs a card in the filter editor. A test
+(`web/src/modules/contributionsGuard.test.ts`) reads every manifest and fails for a kind without one.
+
+- **`list_match` needs no card of the module's own.** One card, **On a list**, shows the lists of every
+  module that declares it. The module answers `GET {its API prefix}/lists` with
+  `{ "items": [{ "id": "…", "name": "…" }] }`; anything more in an item is the module's own business.
+  They are shown under the `filterGroup`'s label, and its `route` is where a user without a list is led
+  to make one.
+- **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.
+- **Access comes from `userAccess`.** A reader who may not view the module finds none of its lists in a
+  shared filter and is told of none, while the rest of the filter works for them.
+- **A match's break** is the list's own, then the setting named in `tier2.listCooldown`, then the
+  camera's `notifications.break_time`.
