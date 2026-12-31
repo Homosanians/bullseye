@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../api/context';
 import type { AccessToken, AccessTokenCreated } from '../../../api/types';
 import { Button } from '../../../components/Button';
+import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { CopyButton } from '../../../components/CopyButton';
 import { FactList, FactRow } from '../../../components/FactRow';
 import { Group, Groups } from '../../../components/Grouping';
@@ -53,19 +54,24 @@ function useFirstUse(id: string, onUsed: (tokens: AccessToken[]) => void): boole
 }
 
 /**
- * The key, once. It is held here alone, and closing the dialog drops it: Bullseye keeps only what it needs to know the key again,
- * so nobody can be shown it a second time. The command to try it with names the key and does not hold it, for a command is
+ * The key, once. Closing the dialog drops the only copy there is: Bullseye keeps only what it needs to know the key again, so
+ * nobody can be shown it a second time. So until it is safe, copied or in use, every way of closing asks first. The command to try it with names the key and does not hold it, for a command is
  * passed on and kept in a shell's history.
  */
 export function TokenKeyDialog({
   created,
   address,
+  safe,
+  onCopied,
   onUsed,
   onClose,
 }: {
   created: AccessTokenCreated;
   /** Where programs call. */
   address: string;
+  /** Somebody has the key: it was copied, or its program has called. */
+  safe: boolean;
+  onCopied: () => void;
   /** The tokens as they were read when it was first used. */
   onUsed: (tokens: AccessToken[]) => void;
   onClose: () => void;
@@ -74,59 +80,81 @@ export function TokenKeyDialog({
   const key = useRef<HTMLElement>(null);
   const line = useRef<HTMLElement>(null);
   const used = useFirstUse(created.token.id, onUsed);
+  const [asking, setAsking] = useState(false);
+  const close = () => {
+    if (safe) onClose();
+    else setAsking(true);
+  };
   // A command, the same in every language.
   const command = `curl -H "Authorization: Bearer TOKEN" ${address}/me`;
   return (
-    <Modal title={t('accessTokens.keyTitle', { name: created.token.name })} onClose={onClose}>
-      <Groups>
-        <Group>
-          <p className={styles.lead}>{t('accessTokens.keyOnce')}</p>
-          <code ref={key} className={styles.key} translate="no">
-            {created.key}
-          </code>
-          <div>
-            <CopyButton
-              variant="primary"
-              text={created.key}
-              target={key}
-              aria-label={t('accessTokens.copyKey')}
-            />
-          </div>
-        </Group>
-        <Group label={t('accessTokens.tryIt')}>
-          <div className={styles.line}>
-            <code ref={line} className={styles.code} translate="no">
-              {command}
+    <>
+      <Modal title={t('accessTokens.keyTitle', { name: created.token.name })} onClose={close}>
+        <Groups>
+          <Group>
+            <p className={styles.lead}>{t('accessTokens.keyOnce')}</p>
+            <code ref={key} className={styles.key} translate="no">
+              {created.key}
             </code>
-            <CopyButton text={command} target={line} aria-label={t('accessTokens.copyCommand')} />
-          </div>
-        </Group>
-        <FactList label={t('accessTokens.firstUse')}>
-          {used ? (
-            <FactRow
-              icon={Check}
-              tone="success"
-              mark={t('accessTokens.worksMark')}
-              label={t('accessTokens.works')}
-              value={t('accessTokens.usedNow')}
-            />
-          ) : (
-            <FactRow
-              icon={Clock}
-              tone="muted"
-              mark={t('accessTokens.waitingMark')}
-              label={t('accessTokens.waiting')}
-              value=""
-            />
-          )}
-        </FactList>
-      </Groups>
-      <Status className="sr-only">{used ? t('accessTokens.works') : null}</Status>
-      <ModalActions>
-        <Button block onClick={onClose}>
-          {t('accessTokens.done')}
-        </Button>
-      </ModalActions>
-    </Modal>
+            <div>
+              <CopyButton
+                variant="primary"
+                text={created.key}
+                target={key}
+                aria-label={t('accessTokens.copyKey')}
+                onCopied={onCopied}
+              />
+            </div>
+          </Group>
+          <Group label={t('accessTokens.tryIt')}>
+            <div className={styles.line}>
+              <code ref={line} className={styles.code} translate="no">
+                {command}
+              </code>
+              <CopyButton text={command} target={line} aria-label={t('accessTokens.copyCommand')} />
+            </div>
+          </Group>
+          <FactList label={t('accessTokens.firstUse')}>
+            {used ? (
+              <FactRow
+                icon={Check}
+                tone="success"
+                mark={t('accessTokens.worksMark')}
+                label={t('accessTokens.works')}
+                value={t('accessTokens.usedNow')}
+              />
+            ) : (
+              <FactRow
+                icon={Clock}
+                tone="muted"
+                mark={t('accessTokens.waitingMark')}
+                label={t('accessTokens.waiting')}
+                value=""
+              />
+            )}
+          </FactList>
+        </Groups>
+        <Status className="sr-only">{used ? t('accessTokens.works') : null}</Status>
+        <ModalActions>
+          <Button block onClick={close}>
+            {t('accessTokens.done')}
+          </Button>
+        </ModalActions>
+      </Modal>
+      {asking && !safe && (
+        <ConfirmDialog
+          title={t('accessTokens.closeTitle')}
+          cancelLabel={t('accessTokens.keepOpen')}
+          confirmLabel={t('accessTokens.closeAnyway')}
+          destructive
+          onCancel={() => {
+            setAsking(false);
+          }}
+          onConfirm={onClose}
+        >
+          {t('accessTokens.onlyOnce')}
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

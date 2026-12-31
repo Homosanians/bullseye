@@ -71,6 +71,12 @@ interface OpenForm {
   replaces: AccessToken | null;
 }
 
+/** A key as the server gave it, and whether somebody has it now: it was copied, or its program has called. */
+interface MadeKey {
+  created: AccessTokenCreated;
+  safe: boolean;
+}
+
 /**
  * Settings › API: the access tokens programs use Bullseye with, each opening its panel, and what a program needs to begin. For
  * administrators only; the section is not in anyone else's settings, and the server refuses the calls anyway.
@@ -80,6 +86,7 @@ export function ApiSection({
   devices,
   devicesFailure,
   onDocked,
+  onKeyHeld,
   address = integrationAddress(),
 }: {
   /** What the address asks for after its `?`: a program's link opens the form filled in. */
@@ -89,6 +96,8 @@ export function ApiSection({
   devicesFailure: string | null;
   /** Whether a panel stands beside the page now: the whole page then leaves its width free. */
   onDocked: (docked: boolean) => void;
+  /** Whether leaving the section now would lose a key: one is being made, or stands here and nobody has it yet. */
+  onKeyHeld: (held: boolean) => void;
   /** Where programs call. */
   address?: string;
 }) {
@@ -106,8 +115,24 @@ export function ApiSection({
   const [failed, setFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [form, setForm] = useState<OpenForm | null>(null);
-  /** The key just made, held here alone until its dialog is closed. */
-  const [made, setMade] = useState<AccessTokenCreated | null>(null);
+  /** How many tokens the server is being asked for: a form can be closed before its answer. */
+  const [asked, setAsked] = useState(0);
+  /** The keys just made, held here alone, each until its dialog is closed; shown one after the other. */
+  const [made, setMade] = useState<MadeKey[]>([]);
+  const shownKey = made[0];
+  const held = asked > 0 || made.some((key) => !key.safe);
+  useEffect(() => {
+    onKeyHeld(held);
+    return () => {
+      onKeyHeld(false);
+    };
+  }, [held, onKeyHeld]);
+  /** Somebody has this token's key. */
+  const setSafe = (id: string) => {
+    setMade((all) =>
+      all.map((key) => (key.created.token.id === id ? { ...key, safe: true } : key)),
+    );
+  };
   const title = t('accessTokens.title');
 
   // The latest read wins: an answer that comes after a newer one was asked for says what no longer holds.
@@ -136,7 +161,7 @@ export function ApiSection({
   const linked = draftOfLink(query);
   const link = linked === null ? null : query;
   const [taken, setTaken] = useState<string | null>(null);
-  if (link !== taken && made === null) {
+  if (link !== taken && shownKey === undefined) {
     setTaken(link);
     if (link !== null && linked !== null) setForm({ id: link, begin: linked, replaces: null });
   }
@@ -309,26 +334,40 @@ export function ApiSection({
           onClose={() => {
             setForm(null);
           }}
+          onAsked={() => {
+            setAsked((count) => count + 1);
+          }}
           onMade={(created) => {
-            setForm(null);
-            setMade(created);
+            setAsked((count) => count - 1);
+            setMade((all) => [...all, { created, safe: false }]);
+            // Only this form: it may have been closed, and another one opened since.
+            setForm((shown) => (shown === form ? null : shown));
             // Its panel was of a token that now stops, or is gone.
             if (form.replaces !== null) setOpenId(null);
             read();
           }}
-          onFailed={read}
+          onFailed={() => {
+            setAsked((count) => count - 1);
+            read();
+          }}
         />
       )}
-      {made && (
+      {shownKey && (
         <TokenKeyDialog
-          created={made}
+          key={`key-${shownKey.created.token.id}`}
+          created={shownKey.created}
           address={address}
+          safe={shownKey.safe}
+          onCopied={() => {
+            setSafe(shownKey.created.token.id);
+          }}
           onUsed={(listed) => {
             latest.current += 1;
             setTokens(listed);
+            setSafe(shownKey.created.token.id);
           }}
           onClose={() => {
-            setMade(null);
+            setMade((all) => all.slice(1));
           }}
         />
       )}

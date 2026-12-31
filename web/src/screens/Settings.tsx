@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
@@ -103,9 +104,9 @@ interface Leaving {
   to: string;
   /**
    * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
-   * `users`: the open user panel's.
+   * `users`: the open user panel's; `key`: an access token's key that nobody has yet.
    */
-  what: 'camera' | 'global' | 'users' | 'table';
+  what: 'camera' | 'global' | 'users' | 'table' | 'key';
 }
 
 /**
@@ -115,6 +116,7 @@ interface Leaving {
  * `#/settings` is the menu as a page of its own; on a wide screen it shows General.
  */
 export function Settings({ path = '' }: Partial<ScreenProps>) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const { where, query: addressQuery, asks } = splitPath(path);
   const [sectionId = '', sub = '', third = '', fourth = ''] = where.split('/');
@@ -147,6 +149,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [usersDirty, setUsersDirty] = useState(false);
   /** An access token's panel stands beside the page. */
   const [apiDocked, setApiDocked] = useState(false);
+  /** An access token is being made, or its key stands on the page and nobody has it yet. */
+  const [keyHeld, setKeyHeld] = useState(false);
+  /** Where the person said to go without the key. The other questions are still asked on the way. */
+  const letKeyGo = useRef<string | null>(null);
   const [tableDirty, setTableDirty] = useState(0);
   /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
@@ -329,6 +335,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     guard.current = {
       allow: (to) => {
+        const letGo = letKeyGo.current === to;
+        letKeyGo.current = null;
+        if (keyHeld && !letGo && !to.startsWith(`${areaHref('settings')}/api`)) {
+          setLeaving({ to, what: 'key' });
+          return false;
+        }
         if (cameraDirty > 0 && openCamera !== null && to !== openCamera) {
           setLeaving({ to, what: 'camera' });
           return false;
@@ -348,7 +360,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
+      dirty: () => keyHeld || cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
     };
   });
   useEffect(() => {
@@ -390,12 +402,13 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const ownBar = section?.id === 'intelligence' && !searching;
 
   function content() {
-    if ((searching || needsGlobal) && global.settings === null) {
-      return <ScopeLoading scope={global} />;
-    }
+    const waits = (searching || needsGlobal) && global.settings === null;
+    // A key nobody has yet lives in its section alone, so the section stays while the settings are read again.
+    if (waits && !keyHeld) return <ScopeLoading scope={global} />;
     return (
       <>
-        {searching && (
+        {waits && <ScopeLoading scope={global} />}
+        {searching && !waits && (
           <SearchResults
             text={query}
             search={search}
@@ -419,14 +432,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel and the Intelligence page (its camera layers' edits): hidden, not closed, so their
-         * unsaved edits stay. The wrapper keeps them in place.
+         * panel, the Intelligence page (its camera layers' edits) and a key that nobody has yet: hidden,
+         * not closed, so their unsaved edits and the key stay. The wrapper keeps them in place.
          */}
-        <div hidden={searching} className={styles.page}>
+        <div hidden={searching || waits} className={styles.page}>
           {(!searching ||
             section?.id === 'cameras' ||
             section?.id === 'users' ||
-            section?.id === 'intelligence') &&
+            section?.id === 'intelligence' ||
+            keyHeld) &&
             page()}
         </div>
       </>
@@ -496,6 +510,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 devices={devices}
                 devicesFailure={devicesFailure}
                 onDocked={setApiDocked}
+                onKeyHeld={setKeyHeld}
               />
             </Suspense>
             {/* Not among what comes later: a search that leads to a limit finds its row at once. */}
@@ -626,7 +641,25 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           )}
         </div>
       </SettingsLayout>
-      {leaving && (
+      {leaving?.what === 'key' && keyHeld && (
+        <ConfirmDialog
+          title={t('accessTokens.leaveTitle')}
+          cancelLabel={t('accessTokens.stay')}
+          confirmLabel={t('accessTokens.leaveAnyway')}
+          destructive
+          onCancel={() => {
+            setLeaving(null);
+          }}
+          onConfirm={() => {
+            setLeaving(null);
+            letKeyGo.current = leaving.to;
+            navigate(leaving.to);
+          }}
+        >
+          {t('accessTokens.onlyOnce')}
+        </ConfirmDialog>
+      )}
+      {leaving && leaving.what !== 'key' && (
         <ConfirmDialog
           title={
             leaving.what === 'camera'

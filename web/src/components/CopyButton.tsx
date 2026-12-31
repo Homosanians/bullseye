@@ -82,7 +82,7 @@ export async function copyText(text: string, target?: HTMLElement | null): Promi
 export function useCopy(
   text: string | (() => string),
   target?: RefObject<HTMLElement | null>,
-): { result: CopyResult | null; copy: () => Promise<void> } {
+): { result: CopyResult | null; copy: () => Promise<CopyResult> } {
   const [result, setResult] = useState<CopyResult | null>(null);
   const [press, setPress] = useState(0);
   useEffect(() => {
@@ -99,6 +99,7 @@ export function useCopy(
     setResult(ended);
     // A second press inside the moment starts the moment again.
     setPress((count) => count + 1);
+    return ended;
   }
   return { result, copy };
 }
@@ -160,6 +161,8 @@ export interface CopyButtonProps {
   /** A copy icon alone (`Button icon`); it turns into a check for the moment. */
   icon?: boolean;
   className?: string;
+  /** The text is on the clipboard. Not called when the browser would not copy and the person has to. */
+  onCopied?: () => void;
 }
 
 /**
@@ -176,6 +179,7 @@ export function CopyButton({
   variant = 'secondary',
   icon = false,
   className,
+  onCopied,
 }: CopyButtonProps) {
   const { result, copy } = useCopy(text, target);
   const spoken = result === null ? null : COPY_WORDS[result];
@@ -187,7 +191,11 @@ export function CopyButton({
         className={className}
         aria-label={name ?? label}
         title={icon ? (result === 'select' ? COPY_WORDS.select : label) : undefined}
-        onClick={() => void copy()}
+        onClick={() => {
+          void copy().then((ended) => {
+            if (ended === 'copied') onCopied?.();
+          });
+        }}
       >
         <CopyFace result={result} icon={icon}>
           {icon ? <Icon icon={Copy} /> : label}

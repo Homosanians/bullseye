@@ -57,6 +57,7 @@ afterEach(() => {
   setBoxFormat(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 test('a new token may only read at first, on every camera, for a year, and needs a name', async () => {
@@ -445,6 +446,12 @@ async function made(user = userEvent.setup(), over?: (fetch: Fetch) => Fetch) {
   return { ...drawn, user, dialog: await screen.findByRole('dialog', { name: KEY_DIALOG }) };
 }
 
+/** Presses Copy, and waits until the browser has it on the clipboard. */
+async function copyKey(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
+  await within(dialog).findByText('Copied', { ignore: '[aria-hidden]' });
+}
+
 /** A press beside the dialog that is on top, as the pointer's first click or as the second half of a double one. */
 const pressBeside = (detail = 1) => {
   fireEvent.mouseDown(screen.getAllByTestId('scrim').at(-1) as HTMLElement, { detail });
@@ -549,7 +556,7 @@ test('copying the command is not copying the key', async () => {
 
 test('once copied, it closes at once', async () => {
   const { user, dialog } = await made();
-  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
+  await copyKey(user, dialog);
   pressBeside();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -608,8 +615,10 @@ test('leaving the section with a key nobody copied asks, and Stay keeps it', asy
 
 test('a key that was copied holds nobody on the page', async () => {
   const { user, dialog } = await made();
-  await user.click(within(dialog).getByRole('button', { name: 'Copy token' }));
-  expect(unload()).toBe(false);
+  await copyKey(user, dialog);
+  await waitFor(() => {
+    expect(unload()).toBe(false);
+  });
   await go('#/settings/users');
   expect(window.location.hash).toBe('#/settings/users');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -662,7 +671,7 @@ test('two tokens made at once show their keys one after the other', async () => 
   await release();
   for (const name of ['Porch light', 'Hall light']) {
     const key = await screen.findByRole('dialog', { name: `Token for ${name}` });
-    await user.click(within(key).getByRole('button', { name: 'Copy token' }));
+    await copyKey(user, key);
     await user.click(within(key).getByRole('button', { name: 'Done' }));
   }
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -675,5 +684,7 @@ test('once the token could not be made, nothing holds the page', async () => {
   await user.type(nameField(form), 'Gate opener');
   await user.click(create(form));
   await within(form).findByText(/with this name exists/);
-  expect(unload()).toBe(false);
+  await waitFor(() => {
+    expect(unload()).toBe(false);
+  });
 });

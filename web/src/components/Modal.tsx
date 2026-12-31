@@ -9,7 +9,10 @@ import { useFocusTrap } from './useFocusTrap';
 export interface ModalProps {
   /** Words, or words with a `NameChip` when the title names a person ("Set a password for …"). */
   title: ReactNode;
-  /** Called on Escape, on the close button and on a press on the scrim. */
+  /**
+   * Called on Escape, on the close button and on a press on the scrim. It is a request: a dialog that holds what cannot be
+   * had again asks first (a `ConfirmDialog` over it) and stays until the answer.
+   */
   onClose: () => void;
   /**
    * Where the focus goes when the dialog opens. `content` (default): the first field
@@ -88,7 +91,8 @@ export function Modal({
       className={styles.scrim}
       data-testid="scrim"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        // The second half of a double-click on what opened the dialog lands here: it was not meant for the dialog.
+        if (event.target === event.currentTarget && event.detail < 2) onClose();
       }}
     >
       <div

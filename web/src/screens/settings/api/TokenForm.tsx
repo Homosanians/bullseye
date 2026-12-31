@@ -151,6 +151,7 @@ export function TokenForm({
   devices,
   devicesFailure,
   onClose,
+  onAsked,
   onMade,
   onFailed,
 }: {
@@ -162,6 +163,8 @@ export function TokenForm({
   devices: readonly Device[] | null;
   devicesFailure: string | null;
   onClose: () => void;
+  /** The server is asked for a token now; `onMade` or `onFailed` follows, also when the form is closed meanwhile. */
+  onAsked: () => void;
   /** Also when the form was closed while it was being made: this answer is the only one with the key. */
   onMade: (created: AccessTokenCreated) => void;
   /** Refused, or the answer was lost: then there may be a token all the same. */
@@ -196,6 +199,7 @@ export function TokenForm({
     setBusy(true);
     setNameError(undefined);
     failures.succeed(FAILURE);
+    onAsked();
     const request = { ...draft, name: draft.name.trim(), cameras };
     const made =
       replaces === null
