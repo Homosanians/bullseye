@@ -184,6 +184,7 @@ import {
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
+import { ListConditionSpecimen } from './ListConditionSpecimen';
 import {
   ModeConditionSpecimen,
   ModeFiltersSpecimen,
@@ -924,6 +925,7 @@ export function DesignSystemPage() {
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
         <ModeConditionPattern />
+        <ListConditionPattern />
         <ModeFiltersPattern />
         <SuggestedSetupPattern />
         <ApiTokensPattern />
@@ -4346,6 +4348,18 @@ function ModeConditionPattern() {
       rule="A filter's Mode card (patterns/filters.md, What): after the Schedule, always on the page, a tick per mode (Home, Away) in a CheckboxTree under All modes, Any or Any of these on the title line. Nothing ticked is no condition, any mode; one or more is the condition, which matches the mode the event started in (an event keeps it after a switch). All modes is not the same as none: events from before modes existed have no mode and match no tick. No Only | All except. Don't: Mode drawn as hours."
     >
       <ModeConditionSpecimen />
+    </Block>
+  );
+}
+
+function ListConditionPattern() {
+  return (
+    <Block
+      id="list-condition"
+      title="Filters: On a list"
+      rule="A filter's On a list card (patterns/filters.md, What): one card for every module with lists, drawn by the core. A block row per module, labelled with its group's label, its lists a CheckboxTree, any of those ticked. A module with none yet has an EmptyState that opens the page they are made on; lists that could not be read say so with Try again; a list I am not shown is kept and counted. A list's own filter shows its list ticked and locked. Don't: a list card per module; a condition a module offers with no card."
+    >
+      <ListConditionSpecimen />
     </Block>
   );
 }

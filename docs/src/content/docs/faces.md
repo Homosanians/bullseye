@@ -353,8 +353,11 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   someone on the list is seen; off, you are not, and everyone else still is. It saves at once.
   Whoever made the list starts with it on. The channels and a pause are in the filter; a filter you
   leave and follow again later starts with the usual ones. How often you are told is the list's own
-  break, below. A list whose filter was deleted in an earlier version notifies no one, and its card
-  says so.
+  break, below.
+- **A list whose filter was deleted gets it back** the next time Bullseye starts, with no followers:
+  turn **Notify me** on again. Until then the card says that the list notifies no one.
+- **Any other filter can use the list too,** under **Add condition**, **On a list**, together with the
+  lists of other modules: see [Lists and plates in a filter](./plates.md#lists-and-plates-in-a-filter).
 - **A list's break between pushes** is under **Change break** in the card's menu: see
   [When a face list notifies](#when-a-face-list-notifies).
 - **Lists are not ranked.** A person on two lists is matched on both, and each list's filter

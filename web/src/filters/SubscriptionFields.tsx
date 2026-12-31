@@ -53,6 +53,7 @@ export function SubscriptionFields({
   draft,
   urgency,
   mayGoQuieter = true,
+  lists = false,
   onChange,
   pausedUntil,
   errors,
@@ -62,6 +63,8 @@ export function SubscriptionFields({
   urgency: NoticeLevel;
   /** False for an administrator's mandatory subscription: never quieter than the filter. */
   mayGoQuieter?: boolean;
+  /** The filter asks for lists, whose matches keep their list's break: said under this one. */
+  lists?: boolean;
   onChange: (draft: NotifyDraft) => void;
   /** The pause as stored, for its words. */
   pausedUntil: string | null;
@@ -102,6 +105,7 @@ export function SubscriptionFields({
         label={t('filters.notify.breakLabel')}
         info={t('filters.notify.breakInfo')}
         error={errors.breakSeconds}
+        note={lists ? t('filters.notify.breakLists') : undefined}
       >
         {(ids) => (
           // Presets, the camera's default first, so the empty value reads whole.

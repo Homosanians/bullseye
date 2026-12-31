@@ -117,11 +117,10 @@ public static class ExplainEventApi
             return notViewed;
         }
 
-        // Its faces are checked only on a camera whose faces the viewer may read.
+        // Its faces are checked only on a camera whose faces the viewer may read, and its lists only when they may view them.
         (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices), events: events);
-        IReadOnlyList<ConditionExplained> lines = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(stored.Conditions, viewer, cameras) is { } conditions
-            ? FilterExplain.Check(conditions, read, box)
-            : [];
+        Filter asRead = Modules.FilterReading.For(context.RequestServices, stored, viewer, cameras);
+        IReadOnlyList<ConditionExplained> lines = asRead.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];
         Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);
 
         Dictionary<string, string?> users = [];
@@ -144,7 +143,11 @@ public static class ExplainEventApi
                 row.Reason is { } why ? new ExplainReasonModel(why.Code, why.Since, why.Limit) : null)),
         ];
 
+        // The verdict was worked out with every list and face in view. Said to someone from whom one is hidden, a critical one would tell the match
+        // the conditions above do not, so it is said only of an event the filter passes as they read it. An admin is hidden nothing, and is told what
+        // was decided at the time, whatever the filter asks now.
         StoredVerdict verdict = verdicts.Find(e.Id) ?? StoredVerdict.None;
+        bool critical = verdict.Critical.Contains(stored.Id, StringComparer.Ordinal) && (admin || asRead.Passes(read, FilterReader.Admin, box));
         return Results.Ok(new ExplainEventModel(
             e.Id,
             FiltersApi.Model(stored, FiltersApi.ViewingOf(viewer, cameras, zones, groups)),
@@ -153,7 +156,7 @@ public static class ExplainEventApi
             [.. lines.Select(line => new ExplainConditionModel(line.Index, line.Kind, StateName(line.State), line.Score,
                 line.ZonesEntered is { } entered ? [.. entered.Select(zone => zoneNames.GetValueOrDefault(zone, "A removed zone"))] : null, line.Value, line.Word))],
             noticed,
-            verdict.Critical.Contains(stored.Id, StringComparer.Ordinal) ? "critical" : "normal",
+            critical ? "critical" : "normal",
             verdict.Verdict.KeepsFootage));
     }
 

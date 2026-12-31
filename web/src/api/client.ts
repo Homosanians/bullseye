@@ -91,6 +91,7 @@ import {
   isPlateListMember,
   isPlateListMembersResponse,
   isPlateListsResponse,
+  isModuleListsResponse,
   isPlateReadsPage,
   isReindexJob,
   isReindexJobsPage,
@@ -231,6 +232,7 @@ import type {
   ModuleDataInfo,
   ModuleInfo,
   PlateList,
+  ModuleList,
   PlateListMember,
   PlateReadsPage,
   PlateReadsQuery,
@@ -964,6 +966,8 @@ export interface ApiClient {
   stopModuleModels(moduleId: string): Promise<void>;
   getTier2Backlog(): Promise<Tier2Backlog>;
   listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
+  /** The lists of a module that declares `list_match`, read under its own API prefix. */
+  listModuleLists(module: Pick<ModuleInfo, 'apiPrefix'>): Promise<ModuleList[]>;
   listPlateLists(): Promise<PlateList[]>;
   createPlateList(request: SavePlateListRequest): Promise<PlateList>;
   savePlateList(listId: string, request: SavePlateListRequest): Promise<PlateList>;
@@ -1350,6 +1354,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET tier2/backlog': isTier2Backlog,
   'GET plates/reads': isPlateReadsPage,
   'GET plates/lists': isPlateListsResponse,
+  'GET {module}/lists': isModuleListsResponse,
   'POST plates/lists': isPlateList,
   'PUT plates/lists/{id}': isPlateList,
   'DELETE plates/lists/{id}': null,
@@ -2493,6 +2498,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const asked = new URLSearchParams(queryOf(single));
       for (const object of objects ?? []) asked.append('object', object);
       return call('GET plates/reads', null, undefined, asked);
+    },
+    async listModuleLists(module) {
+      // A prefix is one section of the API ("/api/v1/plates"), as the manifest's schema has it.
+      const section = module.apiPrefix.replace(/^\/api\/v1\//, '');
+      return (await call('GET {module}/lists', section, undefined)).items;
     },
     async listPlateLists() {
       return (await call('GET plates/lists', null, undefined)).items;

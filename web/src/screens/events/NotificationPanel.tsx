@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import {
   NOTICE_LEVELS,
@@ -18,6 +19,7 @@ import { usePanelDocks } from '../../components/useMediaQuery';
 import { useSaveFailures } from '../../components/saveFailure';
 import { PanelRow, SwitchRow } from '../../filters/SettingRows';
 import { CHANNEL_WORDS, CRITICAL_KEEPS_ONE, MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
+import { asksForLists } from '../../filters/filterDraft';
 import { refusalWords } from '../../filters/problems';
 import { filterHref } from './eventsAddress';
 import {
@@ -93,6 +95,7 @@ export function NotificationPanel({
   onFlip: (on: boolean) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const docks = usePanelDocks();
   const tested = useConfirmation();
@@ -309,6 +312,9 @@ export function NotificationPanel({
                         }, BREAK_SAVE_MS);
                       }}
                     />
+                    {asksForLists(filter.conditions?.all ?? []) && (
+                      <p className={tab.panelActivity}>{t('filters.notify.breakLists')}</p>
+                    )}
                   </div>
                 )}
               </li>

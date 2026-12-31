@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -175,6 +179,167 @@ public sealed class FeatureAccessApiTests
         (HttpStatusCode sharedFeed, _) = await SendAsync(nora, HttpMethod.Get, $"feed?filter={everyones}");
         (HttpStatusCode sharedPreview, _) = await SendAsync(nora, HttpMethod.Get, $"filters/{everyones}/preview");
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (sharedSearch, sharedFeed, sharedPreview));
+    }
+
+    /// <summary>
+    /// A shared filter of the face list "Staff" and the plate list "Banned", one match of each on the gate five minutes ago, both kept as critical by
+    /// the filter's urgency, and what each page that reads a saved filter shows a person of them.
+    /// </summary>
+    private sealed record SharedLists(ControlHostFixture Host, string Filter, string Faces, string Plate, string Face) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Host.DisposeAsync();
+
+        public static async Task<SharedLists> StartAsync()
+        {
+            ControlHostFixture host = await CasesApiTests.HostAsync();
+            host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+            ListStore lists = host.Services.GetRequiredService<ListStore>();
+            string plates = lists.Create("plates", "Banned")!.Id;
+            string faces = lists.Create("faces", "Staff")!.Id;
+            (Filter? shared, _) = host.Services.GetRequiredService<FilterStore>().AddPublic("admin", "Family or cars", new FilterConditions([new ListMatchCondition([faces, plates])]));
+            EventStore events = host.Services.GetRequiredService<EventStore>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            string Match(string kind, string list)
+            {
+                string id = EventIds.New(now.AddMinutes(-5), System.Security.Cryptography.RandomNumberGenerator.Create());
+                events.Insert(new BoxEvent(id, AnalysisSources.ServerAnalytics, kind, "gate", EventSeverity.Info, now.AddMinutes(-5), now.AddMinutes(-4), kind,
+                    new Dictionary<string, string>(StringComparer.Ordinal) { [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { list }) }));
+                return id;
+            }
+
+            var made = new SharedLists(host, shared!.Id, faces, Match("plate", plates), Match("face", faces));
+            foreach (string id in new[] { made.Plate, made.Face })
+            {
+                host.Services.GetRequiredService<VerdictStore>().Note(id, new StoredVerdict(new RuleVerdict(NoticeLevel.Critical, true), [shared.Id], [shared.Id]));
+            }
+
+            return made;
+        }
+
+        /// <summary>Asserts that every page shows the person the plate's match, the face's, both or neither, and explains each as it shows it.</summary>
+        public async Task ShowsAsync(HttpClient client, bool plate, bool face)
+        {
+            string[] shown = [.. new[] { (Plate, plate), (Face, face) }.Where(one => one.Item2).Select(one => one.Item1)];
+            foreach (string page in new[] { $"filters/{Filter}/preview", $"feed?show=all&filter={Filter}", $"search/events?filter={Filter}" })
+            {
+                (HttpStatusCode status, JsonElement answer) = await SendAsync(client, HttpMethod.Get, page);
+                Assert.Equal((page, HttpStatusCode.OK), (page, status));
+                Assert.Equal((page, string.Join(' ', shown)), (page, string.Join(' ', new[] { Plate, Face }.Where(id => answer.GetRawText().Contains(id, StringComparison.Ordinal)))));
+            }
+
+            (_, JsonElement summary) = await SendAsync(client, HttpMethod.Get, "filters/summary");
+            Assert.Equal(shown.Length, summary.EnumerateArray().Single(row => row.GetProperty("filterId").GetString() == Filter).GetProperty("count").GetInt32());
+            foreach ((string id, bool matched) in new[] { (Plate, plate), (Face, face) })
+            {
+                (_, JsonElement explained) = await SendAsync(client, HttpMethod.Get, $"events/{id}/explain?filter={Filter}");
+                Assert.Equal((id, matched ? "matched" : "not_matched"), (id, explained.GetProperty("conditions")[0].GetProperty("state").GetString()));
+                // The urgency is of the match: said with it, or it would say what the condition does not.
+                Assert.Equal((id, matched ? "critical" : "normal"), (id, explained.GetProperty("urgency").GetString()));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_shared_filter_of_a_face_list_and_a_plate_list_is_read_by_each_person_through_the_lists_they_may_view()
+    {
+        await using SharedLists shared = await SharedLists.StartAsync();
+        (HttpClient cars, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.ViewOnly("cars", "gate", "yard"), 41);
+        (HttpClient people, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.ViewOnly("people", "gate", "yard") with
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None, ["faces"] = FeatureLevel.View },
+        }, 42);
+        (HttpClient neither, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.ViewOnly("neither", "gate", "yard") with { Features = NoPlates }, 43);
+
+        await shared.ShowsAsync(cars, plate: true, face: false);
+        await shared.ShowsAsync(people, plate: false, face: true);
+        await shared.ShowsAsync(shared.Host.Client, plate: true, face: true);
+        (HttpStatusCode refused, _) = await SendAsync(neither, HttpMethod.Get, $"filters/{shared.Filter}/preview");
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+    }
+
+    [Fact]
+    public async Task A_face_lists_match_is_shown_only_to_who_may_watch_the_cameras_recordings_as_its_notice_is()
+    {
+        // Live alone shows the camera's events; that someone on a face list was there takes its recordings, wherever it would be read.
+        await using SharedLists shared = await SharedLists.StartAsync();
+        (HttpClient live, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.LiveOnly("live", "gate", "yard") with
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.View, ["faces"] = FeatureLevel.View },
+        }, 41);
+
+        await shared.ShowsAsync(live, plate: true, face: false);
+    }
+
+    [Fact]
+    public async Task Deleting_a_list_shows_its_old_matches_to_no_one_who_was_not_shown_them_before()
+    {
+        // The events and the filter keep the list's id. Whose it was is not known any more, so every module with lists has to allow it.
+        await using SharedLists shared = await SharedLists.StartAsync();
+        IReadOnlyDictionary<string, FeatureLevel> both = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.View, ["faces"] = FeatureLevel.View };
+        (HttpClient live, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.LiveOnly("live", "gate", "yard") with { Features = both }, 41);
+        (HttpClient watches, _) = await CasesApiTests.UserAsync(shared.Host, ScopedUser.ViewOnly("watches", "gate", "yard") with { Features = both }, 42);
+
+        Assert.True(shared.Host.Services.GetRequiredService<ListStore>().Delete(shared.Faces));
+
+        await shared.ShowsAsync(live, plate: true, face: false);
+        await shared.ShowsAsync(watches, plate: true, face: true);
+        await shared.ShowsAsync(shared.Host.Client, plate: true, face: true);
+    }
+
+    [Fact]
+    public async Task The_list_of_filters_counts_nothing_beside_a_filter_its_reader_may_not_read()
+    {
+        // The feed, the preview and Search refuse it; a number beside its name would still say that the plate was seen.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        // Either branch passes events: the plate's text is not his to ask, so neither is the count.
+        (Filter? plates, _) = filters.AddPublic("admin", "Plates", new FilterConditions([new AnyOfCondition(
+            [[new TextMatchCondition("QX7KZ93")], [new CameraCondition(Bullseye.Control.Domain.Alerts.Pick.Only("gate"))]])]));
+        (Filter? gate, _) = filters.AddPublic("admin", "At the gate", new FilterConditions([new CameraCondition(Bullseye.Control.Domain.Alerts.Pick.Only("gate"))]));
+        DateTimeOffset at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        host.Services.GetRequiredService<EventStore>().Insert(new BoxEvent(EventIds.New(at, System.Security.Cryptography.RandomNumberGenerator.Create()),
+            AnalysisSources.ServerAnalytics, "person", "gate", EventSeverity.Info, at, at.AddMinutes(1), "person", new Dictionary<string, string>(StringComparer.Ordinal)));
+        (HttpClient nora, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate", "yard") with { Features = NoPlates }, 41);
+
+        async Task<JsonElement> CountAsync(HttpClient client, string id) => (await SendAsync(client, HttpMethod.Get, "filters/summary")).Body.EnumerateArray()
+            .Single(row => row.GetProperty("filterId").GetString() == id).GetProperty("count");
+
+        Assert.Equal(1, (await CountAsync(host.Client, plates!.Id)).GetInt32());
+        Assert.Equal(1, (await CountAsync(nora, gate!.Id)).GetInt32());
+        Assert.Equal(JsonValueKind.Null, (await CountAsync(nora, plates.Id)).ValueKind);
+    }
+
+    [Fact]
+    public async Task Someone_who_lost_a_list_still_changes_the_rest_of_their_filter_and_the_list_stays_in_it()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        string plates = lists.Create("plates", "Banned")!.Id;
+        string other = lists.Create("plates", "VIP")!.Id;
+        string faces = lists.Create("faces", "Staff")!.Id;
+        string hidden = lists.Create("faces", "Family")!.Id;
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 41);
+        (Filter? mine, _, _) = host.Services.GetRequiredService<FilterStore>().AddPrivate(vicId, "Mine", new FilterConditions([new ListMatchCondition([faces, "l-gone", plates])]));
+        Task<(HttpStatusCode Status, JsonElement Body)> SaveAsync(params string[] named) => SendAsync(vic, HttpMethod.Put, $"filters/{mine!.Id}",
+            new { name = "Mine", conditions = JsonDocument.Parse(new FilterConditions([new ListMatchCondition(named)]).ToJson()).RootElement });
+
+        // Faces are off and not his to view, and one list is deleted: what the filter holds already is kept, never asked again.
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(faces, "l-gone", other)).Status);
+        Assert.Equal([faces, "l-gone", other], Assert.IsType<ListMatchCondition>(Assert.Single(host.Services.GetRequiredService<FilterStore>().Find(mine!.Id)!.Conditions!.All)).Lists);
+        // The editor's preview of what he is changing reads the lists he may view, as the saved filter does, and refuses one with none of them.
+        Task<(HttpStatusCode Status, JsonElement Body)> PreviewAsync(params string[] named) => SendAsync(vic, HttpMethod.Post, "filters/preview",
+            new { conditions = JsonDocument.Parse(new FilterConditions([new ListMatchCondition(named)]).ToJson()).RootElement });
+        Assert.Equal(HttpStatusCode.OK, (await PreviewAsync(faces, "l-gone", other)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PreviewAsync(faces)).Status);
+        // A list of the same module that the filter never held is refused as ever.
+        Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(faces, hidden, other)).Status);
+
+        // Every module with lists is off: the condition stands under "Kept as it is", and the rest of the filter still saves.
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(faces, "l-gone", other)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SaveAsync(faces, "l-gone", other, plates)).Status);
     }
 
     [Fact]

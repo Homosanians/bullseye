@@ -148,8 +148,39 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
 - **Notify me** on a list's card is your own subscription to that filter: on, you are told of the
   list's matches; off, you are not, and everyone else still is. It saves at once. Whoever made the
   list starts with it on. The channels and a pause are in the filter; a filter you leave and follow
-  again later starts with the usual ones. A list whose filter was deleted in an earlier version
-  notifies no one, and its card says so.
+  again later starts with the usual ones.
+- **A list whose filter was deleted gets it back** the next time Bullseye starts. An earlier version
+  let people delete it, and until then the card says that the list notifies no one. The filter comes
+  back with no followers, so turn **Notify me** on again.
+- **The list stays in its own filter.** The filter's **On a list** card shows it, and it cannot be
+  unticked there. Add other conditions beside it, such as a camera or a **Mode**.
+- **Any other filter can use the lists too:** see [Lists and plates in a filter](#lists-and-plates-in-a-filter).
+
+### Lists and plates in a filter
+
+The filter editor's **Add condition** offers two conditions for plates, while Licence plates is on and
+you have it at View:
+
+- **On a list:** a match of any of the lists ticked. The lists of every module are there together, so
+  one filter can hold a plate list and a [face list](./faces.md#face-lists): "my cars or my family,
+  only in Away". A filter takes this condition once: tick every list you want in it. A list's own
+  filter keeps to its one list, so make a filter of your own for several.
+- **Read text:** one plate, `?` and `*` included. It matches the whole plate: Search also
+  finds parts of a plate, and a filter does not. Without `?` or `*` it also matches a plate one character
+  off.
+
+A filter saved from a search keeps the plate and the lists searched for, and opens with both.
+
+**Each person is told only of the lists they may view.** Someone with Licence plates but without Face
+recognition gets a shared filter's plate notices, and none of its faces. A face list's match also needs
+the recordings of the camera it was seen on. The Events page, the filter's preview and its count follow
+the same rule. A filter that asks only for what you may not view shows you nothing, and no count.
+
+A list you are not shown is kept in the filter and counted under the card, never named. It was
+deleted, is not yours to view, or belongs to a module that is off. **Save as copy** leaves such lists out
+and says how many. A filter with a condition that asks only for such lists cannot be copied. A list you
+delete stays in the filters that name it, and shows its old matches to nobody who was not shown them
+before.
 
 ### When a list notifies
 
@@ -160,7 +191,9 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
   is kept and found but never notifies.
 - **One notice per vehicle, list and camera** within the camera's break between notices
   (`notifications.break_time`, 60 seconds by default). What comes in between is held back and
-  counted.
+  counted. The break is the list's, whichever filter it is in: a filter of a plate list and a face
+  list holds each match by its own list's break. **At most once every** in the filter's **Notify me** does
+  not hold a list's matches; it holds what the filter's other conditions let through.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
 - **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
   at once, ahead of other

@@ -162,9 +162,10 @@ public sealed record CameraFiltersModel(
 
 /// <summary>
 /// One listed filter in <c>GET filters/summary</c> (add-only): its rules (the list's badges), whether it notifies me (the bell), and
-/// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
+/// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>. <paramref name="Count"/> is null for a
+/// filter whose events the reader may not read (a module's condition without its feature), which the feed and the preview refuse.
 /// </summary>
-public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules)
+public sealed record FilterSummaryModel(string FilterId, int? Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules)
 {
     /// <summary>Its audience is everyone, people added later included (the list's people mark).</summary>
     public bool NotifiesEveryone { get; init; }
@@ -547,8 +548,8 @@ public static class FiltersApi
             return (null, notViewed);
         }
 
-        // Its faces only on the cameras whose faces the viewer may read.
-        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
+        // Its faces and its lists only as far as the viewer may read them.
+        filter = Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras);
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), "sf", "$sf"), null);
     }
 
@@ -709,7 +710,8 @@ public static class FiltersApi
             return owned;
         }
 
-        bool textModelMissing = await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
+        IReadOnlyList<string> keptLists = stored.Conditions is { } storedConditions ? ListMatchCondition.Named(storedConditions.All) : [];
+        bool textModelMissing = await ReadSentencesAsync(context, body.Value!, keptLists).ConfigureAwait(false);
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context), textModelMissing);
         // Conditions left out keep the stored ones (add-only): a rename never turns a filter into every event.
         bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
@@ -724,13 +726,14 @@ public static class FiltersApi
         }
 
         // A condition a module adds is accepted only while the module is on; the stored ones kept by a rename are not asked.
-        // A module's conditions need its feature at view (permissions layer 1).
-        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        // A module's conditions need its feature at view (permissions layer 1). A list the stored filter names already is not asked again, as a
+        // person is not (below): one that is deleted, hidden from the writer or of a module that is off must not keep them from the rest.
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions, keptLists: keptLists) is { } notViewed)
         {
             return notViewed;
         }
 
-        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions, keptLists) is { } off)
         {
             errors.Add(off);
         }
@@ -860,8 +863,9 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        // A module's conditions need its feature at view (permissions layer 1), as a save's do.
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        // A module's conditions need its feature at view (permissions layer 1), as a save's do; its lists are read as the saved filter's would be,
+        // so a filter keeping a list its writer lost is still previewed while they change the rest.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions, cutLists: true) is { } notViewed)
         {
             return notViewed;
         }
@@ -891,8 +895,8 @@ public static class FiltersApi
             return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
         }
 
-        // Its faces only on the cameras whose faces the viewer may read.
-        filter = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(filter, viewer, cameras);
+        // Its faces and its lists only as far as the viewer may read them.
+        filter = Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras);
         Stopwatch watch = Stopwatch.StartNew();
         int count;
         bool capped;
@@ -1064,10 +1068,17 @@ public static class FiltersApi
             FilterContext box = FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
             DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
             List<FilterSummaryModel> rows = [];
-            Modules.FaceConditionReaders faces = Modules.FaceConditionReaders.Of(context.RequestServices);
             foreach (Filter filter in listed)
             {
-                (int count, bool capped, _) = query.Preview(faces.Scoped(filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
+                // What the feed and the preview refuse is not counted either: the number alone would say what was read.
+                bool read = context.RequestServices.GetService<Modules.ModuleRegistry>() is not { } registry
+                    || Modules.ModuleGate.FeatureNotViewed(viewer, filter.Conditions, registry, context.RequestServices.GetService<Store.ListStore>(), reading: true) is null;
+                (int? count, bool capped) = (null, false);
+                if (read)
+                {
+                    (count, capped, _) = query.Preview(Modules.FilterReading.For(context.RequestServices, filter, viewer, cameras), reader, box, since, SummaryCountCap, 0, aborted);
+                }
+
                 rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]) { NotifiesEveryone = everyone.Contains(filter.Id) });
             }
 
@@ -1501,9 +1512,9 @@ public static class FiltersApi
     /// Reads every <c>describes</c> sentence of the conditions sent, so a filter is refused only when the worker truly cannot read
     /// it: kept sentences are not read again, and a worker that is away leaves the check to refuse. Conditions that cannot be read are left
     /// to <see cref="Draft"/>. True when a sentence was not read because no text model is installed (<see cref="SmartSearch.TextNotRead.ModelMissing"/>):
-    /// the check then names the model, never the worker.
+    /// the check then names the model, never the worker. <paramref name="keptLists"/>: the lists the stored filter names already, not asked again.
     /// </summary>
-    private static async Task<bool> ReadSentencesAsync(HttpContext context, FilterRequest request)
+    private static async Task<bool> ReadSentencesAsync(HttpContext context, FilterRequest request, IReadOnlyList<string>? keptLists = null)
     {
         if (request.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } sent
             || SmartSearch.SentenceReader.From(context.RequestServices) is not { } reader
@@ -1514,8 +1525,8 @@ public static class FiltersApi
 
         // Only for a user who may use the conditions while their module is on: no one else makes the worker read, or pushes kept sentences out.
         if (context.RequestServices.GetService<Modules.ModuleRegistry>() is not { } registry
-            || Modules.ModuleGate.FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<Store.ListStore>()) is not null
-            || Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is not null)
+            || Modules.ModuleGate.FeatureNotViewed(context.Principal(), conditions, registry, context.RequestServices.GetService<Store.ListStore>(), keptLists: keptLists) is not null
+            || Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions, keptLists) is not null)
         {
             return false;
         }
@@ -2147,6 +2158,7 @@ public static class FiltersApi
         FilterRefusal.BuiltIn => BuiltIn(),
         FilterRefusal.OfModule => Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleFilter, "This filter belongs to a module's list",
             "Rename or delete the list instead, on the module's own screen; its filter goes along. What the filter matches and who it tells can be changed here."),
+        FilterRefusal.KeepsItsList => Problems.Invalid(new FieldError("conditions", "This filter is a list's own: it keeps that list and takes no other. Make a filter of your own for several lists.")),
         FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
         _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
     };

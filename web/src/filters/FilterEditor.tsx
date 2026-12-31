@@ -39,12 +39,14 @@ import {
   ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
+  asksForLists,
   conditionFieldErrors,
   errorsByPlace,
   hiddenWords,
   isFact,
   keptAsIs,
   leastScoreOf,
+  listsIn,
   newFact,
   picksOf,
   sameConditions,
@@ -53,6 +55,7 @@ import {
   withLeastScore,
   withPicks,
   withSearch,
+  withoutLists,
   withModes,
   withTime,
   type ErrorPlace,
@@ -61,6 +64,7 @@ import {
 } from './filterDraft';
 import { DETECTOR_SOURCE } from '../events/eventKinds';
 import { useModuleConditionWords, useModuleConditions } from '../modules/conditions';
+import { ModuleListsContext, useModuleLists } from '../modules/listCondition';
 import { useModules } from '../modules/useModules';
 import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
@@ -293,8 +297,9 @@ export function FilterEditor({
   const [round, setRound] = useState(0);
   // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
   const [created, setCreated] = useState<SavedFilter | null>(null);
-  // "Draw zones…" asked for while there is a draft: the camera it would go to.
-  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
+  // it opens, in words, and the way there.
+  const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -337,6 +342,12 @@ export function FilterEditor({
   // The modules' kinds: each its module's card while it is on, kept as it is otherwise.
   const moduleConditions = useModuleConditions();
   const moduleWords = useModuleConditionWords();
+  // A copy is mine: it takes no list I am not shown, which the server would refuse of a new filter.
+  const copied = withSearch(draft, search);
+  const copiedLists = listsIn(copied.all);
+  const moduleLists = useModuleLists(asksForLists(all) || copiedLists.length > 0);
+  const leftOut = copiedLists.length === 0 ? [] : moduleLists.hidden(copiedLists);
+  const copy = leftOut === null ? null : withoutLists(copied, new Set(leftOut));
   const drawnKinds = new Map(moduleConditions.map((placed) => [placed.kind, placed.spec]));
   const kindName = (kind: FilterCondition['kind']) => moduleWords[kind]?.name ?? KIND_WORDS[kind];
   const kept = keptAsIs(all, new Set(drawnKinds.keys()));
@@ -445,6 +456,12 @@ export function FilterEditor({
     then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
+  };
+
+  /** Goes to another page, after a question while the filter has changes. */
+  const leave = (words: string, go: () => void) => {
+    if (dirty) setLeaving({ words, go });
+    else go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -640,11 +657,16 @@ export function FilterEditor({
       label: KIND_WORDS[kind],
     })),
     ...(time === null ? [{ value: 'time', label: 'Schedule' }] : []),
-    // A module's kinds may be added again (a top colour and a bottom colour).
-    ...moduleConditions.map((placed) => ({
-      value: `${MODULE_KIND}${placed.kind}`,
-      label: kindName(placed.kind as FilterCondition['kind']),
-    })),
+    // A module's kinds may be added again (a top colour and a bottom colour), but for one a filter
+    // takes once.
+    ...moduleConditions
+      .filter(
+        (placed) => placed.spec.once !== true || !used.has(placed.kind as FilterCondition['kind']),
+      )
+      .map((placed) => ({
+        value: `${MODULE_KIND}${placed.kind}`,
+        label: kindName(placed.kind as FilterCondition['kind']),
+      })),
   ];
   const add = (value: string) => {
     const moduleKind = value.startsWith(MODULE_KIND)
@@ -681,8 +703,9 @@ export function FilterEditor({
         <CameraPlaces
           key={`places-${savedKey}-${String(round)}`}
           onDrawZones={(cameraId) => {
-            if (dirty) setLeavingFor(cameraId);
-            else drawZonesOn(cameraId);
+            leave(t('filters.leave.zones'), () => {
+              drawZonesOn(cameraId);
+            });
           }}
           cameras={cameras}
           zones={zonesByCamera}
@@ -731,6 +754,13 @@ export function FilterEditor({
     </Section>
   );
 
+  // The list a module's filter was made with is its reason to be: it is shown, never taken off. Until
+  // it is known which one that is, none of the filter's lists is.
+  const ownList = ofModule === null ? null : moduleLists.ownOf(filter.id);
+  const keepsList = (condition: FilterCondition) =>
+    ofModule !== null &&
+    condition.kind === 'list_match' &&
+    (ownList === null || condition.lists.includes(ownList));
   const scheduleAt = all.findIndex((condition) => condition.kind === 'time');
   const what = (
     <Section title="What">
@@ -813,25 +843,37 @@ export function FilterEditor({
       )}
       {/* A module's cards draw in its own words, read as its catalog arrives. */}
       <Suspense fallback={null}>
-        {all.map((condition, index) => {
-          const spec = drawnKinds.get(condition.kind);
-          if (spec === undefined) return null;
-          const { Card } = spec;
-          return (
-            <Card
-              key={`module-${String(index)}`}
-              condition={condition}
-              writable={writable}
-              onChange={(next) => {
-                set(all.map((one, at) => (at === index ? next : one)));
-              }}
-              action={removeButton(kindName(condition.kind), () => {
-                removeCondition(index);
-              })}
-              error={fieldErrors.get(index)}
-            />
-          );
-        })}
+        <ModuleListsContext value={moduleLists}>
+          {all.map((condition, index) => {
+            const spec = drawnKinds.get(condition.kind);
+            if (spec === undefined) return null;
+            const { Card } = spec;
+            const own = keepsList(condition);
+            return (
+              <Card
+                key={`module-${String(index)}`}
+                condition={condition}
+                writable={writable && !own}
+                onChange={(next) => {
+                  set(all.map((one, at) => (at === index ? next : one)));
+                }}
+                onLeave={(route) => {
+                  leave(t('filters.leave.page'), () => {
+                    window.location.hash = `#${route}`;
+                  });
+                }}
+                action={
+                  own
+                    ? undefined
+                    : removeButton(kindName(condition.kind), () => {
+                        removeCondition(index);
+                      })
+                }
+                error={fieldErrors.get(index)}
+              />
+            );
+          })}
+        </ModuleListsContext>
       </Suspense>
       {time !== null && (
         <SettingGroup
@@ -893,7 +935,7 @@ export function FilterEditor({
 
   const thenSection = (
     <Section title="Then">
-      <NotifyMeGroup then={then} />
+      <NotifyMeGroup then={then} lists={asksForLists(all)} />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
         <FilterRules
@@ -1019,6 +1061,17 @@ export function FilterEditor({
             A copy can&apos;t take the cameras you can&apos;t see: ask an administrator.
           </SettingNote>
         )}
+        {!isNew && !cut && leftOut !== null && copy === null && (
+          <SettingNote>{t('filters.copy.noLists')}</SettingNote>
+        )}
+        {!isNew && !cut && leftOut === null && moduleLists.failed && (
+          <SettingNote>
+            {t('filters.copy.unread')}{' '}
+            <Button variant="link" onClick={moduleLists.readAgain}>
+              {t('filters.onList.tryAgain')}
+            </Button>
+          </SettingNote>
+        )}
         {inUse && (
           <p role="status" className={styles.filtersNote}>
             <strong>{SWITCH_OVER_WORDS}.</strong> {SWITCH_OVER_DETAIL}
@@ -1060,7 +1113,7 @@ export function FilterEditor({
           {!isNew && (
             <Button
               className={styles.filtersCopyLink}
-              disabled={busy || unreadable || cut}
+              disabled={busy || unreadable || cut || copy === null}
               onClick={() => {
                 setSavingAs(true);
               }}
@@ -1095,28 +1148,29 @@ export function FilterEditor({
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </Modal>
       )}
-      {leavingFor !== null && (
+      {leaving !== null && (
         <ConfirmDialog
           title="Leave the filter?"
           confirmLabel="Discard changes"
           cancelLabel="Keep editing"
           destructive
           onCancel={() => {
-            setLeavingFor(null);
+            setLeaving(null);
           }}
           onConfirm={() => {
-            const camera = leavingFor;
-            setLeavingFor(null);
+            const { go } = leaving;
+            setLeaving(null);
             discard();
-            drawZonesOn(camera);
+            go();
           }}
         >
-          Drawing zones opens the camera's page. The changes to this filter are not saved.
+          {leaving.words}
         </ConfirmDialog>
       )}
-      {savingAs && (
+      {savingAs && copy !== null && (
         <SaveAsDialog
-          conditions={withSearch(draft, search)}
+          conditions={copy}
+          leftOut={leftOut?.length ?? 0}
           admin={isAdmin}
           onCancel={() => {
             setSavingAs(false);
@@ -1179,15 +1233,19 @@ export function useZones(cameras: readonly SheetCamera[]): FoundZones {
 /** "Save as copy": a name (and, for an administrator, who sees it); the 422s at their fields. */
 function SaveAsDialog({
   conditions,
+  leftOut,
   admin,
   onCancel,
   onSaved,
 }: {
   conditions: FilterConditions;
+  /** How many lists I am not shown the copy goes without. */
+  leftOut: number;
   admin: boolean;
   onCancel: () => void;
   onSaved: (filter: SavedFilter) => void;
 }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [name, setName] = useState('');
   const [visibility, setVisibility] = useState<FilterVisibility>('private');
@@ -1242,6 +1300,7 @@ function SaveAsDialog({
               {message}
             </p>
           ))}
+        {leftOut > 0 && <SettingNote>{t('filters.copy.leftOut', { count: leftOut })}</SettingNote>}
         <ModalActions>
           <Button block type="button" onClick={onCancel}>
             Cancel

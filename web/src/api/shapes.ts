@@ -217,6 +217,7 @@ import {
   type PlateListMembersResponse,
   type PlateListRef,
   type PlateListsResponse,
+  type ModuleListsResponse,
   PLATE_READ_MATCHES,
   type PlateRead,
   type PlateReadMatch,
@@ -2766,6 +2767,20 @@ export function isPlateList(value: unknown): value is PlateList {
   );
 }
 
+export function isModuleListsResponse(value: unknown): value is ModuleListsResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(
+      (list) =>
+        isRecord(list) &&
+        isString(list.id) &&
+        isString(list.name) &&
+        (list.ruleId === undefined || isNullable(isString)(list.ruleId)),
+    )
+  );
+}
+
 export function isPlateListsResponse(value: unknown): value is PlateListsResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isPlateList);
 }
@@ -3242,7 +3257,7 @@ const isFilterRuleBadge = (value: unknown): value is FilterRuleBadge =>
 const isFilterSummary = (value: unknown): value is FilterSummary =>
   isRecord(value) &&
   typeof value.filterId === 'string' &&
-  typeof value.count === 'number' &&
+  isNullable(isNumber)(value.count) &&
   typeof value.capped === 'boolean' &&
   typeof value.notifiesMe === 'boolean' &&
   typeof value.notifiesEveryone === 'boolean' &&

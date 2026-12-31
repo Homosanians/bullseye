@@ -3287,6 +3287,8 @@ export interface ApiRoutes {
   /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
   'GET plates/reads': Route<undefined, PlateReadsPage>;
   'GET plates/lists': Route<undefined, PlateListsResponse>;
+  /** The lists of any module that declares `list_match`, by its API prefix: what the filter editor offers. */
+  'GET {module}/lists': Route<undefined, ModuleListsResponse>;
   /** Admin. 201; 422 `PROBLEM_VALIDATION`; 409 `PROBLEM_MODULE_OFF` while plates are off. */
   'POST plates/lists': Route<SavePlateListRequest, PlateList>;
   'PUT plates/lists/{id}': Route<SavePlateListRequest, PlateList>;
@@ -4671,6 +4673,7 @@ export const PHASE_1F_ROUTES = [
   'GET tier2/backlog',
   'GET plates/reads',
   'GET plates/lists',
+  'GET {module}/lists',
   'POST plates/lists',
   'PUT plates/lists/{id}',
   'DELETE plates/lists/{id}',
@@ -5092,7 +5095,8 @@ export interface FilterRuleChange {
 /** One listed filter in `GET filters/summary` (E2 review): its rules (the list's badges), the bell, and its count in the last 24 h. */
 export interface FilterSummary {
   filterId: string;
-  count: number;
+  /** Null for a filter whose events I may not read (the feed refuses it too). */
+  count: number | null;
   /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
   capped: boolean;
   notifiesMe: boolean;
@@ -5800,6 +5804,18 @@ export interface PlateList {
 
 export interface SavePlateListRequest {
   name: string;
+}
+
+/** What every module's list has, whatever else its own API says of it. */
+export interface ModuleList {
+  id: string;
+  name: string;
+  /** The filter made with the list, which keeps that list; absent or null where the module says none. */
+  ruleId?: string | null;
+}
+
+export interface ModuleListsResponse {
+  items: ModuleList[];
 }
 
 export interface PlateListsResponse {

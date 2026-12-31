@@ -10,10 +10,8 @@ import { Switch } from '../../components/Switch';
 import { Truncate } from '../../components/Truncate';
 import searchStyles from '../../screens/search/search.module.css';
 import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../searchFilters';
+import { TEXT_MAX_LENGTH } from './plateText';
 import readStyles from './plateReads.module.css';
-
-/** The longest plate text the box searches (its `text_match`'s 32): the field takes no more. */
-const TEXT_MAX_LENGTH = 32;
 
 /** Whether a text asks anything: a letter, a digit or a `?` (a `*` alone is every read). */
 const asks = (text: string) => /[\p{L}\p{N}?]/u.test(text);

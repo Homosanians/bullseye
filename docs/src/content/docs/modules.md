@@ -186,8 +186,29 @@ they are listed under:
 - **`filterGroup` needs manifest schema 2.** The schema is `src/Bullseye.Contracts/module.schema.json`.
 
 The API gives each filter its `module` and its `group`. A module's filter cannot be renamed or
-deleted through the filters API (409, `module-filter`): that is done through its list. Its name has
-to be unique only within its module.
+deleted through the filters API (409, `module-filter`): that is done through its list. Nor can it let
+go of its list or take another one (422 at `conditions`). Its name has to be unique only within its module.
 
 While a module is off the lists of filters leave out its filters and its group, and its filters notify
 no one. The same goes for a module that is not in this build or whose manifest did not pass.
+
+## For developers: a module's filter conditions
+
+Each kind in `contributes.filterConditions` needs a card in the filter editor. A test
+(`web/src/modules/contributionsGuard.test.ts`) reads every manifest and fails for a kind without one.
+
+- **`list_match` needs no card of the module's own.** One card, **On a list**, shows the lists of every
+  module that declares it. The module answers `GET {its API prefix}/lists` with
+  `{ "items": [{ "id": "…", "name": "…", "ruleId": "…" }] }`; anything more in an item is the module's own
+  business. `ruleId` is the filter made with the list (null for none): in that filter's editor the list is
+  shown and cannot be taken off.
+  They are shown under the `filterGroup`'s label, and its `route` is where a user who may make lists
+  (`userAccess` at Manage) is led while there is none. A filter takes the condition once.
+- **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.
+- **Access comes from `userAccess`.** A reader who views some of the modules whose lists a shared filter
+  names finds, and is told of, only those lists' matches. One who may view none of its lists is refused
+  the filter and told nothing by it, its other conditions included. A module may also tie its lists to
+  the event's camera (face recognition needs that camera's recordings): the notices, the feed, Search,
+  the preview, the count and "Why is this here?" all ask that rule.
+- **A match's break** is the list's own, then the setting named in `tier2.listCooldown`, then the
+  camera's `notifications.break_time`.

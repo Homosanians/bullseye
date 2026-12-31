@@ -163,6 +163,70 @@ public sealed class ModuleFiltersTests
     }
 
     [Fact]
+    public async Task A_lists_own_filter_never_lets_go_of_its_list()
+    {
+        // Without it the list would look followed and tell no one.
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        (string other, _) = await PlateListAsync(host, "VIP");
+
+        using HttpResponseMessage emptied = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = new { version = 1, all = Array.Empty<object>() } });
+        using HttpResponseMessage swapped = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = OnList(other) });
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity), (emptied.StatusCode, swapped.StatusCode));
+        Assert.Equal("conditions", (await FiltersApiTests.JsonOf(swapped)).GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Contains(list, (await FilterAsync(host, filter)).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_lists_own_filter_takes_no_second_list_beside_its_own()
+    {
+        // Both would have to match, and a read is of one module: with a face list beside it, the plate list would tell no one.
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        string faces = host.Services.GetRequiredService<ListStore>().Create("faces", "Staff")!.Id;
+        object two = new { version = 1, all = new object[] { new { kind = "list_match", lists = new[] { list } }, new { kind = "list_match", lists = new[] { faces } } } };
+
+        using HttpResponseMessage beside = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = two });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, beside.StatusCode);
+        Assert.Equal("conditions", (await FiltersApiTests.JsonOf(beside)).GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.DoesNotContain(faces, (await FilterAsync(host, filter)).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_lists_own_filter_names_no_list_but_its_own_wherever_it_stands(bool inGroup)
+    {
+        // Its name is the list's: what it tells of must be that list.
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        string other = host.Services.GetRequiredService<ListStore>().Create("plates", "VIP")!.Id;
+        object own = new { kind = "list_match", lists = inGroup ? new[] { list } : [list, other] };
+        object group = new { kind = "any_of", groups = new[] { new object[] { new { kind = "list_match", lists = new[] { other } } } } };
+        object conditions = new { version = 1, all = inGroup ? new[] { own, group } : [own] };
+
+        using HttpResponseMessage refused = await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.DoesNotContain(other, (await FilterAsync(host, filter)).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_lists_own_filter_that_holds_another_list_from_before_can_still_be_changed_and_let_go_of_it()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (string list, string filter) = await PlateListAsync(host, "Banned");
+        string other = host.Services.GetRequiredService<ListStore>().Create("plates", "VIP")!.Id;
+        Run(host, $"UPDATE filters SET conditions = '{new FilterConditions([new ListMatchCondition([list, other])]).ToJson()}' WHERE id = '{filter}';");
+
+        object narrowed = new { version = 1, all = new object[] { new { kind = "list_match", lists = new[] { list, other } }, new { kind = "mode", include = new[] { "away" } } } };
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = narrowed })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Filters}/{filter}", new { name = "Banned", conditions = OnList(list) })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_modules_filter_still_takes_a_subscription_an_audience_and_a_rule()
     {
         await using ControlHostFixture host = await HostAsync();

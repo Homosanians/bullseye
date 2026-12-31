@@ -24,6 +24,12 @@ public enum FilterRefusal
     /// <summary>A module's filter is renamed and deleted through the list it was made with; alone, the list would point at nothing or at another name.</summary>
     OfModule,
 
+    /// <summary>
+    /// A module's filter keeps the list it was made with and takes no other, beside it or in an OR group: with another condition beside its own the
+    /// list would look followed and tell no one, and with another list in it, it would tell of that one under the first one's name.
+    /// </summary>
+    KeepsItsList,
+
     /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it.</summary>
     NotToPrivate,
 
@@ -234,7 +240,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     /// <summary>
     /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes. A private filter
     /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
-    /// private. Built-ins are not changed, and a module's filter keeps its name. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (so
+    /// private. Built-ins are not changed, and a module's filter keeps its name and its list. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (so
     /// a rename of a filter this release cannot read never turns it into every event).
     /// </summary>
     public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions? conditions, FilterVisibility visibility,
@@ -265,6 +271,12 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 if (stored.Visibility == FilterVisibility.Public && visibility == FilterVisibility.Private)
                 {
                     return (null, FilterRefusal.NotToPrivate);
+                }
+
+                if (stored is { Module: not null, Conditions: { } held } && conditions is not null
+                    && !KeepsToItsLists(conditions, held, ListsOf(connection, transaction, id)))
+                {
+                    return (null, FilterRefusal.KeepsItsList);
                 }
 
                 if (check is not null && !check(connection, transaction))
@@ -303,6 +315,35 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         {
             return (null, FilterRefusal.NameTaken);
         }
+    }
+
+    /// <summary>
+    /// Whether a module's filter still names its own lists and no new one. One it names already from before (<paramref name="held"/>) may stay, so
+    /// that the rest can be changed and it can be taken off; a second list condition beside the first may not, as nothing would match both.
+    /// </summary>
+    private static bool KeepsToItsLists(FilterConditions sent, FilterConditions held, List<string> own)
+    {
+        IReadOnlyList<string> now = ListMatchCondition.Named(sent.All), before = ListMatchCondition.Named(held.All);
+        return !sent.All.OfType<ListMatchCondition>().Skip(1).Any()
+            && own.All(list => now.Contains(list, StringComparer.Ordinal) || !before.Contains(list, StringComparer.Ordinal))
+            && now.All(list => own.Contains(list, StringComparer.Ordinal) || before.Contains(list, StringComparer.Ordinal));
+    }
+
+    /// <summary>The lists whose own filter this is.</summary>
+    private static List<string> ListsOf(SqliteConnection connection, SqliteTransaction transaction, string filterId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id FROM lists WHERE rule_id = $id;";
+        command.Parameters.AddWithValue("$id", filterId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var lists = new List<string>();
+        while (reader.Read())
+        {
+            lists.Add(reader.GetString(0));
+        }
+
+        return lists;
     }
 
     /// <summary>Deletes a filter, with its places, subscriptions and rules (the keys cascade). Built-ins are not deleted, nor is a module's filter: its list takes it along.</summary>

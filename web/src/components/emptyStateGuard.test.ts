@@ -59,6 +59,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No cameras yet':
       "the token form's EmptyState words, with no camera to choose (accessTokens.noCameras, TokenForm)",
     'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
+    'No lists yet': "On a list's EmptyState words (filters.onList.none, ListsCard)",
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
     'No one on this list yet': "a face list card's EmptyState words (faces.emptyList, ListCard)",

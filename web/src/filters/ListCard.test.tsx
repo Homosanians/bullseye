@@ -276,12 +276,14 @@ test('members that could not be read are not an empty list: the count stays, wit
   expect(again).toHaveBeenCalledOnce();
 });
 
-test('a list whose filter was deleted says it notifies no one, and leads nowhere', async () => {
+test('a list whose filter was deleted says it notifies no one and when that ends, and leads nowhere', async () => {
   const { api } = await box();
   renderCard(api, 'deleted-filter');
 
   expect(
-    await screen.findByText('Its filter was deleted, so this list notifies no one.'),
+    await screen.findByText(
+      'Its filter was deleted, so this list notifies no one. It comes back when Bullseye restarts.',
+    ),
   ).toBeInTheDocument();
   expect(screen.queryByRole('switch')).toBeNull();
   expect(screen.queryByRole('button', { name: 'More for Staff' })).toBeNull();

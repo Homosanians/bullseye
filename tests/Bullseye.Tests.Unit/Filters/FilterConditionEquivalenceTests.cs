@@ -187,6 +187,13 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["counted (the built-in Camera events)"] = (Of(new CountedCondition()), false),
         ["list match, one list"] = (Of(new ListMatchCondition(["l-vip"])), false),
         ["list match, either of two, one gone"] = (Of(new ListMatchCondition(["l-banned", "l-gone"])), false),
+        ["list match as a person reads it: one list on one camera, another on every one"] = (Of(new ListMatchCondition(["l-banned", "l-vip"])
+        { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["l-vip"] = new HashSet<string>(["yard"]) } }), false),
+        ["list match as a person reads it: on one camera"] = (Of(new ListMatchCondition(["l-banned"])
+        { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["l-banned"] = new HashSet<string>(["door"]) } }), false),
+        ["list match as a person reads it, in an OR group: on one camera, or a person"] = (Of(new AnyOfCondition(
+            [[new ListMatchCondition(["l-banned"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["l-banned"] = new HashSet<string>(["door"]) } }],
+            [new KindCondition(Pick.Only("person"))]])), false),
         ["list match in an OR group, or a person"] = (Of(new AnyOfCondition([[new ListMatchCondition(["l-vip"])], [new KindCondition(Pick.Only("person"))]])), false),
         ["text match: as read, with similar characters, one off"] = (Of(new TextMatchCondition("QX7KZ93")), false),
         ["text match: one character any"] = (Of(new TextMatchCondition("qx7k?93")), false),

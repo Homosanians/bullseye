@@ -420,7 +420,8 @@ public sealed class FaceListNoticeTests
         IServiceProvider services = box.Walk.Host.Services;
         IdentityList list = services.GetRequiredService<ListStore>().Create("faces", "Guests",
             born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, null, []))!;
-        services.GetRequiredService<FilterStore>().Change(list.RuleId!, "Guests", new FilterConditions([new UnknownFaceCondition()]), FilterVisibility.Public);
+        FilterConditions opened = new([new AnyOfCondition([[new ListMatchCondition([list.Id])], [new UnknownFaceCondition()]])]);
+        Assert.Equal(FilterRefusal.None, services.GetRequiredService<FilterStore>().Change(list.RuleId!, "Guests", opened, FilterVisibility.Public).Refusal);
         Subscribe(services, box.Usera, list.RuleId!, box.Walk.Host.Time.GetUtcNow());
 
         await NamedTrackAsync(box, "door", named: false);
@@ -605,6 +606,165 @@ public sealed class FaceListNoticeTests
         Notice[] noras = [.. box.Walk.Push.Calls.Where(call => call.UserId == nora.Id).Select(call => call.Notice)];
         Assert.DoesNotContain(noras, push => push.Trigger == NotificationTriggers.ForListMatch(banned.Id));
         Assert.Contains(noras, push => push.Trigger == NotificationTriggers.ForListMatch(box.List));
+    }
+
+    /// <summary>The plate list "Banned" with a grey van on it.</summary>
+    private static (string List, string Van) PlateList(IServiceProvider services)
+    {
+        ListStore lists = services.GetRequiredService<ListStore>();
+        IdentityList banned = lists.Create("plates", "Banned")!;
+        Identity van = services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Grey van", "admin");
+        Assert.True(lists.AddMember("plates", banned.Id, van.Id, "admin"));
+        return (banned.Id, van.Id);
+    }
+
+    /// <summary>A plate event as the ingest writes it, its plate on <paramref name="list"/>.</summary>
+    private static async Task PlateAsync(Box box, string list, string van, string camera = "door")
+    {
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        var read = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", camera, EventSeverity.Info, now, null, "Licence plates: read",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [EnrichmentIngest.TextData] = "QX7KZ93",
+                [EnrichmentIngest.ConfidenceData] = "0.950",
+                [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+                [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { list }),
+                [ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [list] = van }),
+            });
+        await box.Walk.HandleAsync(new EventChange(read, EventPhase.Started));
+    }
+
+    private static UserRecord Viewer(IServiceProvider services, string name, FeatureLevel plates, FeatureLevel faces, Permissions? permissions = null) =>
+        services.GetRequiredService<AccountStore>().CreateUser(new NewUser(name, null, Role.Viewer, permissions ?? PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password")
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = plates, ["faces"] = faces },
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_filter_of_a_face_list_and_a_plate_list_tells_each_person_of_the_lists_they_may_view_and_no_other(bool inGroups)
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, string van) = PlateList(services);
+        FilterConditions either = inGroups
+            ? new([new AnyOfCondition([[new ListMatchCondition([box.List])], [new ListMatchCondition([banned])]])])
+            : new([new ListMatchCondition([box.List, banned])]);
+        (Filter? both, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Family or cars", either);
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        UserRecord cars = Viewer(services, "cars", FeatureLevel.View, FeatureLevel.None);
+        UserRecord people = Viewer(services, "people", FeatureLevel.None, FeatureLevel.View);
+        UserRecord all = Viewer(services, "all", FeatureLevel.View, FeatureLevel.View);
+        UserRecord neither = Viewer(services, "neither", FeatureLevel.None, FeatureLevel.None);
+        foreach (UserRecord user in new[] { cars, people, all, neither })
+        {
+            Subscribe(services, user.Id, both!.Id, now);
+        }
+
+        await PlateAsync(box, banned, van);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await FaceAsync(box);
+
+        string[] Titles(UserRecord user) => [.. box.Walk.Push.Calls.Where(call => call.UserId == user.Id).Select(call => call.Notice.Title)];
+        Assert.Equal(["QX7KZ93 on Banned"], Titles(cars));
+        Assert.Equal(["Person A on Staff"], Titles(people));
+        Assert.Equal(["QX7KZ93 on Banned", "Person A on Staff"], Titles(all));
+        Assert.Empty(Titles(neither));
+    }
+
+    [Fact]
+    public async Task A_filter_of_both_lists_tells_someone_without_a_cameras_recordings_of_the_plate_there_and_not_of_the_face()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, string van) = PlateList(services);
+        (Filter? both, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Family or cars", new FilterConditions([new ListMatchCondition([box.List, banned])]));
+        UserRecord live = Viewer(services, "live", FeatureLevel.View, FeatureLevel.View, PermissionRules.Preset(AccessLevel.LiveOnly));
+        Subscribe(services, live.Id, both!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        await PlateAsync(box, banned, van);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await FaceAsync(box);
+
+        Assert.Equal(["QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == live.Id).Select(call => call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task A_list_that_is_gone_keeps_no_one_from_the_notices_of_the_filters_other_list()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, string van) = PlateList(services);
+        (Filter? held, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Cars", new FilterConditions([new ListMatchCondition(["l-gone", banned])]));
+        UserRecord cars = Viewer(services, "cars", FeatureLevel.View, FeatureLevel.None);
+        Subscribe(services, cars.Id, held!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        await PlateAsync(box, banned, van);
+
+        Assert.Equal(["QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == cars.Id).Select(call => call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task A_retry_of_a_match_of_a_list_deleted_since_is_not_sent_to_someone_who_lost_the_recordings()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord user = Viewer(services, "watched", FeatureLevel.View, FeatureLevel.View);
+        Subscribe(services, user.Id, box.Filter, box.Walk.Host.Time.GetUtcNow());
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Retry;
+        await FaceAsync(box, mode: "home");
+        int Told() => box.Walk.Push.Calls.Count(call => call.UserId == user.Id);
+        Assert.Equal(1, Told());
+
+        services.GetRequiredService<AccountStore>().UpdateUser(user.Id, new UserChange(Permissions: PermissionRules.Preset(AccessLevel.LiveOnly)));
+        Assert.True(services.GetRequiredService<ListStore>().Delete(box.List));
+        box.Walk.Push.Outcome = _ => DeliveryOutcome.Sent;
+        box.Walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+
+        Assert.Equal(1, Told());
+    }
+
+    [Fact]
+    public async Task A_hidden_lists_match_is_not_told_through_another_branch_of_the_filter()
+    {
+        // "On the door, or on Banned": the face passes by the camera, but its notice would name the person.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, _) = PlateList(services);
+        (Filter? wide, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Door or lists", new FilterConditions([new AnyOfCondition(
+            [[new CameraCondition(Bullseye.Control.Domain.Alerts.Pick.Only("door"))], [new ListMatchCondition([box.List, banned])]])]));
+        UserRecord cars = Viewer(services, "cars", FeatureLevel.View, FeatureLevel.None);
+        Subscribe(services, cars.Id, wide!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        await FaceAsync(box);
+
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == cars.Id);
+    }
+
+    [Fact]
+    public async Task In_a_filter_of_both_lists_each_match_is_held_by_its_own_lists_break()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (string banned, string van) = PlateList(services);
+        ListStore lists = services.GetRequiredService<ListStore>();
+        Assert.True(lists.Update(box.List, "Staff", TimeSpan.FromMinutes(30), null));
+        Assert.True(lists.Update(banned, "Banned", TimeSpan.FromMinutes(2), null));
+        (Filter? both, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Family or cars", new FilterConditions([new ListMatchCondition([box.List, banned])]));
+        UserRecord all = Viewer(services, "all", FeatureLevel.View, FeatureLevel.View);
+        Subscribe(services, all.Id, both!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        for (int i = 0; i < 2; i++)
+        {
+            await PlateAsync(box, banned, van);
+            await FaceAsync(box);
+            box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        Assert.Equal(["QX7KZ93 on Banned", "Person A on Staff", "QX7KZ93 on Banned"], box.Walk.Push.Calls.Where(call => call.UserId == all.Id).Select(call => call.Notice.Title));
     }
 
     [Fact]

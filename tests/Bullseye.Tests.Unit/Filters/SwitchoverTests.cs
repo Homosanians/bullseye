@@ -265,6 +265,20 @@ public sealed class SwitchoverTests
     }
 
     [Fact]
+    public void A_lists_filter_is_never_taken_for_one_whose_alert_rule_is_gone()
+    {
+        using var box = new SwitchoverBox();
+        box.CopyAsF3AndF4();
+        // The mark of a copied rule on a module's filter, with no alert rule of its id.
+        box.Execute($"INSERT INTO filters (id, name, visibility, conditions, revision, created_ms, updated_ms, module) VALUES ('f-list', 'Banned', 'public', '{{\"version\":1,\"all\":[]}}', 1, 1, 1, 'plates');");
+        box.Execute($"INSERT INTO filter_rules (id, filter_id, kind, params, enabled, created_ms, updated_ms) VALUES ('{FilterRuleMigration.IdOf("f-list", FilterRuleKinds.KeepFootage)}', 'f-list', '{FilterRuleKinds.KeepFootage}', '{{}}', 1, 1, 1);");
+
+        Assert.Equal(0, box.Switchover().Run()!.Gone);
+
+        Assert.Equal(1L, box.Scalar("SELECT COUNT(*) FROM filters WHERE id = 'f-list';"));
+    }
+
+    [Fact]
     public void A_rule_deleted_before_the_old_routes_synced_takes_its_filter_with_it_at_the_rerun()
     {
         using var box = new SwitchoverBox();

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -50,4 +50,29 @@ test("a module's filters stand in its own named group, apart from the ones peopl
       .getAllByRole('heading')
       .map((one) => one.textContent),
   ).toEqual(['Shared', 'Plate lists']);
+});
+
+test('a filter whose events I may not read has no number beside it, and the others keep theirs', async () => {
+  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+  const hidden = await api.createFilter({ name: 'Plates seen', visibility: 'public' });
+  await api.createFilter({ name: 'Counted', visibility: 'public' });
+  const summary = await api.getFilterSummary();
+  api.getFilterSummary = () =>
+    Promise.resolve(
+      summary.map((row) => (row.filterId === hidden.id ? { ...row, count: null } : row)),
+    );
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <Column />
+      </AsAdmin>
+    </ApiContext>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: /^Counted/ })).toHaveAccessibleName(
+      /\d\s*in the last 24 h/,
+    );
+  });
+  expect(screen.getByRole('button', { name: /^Plates seen/ })).not.toHaveAccessibleName(/24 h|\d/);
 });

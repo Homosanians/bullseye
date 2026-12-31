@@ -357,6 +357,63 @@ export function withSearch(
   return { ...conditions, all };
 }
 
+/** Whether the conditions ask for lists, in an OR group too, with none ticked yet as well. */
+export const asksForLists = (all: readonly FilterCondition[]): boolean =>
+  all.some(
+    (condition) =>
+      condition.kind === 'list_match' ||
+      (condition.kind === 'any_of' && condition.groups.some(asksForLists)),
+  );
+
+/** The lists the conditions name, each once, in an OR group too. */
+export function listsIn(all: readonly FilterCondition[]): string[] {
+  return [
+    ...new Set(
+      all.flatMap((condition) =>
+        condition.kind === 'list_match'
+          ? condition.lists
+          : condition.kind === 'any_of'
+            ? condition.groups.flatMap(listsIn)
+            : [],
+      ),
+    ),
+  ];
+}
+
+/**
+ * The conditions without these lists, as a copy takes them. Null when a list condition would have
+ * none left: without it the copy would match far more than the filter does. An OR group's branch
+ * with none left goes, as it matched nothing for me anyway, while another branch stays.
+ */
+export function withoutLists(
+  conditions: FilterConditions,
+  hidden: ReadonlySet<string>,
+): FilterConditions | null {
+  const all = withoutListsIn(conditions.all, hidden);
+  return all === null ? null : { ...conditions, all };
+}
+
+function withoutListsIn(
+  all: readonly FilterCondition[],
+  hidden: ReadonlySet<string>,
+): FilterCondition[] | null {
+  const next: FilterCondition[] = [];
+  for (const condition of all) {
+    if (condition.kind === 'list_match') {
+      const lists = condition.lists.filter((id) => !hidden.has(id));
+      if (lists.length === 0 && condition.lists.length > 0) return null;
+      next.push({ ...condition, lists });
+    } else if (condition.kind === 'any_of') {
+      const groups = condition.groups
+        .map((group) => withoutListsIn(group, hidden))
+        .filter((group) => group !== null);
+      if (groups.length === 0 && condition.groups.length > 0) return null;
+      next.push({ ...condition, groups });
+    } else next.push(condition);
+  }
+  return next;
+}
+
 /** Where a 422's field error is shown: the name, the visibility, a condition (its index) or the conditions as a whole. */
 export type ErrorPlace = 'name' | 'visibility' | 'conditions' | number;
 

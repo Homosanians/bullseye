@@ -1153,10 +1153,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: taking back the old health push subscriptions failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void QuietHealthPushesFailed(ILogger logger, string errorType);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists without a filter were given one")]
     public static partial void ListFiltersMade(ILogger logger, int count);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Lists: giving the older lists their filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Lists: giving the lists without a filter theirs failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void ListFiltersFailed(ILogger logger, string errorType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} watch-list entries saved before the script look-alikes were given their new search key")]
