@@ -48,7 +48,8 @@ Which events a camera sends, and how to switch a type off, is under
 **For admins only.** One row per action, with the time, who did it, the action, what it was done to,
 and the outcome: **Done** or **Refused**. Refusals from one place within a minute are one row with a
 count. It is filtered by **Action**, **Outcome**, **Who** and time. **Who** is one user, or one access token when you
-come from **Activity** of that token under **Settings › API**.
+come from **Activity** of that token under **Settings › API**. For a token it also finds who made, extended, replaced or
+revoked it.
 
 What is recorded:
 

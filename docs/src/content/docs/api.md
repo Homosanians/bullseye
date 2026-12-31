@@ -49,12 +49,14 @@ An administrator makes it, under **Settings › API**:
 
 The dialog with the key stays open while you set up the program, and says **It works** when the program first uses the
 token. If the program asks for something the token does not allow, it says **Refused** and what. Until you have copied the
-key, or the program has called, Bullseye asks before the dialog is closed or the page is left. **Try it** there is a command that asks what the token may do; put the key in the place of `TOKEN`.
+key, or the program has called, Bullseye asks before the dialog is closed or the page is left. **Try it** there is a
+command that asks what the token may do; put the key in the place of `TOKEN`. On Windows it says `curl.exe`: in Windows
+PowerShell plain `curl` is another program.
 
 Make the token over HTTPS. Over plain HTTP anyone on the network can read the key, and the form warns you.
 
 A program's own manual can link to the form with its name and rights filled in. Nothing is made until an administrator
-presses **Create**:
+presses **Create**, and the form says that a link filled it in:
 
 ```text
 https://<your server>/#/settings/api?new=1&name=Gate%20light&rights=read,images
@@ -86,7 +88,38 @@ curl https://192.0.2.20/api/integration/v1/me \
 `"allCameras": true` with `"cameras": null` is all cameras, later ones too. An empty list is no camera, as for a token
 without `read`. `expires` is `null` for a token without an end.
 
-The computer that runs the program must trust the server's certificate. See
+The computer that runs the program must trust the server's certificate.
+
+### When the certificate is refused
+
+Bullseye makes its own certificate at first, signed by an authority of its own that no computer knows. A program then
+stops before it sends anything, and the dialog goes on waiting. Give the program that authority:
+
+1. Open `https://<your server>/api/v1/network/ca.crt` in a browser and save `bullseye-ca.crt`. Nobody has to be signed in.
+2. [Compare its fingerprint](./notifications.md#the-servers-own-certificate-authority) with the one under
+   **Settings › Network**.
+3. Turn it into the text form that most programs read, and name it in the command.
+
+On Linux and macOS:
+
+```sh
+openssl x509 -inform der -in bullseye-ca.crt -out bullseye-ca.pem
+curl --cacert bullseye-ca.pem https://192.0.2.20/api/integration/v1/me \
+  -H "Authorization: Bearer <token>"
+```
+
+On Windows, in PowerShell or the command prompt:
+
+```powershell
+certutil -encode bullseye-ca.crt bullseye-ca.pem
+curl.exe --cacert bullseye-ca.pem --ssl-revoke-best-effort -H "Authorization: Bearer <token>" https://192.0.2.20/api/integration/v1/me
+```
+
+Windows also asks whether a certificate was withdrawn. Bullseye's own authority publishes no such list, and
+`--ssl-revoke-best-effort` lets the connection go on without one. The certificate is still checked.
+
+Never switch the check off (`-k`, `--insecure`, "ignore certificate errors"): then anyone on the network can pose as your
+server and take the key. The address must be one the certificate holds, or use a certificate of your own: see
 [HTTPS and the certificate](./installation.md#https-and-the-certificate).
 
 ## The life of a token
@@ -94,6 +127,8 @@ The computer that runs the program must trust the server's certificate. See
 **Settings › API** lists every token: what it may do, its cameras, when it expires and when it was last used (written at
 most once a minute). A press on one opens it, with **Extend**, **Replace**, **Activity** and **Revoke**. When its program
 last asked for something the token does not allow, **Refused** there says what and when, until the server restarts.
+**Activity** lists what the program did and was refused, and who made the token, gave it more time or revoked it. Plain
+reading is not logged: **Last used** says that a program still calls.
 
 ### When it expires
 
@@ -120,8 +155,11 @@ The next request of a revoked token is refused (401), and an open stream closes 
 Bullseye keeps its row (name, maker, dates, never the key) for the audit log, and its name can be used again.
 
 **A token stops with its admin.** While the admin who made it is disabled, it is refused (401), and it works again once
-they are enabled. Deleting the admin, or making them something less than an admin, revokes it. A token that replaces
-another belongs to the admin who replaced it.
+they are enabled. The list says **Stopped** meanwhile. Deleting the admin, or making them something less than an admin,
+revokes it. **Settings › Users & Access** names the tokens before it does any of that. A token that replaces another
+belongs to the admin who replaced it.
+
+**A new password ends no token.** If someone else may have used an admin's account, revoke the tokens made with it too.
 
 ### Wrong tokens
 
@@ -140,7 +178,7 @@ revokes another.
 
 | Method and path | Who | What |
 | --- | --- | --- |
-| `GET /api/v1/access-tokens` | admins | Every token that is not revoked, also those made earlier under Settings › Modes: `{ "items": [{ "id", "name", "rights", "cameras", "createdBy", "created", "expires", "lastUsed", "replacedBy", "refused" }] }`, never a key. `refused` is the last right it asked for and does not have, since the server started. |
+| `GET /api/v1/access-tokens` | admins | Every token that is not revoked, also those made earlier under Settings › Modes: `{ "items": [{ "id", "name", "rights", "cameras", "createdBy", "createdById", "makerActive", "created", "expires", "lastUsed", "replacedBy", "refused" }] }`, never a key. `refused` is the last right it asked for and does not have, since the server started. `makerActive` is false while the admin who made it is disabled, and every request with it is refused. |
 | `POST /api/v1/access-tokens` | admins | `{ "name": "Hallway tablet", "rights": ["see_mode"], "cameras": null, "expiresInDays": 365 }` makes a token (201) and answers `{ "token", "key" }`, the one answer that holds the key. `cameras` is for `read`: a list of camera ids, or `null` for all cameras, later ones too. A value that cannot be taken is refused (422); `cameras` or `expiresInDays` left out is 400. |
 | `PUT /api/v1/access-tokens/{tokenId}/expiry` | admins | `{ "expiresInDays": 30 }` from now, or `null` for no end. 404 for none or a revoked one. |
 | `POST /api/v1/access-tokens/{tokenId}/replacement` | admins | The body of a new token, and `"oldStops": "now"` or `"in24Hours"`. Answers as for a new one (201). |
