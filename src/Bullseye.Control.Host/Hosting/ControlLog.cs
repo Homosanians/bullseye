@@ -647,6 +647,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
     public static partial void EventStreamOpened(ILogger logger, string user);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The access token {TokenId} asks too often: more than {Limit} requests in a minute")]
+    public static partial void ProgramAsksTooOften(ILogger logger, string tokenId, int limit);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The access token {TokenId} opened a stream of events")]
     public static partial void ProgramStreamOpened(ILogger logger, string tokenId);
 

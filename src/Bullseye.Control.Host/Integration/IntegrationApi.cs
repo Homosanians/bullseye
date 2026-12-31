@@ -44,6 +44,10 @@ public static class IntegrationApi
     {
         ArgumentNullException.ThrowIfNull(app);
         RouteGroupBuilder api = app.MapGroup("api/integration/" + Version).WithGroupName(DocumentName);
+
+        // Asked before the right of the route: a request that is refused by right counts too.
+        api.AddEndpointFilter(async (context, next) => OverBudget(context.HttpContext) ?? await next(context).ConfigureAwait(false));
+        api.ProducesProblem(StatusCodes.Status429TooManyRequests);
         api.MapGet("me", Me)
             .Produces<IntegrationTokenModel>()
             .RequireToken(null);
@@ -66,7 +70,6 @@ public static class IntegrationApi
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status410Gone)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
 
@@ -74,6 +77,31 @@ public static class IntegrationApi
         api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
             .RequireToken(AccessAction.ViewEvents)
             .ExcludeFromDescription();
+    }
+
+    /// <summary>The 429 for a token that has made as many requests in the last minute as it may; null, and the request is counted, for one that has not.</summary>
+    private static IResult? OverBudget(HttpContext context)
+    {
+        IServiceProvider services = context.RequestServices;
+        string token = context.Token()!.Id;
+        if (services.GetRequiredService<TokenBudget>().Take(token) is not { } wait)
+        {
+            return null;
+        }
+
+        int limit = services.GetRequiredService<Func<ProgramLimits>>()().RequestsPerMinute;
+        if (services.GetRequiredService<TokenGuard>().FirstInWindow("budget", token))
+        {
+            ControlLog.ProgramAsksTooOften(services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory), token, limit);
+        }
+
+        services.GetRequiredService<ApiMeasurements>().Refused("token_budget");
+        context.Response.Headers.RetryAfter = Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return Problems.Of(
+            StatusCodes.Status429TooManyRequests,
+            Problems.TooManyRequests,
+            "This token asks too often",
+            $"A token may make {limit.ToString(CultureInfo.InvariantCulture)} requests in a minute. Wait as long as Retry-After says, then ask again.");
     }
 
     private static IResult Me(HttpContext context)
@@ -222,7 +250,7 @@ public static class IntegrationApi
     /// The stream from <paramref name="after"/> on, or from now without it. Everything that can refuse it does so before the socket is one, so
     /// the program is told by an answer it can read.
     /// </summary>
-    private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, EventCursors cursors, ProgramStreams streams, IntegrationStream stream, StreamPing ping,
+    private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, EventCursors cursors, ProgramStreams streams, Func<ProgramLimits> limits, IntegrationStream stream, StreamPing ping,
         AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, string? after)
     {
         if (!context.WebSockets.IsWebSocketRequest)
@@ -245,7 +273,7 @@ public static class IntegrationApi
                 StatusCodes.Status429TooManyRequests,
                 Problems.TooManyStreams,
                 "This token has too many streams open",
-                $"A token has at most {ProgramStreams.PerToken.ToString(CultureInfo.InvariantCulture)} at once. Close one, then ask again.");
+                $"A token has at most {limits().StreamsPerToken.ToString(CultureInfo.InvariantCulture)} at once. Close one, then ask again.");
         }
 
         using var watch = new TokenWatch(tokens, accounts, token, time);

@@ -13,14 +13,12 @@ using Microsoft.Extensions.Options;
 namespace Bullseye.Control.Host.Integration;
 
 /// <summary>
-/// How many event streams each token has open, at most <see cref="PerToken"/>: each one reads the journal at every change, and a program that
-/// forgets to close its own would otherwise open as many as it likes. In memory; a token with none is forgotten. Threads: any.
+/// How many event streams each token has open, at most <see cref="ProgramLimits.StreamsPerToken"/>: each one reads the journal at every
+/// change, and a program that forgets to close its own would otherwise open as many as it likes. In memory; a token with none is forgotten.
+/// Threads: any.
 /// </summary>
-public sealed class ProgramStreams
+public sealed class ProgramStreams(Func<ProgramLimits> limits)
 {
-    /// <summary>The most event streams one token has open at once.</summary>
-    public const int PerToken = 4;
-
     private readonly Dictionary<string, int> _open = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
 
@@ -36,14 +34,14 @@ public sealed class ProgramStreams
         }
     }
 
-    /// <summary>A place for one more stream of the token, to be disposed when it is closed; null when it has <see cref="PerToken"/> already.</summary>
+    /// <summary>A place for one more stream of the token, to be disposed when it is closed; null when it has as many as it may.</summary>
     public IDisposable? TryEnter(string tokenId)
     {
         ArgumentException.ThrowIfNullOrEmpty(tokenId);
         lock (_gate)
         {
             int count = _open.GetValueOrDefault(tokenId);
-            if (count >= PerToken)
+            if (count >= limits().StreamsPerToken)
             {
                 return null;
             }
