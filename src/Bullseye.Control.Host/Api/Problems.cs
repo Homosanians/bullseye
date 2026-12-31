@@ -37,6 +37,10 @@ public static class Problems
 
     /// <summary>An access token has as many event streams open as it may (429); <c>Retry-After</c> says when to ask again.</summary>
     public const string TooManyStreams = "urn:bullseye:problem:too-many-streams";
+
+    /// <summary>An access token has made as many requests in a minute as it may (429); <c>Retry-After</c> says when it may go on.</summary>
+    public const string TooManyRequests = "urn:bullseye:problem:too-many-requests";
+
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>

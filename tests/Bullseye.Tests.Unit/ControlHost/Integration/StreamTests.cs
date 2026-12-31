@@ -5,6 +5,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Integration;
@@ -129,6 +130,9 @@ public sealed class StreamTests
         const int Cuts = 200;
         var random = new Random(20_261_230);
         await using IntegrationWorld world = await StartAsync(modules: false);
+
+        // The clock stands still, so every stream of the test is opened in one minute.
+        world.Limit(requests: SettingLimits.MaxApiRequestsPerMinute);
         (_, string key) = world.Token(TokenRights.Read, [One]);
         string cursor = world.CursorAt(world.Events.Changes().Last);
         var live = new ConcurrentDictionary<string, bool>();
@@ -143,7 +147,7 @@ public sealed class StreamTests
         for (int cut = 0; cut < Cuts; cut++)
         {
             // The server may not have noticed the last cuts yet, and a token has only so many streams.
-            await AtMostOpenAsync(world, ProgramStreams.PerToken - 1);
+            await AtMostOpenAsync(world, StreamsPerToken - 1);
             using ProgramStream stream = await ProgramStream.OpenAsync(world, key, cursor);
             bool isLive = false;
             for (int left = random.Next(0, 12); left > 0; left--)
@@ -457,7 +461,7 @@ public sealed class StreamTests
         await using IntegrationWorld world = await StartAsync(modules: false);
         (_, string key) = world.Token(TokenRights.Read);
         List<ProgramStream> open = [];
-        for (int n = 0; n < ProgramStreams.PerToken; n++)
+        for (int n = 0; n < StreamsPerToken; n++)
         {
             open.Add(await ProgramStream.OpenAsync(world, key));
             await open[^1].ToLiveAsync();
@@ -472,7 +476,7 @@ public sealed class StreamTests
         using ProgramStream other = await ProgramStream.OpenAsync(world, world.Token(TokenRights.Read).Key);
         await other.ToLiveAsync();
         await open[0].CloseAsync();
-        await AtMostOpenAsync(world, ProgramStreams.PerToken);
+        await AtMostOpenAsync(world, StreamsPerToken);
         using ProgramStream fifth = await ProgramStream.OpenAsync(world, key);
         await fifth.ToLiveAsync();
         open.ForEach(stream => stream.Dispose());
@@ -649,6 +653,9 @@ public sealed class StreamTests
 
         static bool Reads(Principal? who, string camera) => AccessControl.Decide(who, AccessAction.ViewEvents, camera).Allowed;
     }
+
+    /// <summary>How many streams a token may have open while nobody has set it.</summary>
+    private static int StreamsPerToken => BuiltInDefaults.Settings.ApiStreamsPerToken;
 
     /// <summary>Waits until the server has let go of the streams that were closed or cut.</summary>
     private static async Task AtMostOpenAsync(IntegrationWorld world, int open)

@@ -72,6 +72,10 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
         }
     }
 
+    /// <summary>Sets how much programs may ask for, as an administrator does; what is left out stays at its default.</summary>
+    public void Limit(int? requests = null, int? images = null, int? streams = null) =>
+        Host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { ApiRequestsPerMinute = requests, ApiImagesAtOnce = images, ApiStreamsPerToken = streams });
+
     public EventCursors Cursors => Host.Services.GetRequiredService<EventCursors>();
 
     /// <summary>The cursor of a change in this journal, or in one of another name.</summary>

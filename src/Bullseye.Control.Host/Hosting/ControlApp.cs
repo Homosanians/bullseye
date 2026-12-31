@@ -1462,6 +1462,8 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(Integration.StreamPing.Default);
+        builder.Services.AddSingleton(services => Integration.ProgramLimits.Follow(services.GetRequiredService<SettingsStore>()));
+        builder.Services.AddSingleton<Integration.TokenBudget>();
         builder.Services.AddSingleton<Integration.ProgramStreams>();
         builder.Services.AddSingleton<Integration.IntegrationStream>();
 

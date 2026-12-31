@@ -150,6 +150,8 @@ export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-mis
 export const PROBLEM_CURSOR_GONE = 'urn:bullseye:problem:cursor-gone';
 /** 429: an access token has as many event streams open as it may. The app never opens one of these. */
 export const PROBLEM_TOO_MANY_STREAMS = 'urn:bullseye:problem:too-many-streams';
+/** 429: an access token has made as many requests in a minute as it may. The app makes none with a token. */
+export const PROBLEM_TOO_MANY_REQUESTS = 'urn:bullseye:problem:too-many-requests';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */
