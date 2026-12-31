@@ -1214,6 +1214,7 @@ const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general
 const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras` };
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
+const API_WHERE = { where: 'API', href: `${areaHref('settings')}/api` };
 const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
 /** A place on Settings › Intelligence: the page's name, the link to the tab that draws the row. */
 const intelligenceWhere = (tab: string) => ({
@@ -1305,6 +1306,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'time.date_format': { label: 'Date format', ...TIME_WHERE },
   'clock.sync': { label: 'Keep cameras on time', ...TIME_WHERE },
   'clock.ntp_server': { label: 'NTP server', ...TIME_WHERE },
+  'api.requests_per_minute': { label: english.core.accessTokens.requests, ...API_WHERE },
+  'api.images_at_once': { label: english.core.accessTokens.pictures, ...API_WHERE },
+  'api.streams_per_token': { label: english.core.accessTokens.streams, ...API_WHERE },
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
   'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
   'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
@@ -1325,6 +1329,60 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
   'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
 };
+
+/** What an access token may ask for (global only). */
+export const API_PATHS = [
+  'api.requests_per_minute',
+  'api.images_at_once',
+  'api.streams_per_token',
+] as const;
+
+/**
+ * Settings › API's Advanced: what an access token may ask for. Drawn at once, beside the tokens whose code comes later, so that a
+ * search that leads to one of these rows finds it there.
+ */
+export function ApiLimitsCard({ scope, open = false }: AdvancedProps) {
+  const { t } = useTranslation('core');
+  return (
+    <Collapsible
+      title={t('accessTokens.advanced')}
+      variant="card"
+      defaultOpen={open}
+      forceOpen={refused(scope, API_PATHS) || asked(scope, API_PATHS)}
+    >
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="api.requests_per_minute"
+        label={t('accessTokens.requests')}
+        info={t('accessTokens.requestsInfo')}
+        unit={t('accessTokens.requestsUnit')}
+        min={10}
+        max={6000}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="api.images_at_once"
+        label={t('accessTokens.pictures')}
+        info={t('accessTokens.picturesInfo')}
+        unit={t('accessTokens.picturesUnit')}
+        min={1}
+        max={8}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="api.streams_per_token"
+        label={t('accessTokens.streams')}
+        info={t('accessTokens.streamsInfo')}
+        unit={t('accessTokens.streamsUnit')}
+        min={1}
+        max={32}
+      />
+    </Collapsible>
+  );
+}
 
 /** The settings of the Notifications page. */
 export const NOTIFICATIONS_PATHS = [
@@ -1348,6 +1406,7 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   cameras: CAMERAS_PATHS,
   notifications: NOTIFICATIONS_PATHS,
   time: TIME_PATHS,
+  api: API_PATHS,
   network: ['network.public_url'],
   system: [...UPDATES_PATHS, ...SYSTEM_PATHS, ...SESSION_PATHS],
   // The motion event sensitivity is listed with detection but drawn on Events.

@@ -26,7 +26,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public sealed class ModeTokensTests
 {
-    private const string Tokens = "api/v1/modes/tokens";
+    private const string Tokens = "api/v1/access-tokens";
     private const string Modes = "api/v1/modes";
     private const string Active = "api/v1/modes/active";
 
@@ -38,11 +38,16 @@ public sealed class ModeTokensTests
 
     private static readonly string[] SwitchOnly = ["live", "switchMode"];
 
+    private static readonly string[] ModeRights = ["see_mode", "switch_mode"];
+
+    /// <summary>What makes a token that sees the mode and switches it, and does nothing else.</summary>
+    private static object OfTheMode(string name) => new { name, rights = ModeRights, cameras = (string[]?)null, expiresInDays = (int?)null };
+
     private static async Task<(string Id, string Secret)> CreateAsync(ControlHostFixture host, string name = "Door keypad")
     {
-        (HttpStatusCode status, JsonElement body) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, new { name }));
+        (HttpStatusCode status, JsonElement body) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, OfTheMode(name)));
         Assert.Equal(HttpStatusCode.Created, status);
-        return (body.GetProperty("token").GetProperty("id").GetString()!, body.GetProperty("secret").GetString()!);
+        return (body.GetProperty("token").GetProperty("id").GetString()!, body.GetProperty("key").GetString()!);
     }
 
     private static HttpClient Bearer(ControlHostFixture host, string secret, string address = "192.0.2.30")
@@ -123,7 +128,7 @@ public sealed class ModeTokensTests
         // Every route of the host, open ones and the token routes themselves included: of the app's only the three answer the token, and of
         // those for programs only the one that needs no right and the mode. The others there know the token and name the right it lacks.
         RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
-        Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
+        Assert.Contains(routes, route => RouteRequests.KeyOf(route).TrimEnd('/') == "GET api/v1/access-tokens");
         foreach (HttpClient client in new[] { keypad, both })
         {
             int allowed = 0;
@@ -272,9 +277,9 @@ public sealed class ModeTokensTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpStatusCode status, JsonElement made) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, new { name = "Door keypad" }));
+        (HttpStatusCode status, JsonElement made) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, OfTheMode("Door keypad")));
         Assert.Equal(HttpStatusCode.Created, status);
-        string secret = made.GetProperty("secret").GetString()!;
+        string secret = made.GetProperty("key").GetString()!;
 
         // The form of an access token's key.
         Assert.Equal(53, secret.Length);
@@ -287,7 +292,7 @@ public sealed class ModeTokensTests
         string listed = list.GetRawText();
         JsonElement item = list.GetProperty("items")[0];
         Assert.Equal("Door keypad", item.GetProperty("name").GetString());
-        Assert.False(item.TryGetProperty("secret", out _));
+        Assert.False(item.TryGetProperty("key", out _));
         Assert.False(item.TryGetProperty("hash", out _));
 
         // The database keeps the hash, never the secret.
@@ -311,7 +316,7 @@ public sealed class ModeTokensTests
         ]);
         Assert.DoesNotContain(secret, everything, StringComparison.Ordinal);
         Assert.DoesNotContain(hash, everything, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the access token Door keypad.");
+        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the access token Door keypad: see the mode, switch the mode, with no end.");
     }
 
     [Fact]
@@ -334,7 +339,7 @@ public sealed class ModeTokensTests
         // A user who may switch the mode, and is no admin, may not manage its tokens.
         Assert.Equal(HttpStatusCode.OK, (await fran.PutAsJsonAsync(Active, new { mode = "away", hold = "schedule" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await fran.GetAsync(Tokens)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await fran.PostAsJsonAsync(Tokens, new { name = "Mine" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fran.PostAsJsonAsync(Tokens, OfTheMode("Mine"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await fran.DeleteAsync($"{Tokens}/{id}")).StatusCode);
     }
 
@@ -345,9 +350,9 @@ public sealed class ModeTokensTests
         await UsersApiTests.SignInAdminAsync(host);
         await CreateAsync(host);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "  " })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = new string('a', 61) })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "door keypad" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, OfTheMode("  "))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, OfTheMode(new string('a', 61)))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, OfTheMode("door keypad"))).StatusCode);
     }
 
     [Fact]
@@ -370,7 +375,7 @@ public sealed class ModeTokensTests
         await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
         demoted = ada.GetProperty("user").GetProperty("id").GetString()!;
 
-        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, OfTheMode("Gantry tablet")));
 
         Assert.Equal(HttpStatusCode.Forbidden, status);
         Assert.Equal(Problems.Forbidden, problem.GetProperty("type").GetString());
@@ -449,9 +454,9 @@ public sealed class ModeTokensTests
         JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
         HttpClient adaClient = host.NewBrowser(IPAddress.Parse("192.0.2.40"));
         await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
-        (HttpStatusCode made, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
+        (HttpStatusCode made, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, OfTheMode("Gantry tablet")));
         Assert.Equal(HttpStatusCode.Created, made);
-        string adas = body.GetProperty("secret").GetString()!;
+        string adas = body.GetProperty("key").GetString()!;
         Assert.Equal("Ada", body.GetProperty("token").GetProperty("createdBy").GetString());
 
         (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
@@ -470,7 +475,7 @@ public sealed class ModeTokensTests
 
         // The row stays, marked revoked, for the audit; its name may be used again.
         Assert.Equal(1, Count(host, "SELECT count(*) FROM access_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
-        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await host.Client.PostAsJsonAsync(Tokens, OfTheMode("Gantry tablet"))).StatusCode);
 
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "Deleting Ada revoked the access token Gantry tablet.");
@@ -486,8 +491,8 @@ public sealed class ModeTokensTests
         string adaId = ada.GetProperty("user").GetProperty("id").GetString()!;
         HttpClient adaClient = host.NewBrowser(IPAddress.Parse("192.0.2.43"));
         await UsersApiTests.SignInAndChooseOwnPasswordAsync(adaClient, "Ada");
-        (_, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, new { name = "Gantry tablet" }));
-        string adas = body.GetProperty("secret").GetString()!;
+        (_, JsonElement body) = await UsersApiTests.ReadAsync(await adaClient.PostAsJsonAsync(Tokens, OfTheMode("Gantry tablet")));
+        string adas = body.GetProperty("key").GetString()!;
 
         // A change that keeps her an admin keeps her token.
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PatchAsJsonAsync($"api/v1/users/{adaId}", new { name = "Ada L" })).StatusCode);
@@ -603,7 +608,7 @@ public sealed class ModeTokensTests
 
         Assert.Equal("home", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(rows, row => row.Action == AuditActions.AccessRefused && row.Description == "Reader was refused PUT api/v1/modes/active: it lacks the right switch_mode.");
+        Assert.Contains(rows, row => row.Action == AuditActions.AccessRefused && row.Description == "Reader was refused PUT api/v1/modes/active: it may not switch the mode.");
     }
 
     [Fact]
@@ -621,28 +626,13 @@ public sealed class ModeTokensTests
     }
 
     [Fact]
-    public async Task OnlyTokensOfTheModeAloneAreListedAndRevokedHere()
+    public async Task The_mode_has_no_tokens_of_its_own_beside_the_access_tokens()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        await CreateAsync(host);
-        (string seesId, _) = await MakeAsync(host, "Wall panel", TokenRights.SeeMode);
-        (string wideId, _) = await MakeAsync(host, "Everything", TokenRightRules.All);
 
-        AccessToken made = host.Services.GetRequiredService<AccessTokens>().List().Single(token => token.Name == "Door keypad");
-        Assert.Equal(TokenRights.SeeMode | TokenRights.SwitchMode, made.Rights);
-        Assert.Null(made.Cameras);
-        Assert.Null(made.Expires);
-
-        (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
-        Assert.Equal(["Door keypad", "Wall panel"], list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()).Order());
-
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"{Tokens}/{wideId}")).StatusCode);
-        Assert.True(host.Services.GetRequiredService<AccessTokens>().IsLive(wideId));
-        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{seesId}")).StatusCode);
-
-        // A name is one token's, listed here or not.
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "everything" })).StatusCode);
+        Assert.DoesNotContain(RouteRequests.ApiRoutes(host), route => RouteRequests.KeyOf(route).Contains("modes/tokens", StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/modes/tokens")).StatusCode);
     }
 
     private static void Execute(ControlHostFixture host, string sql) =>

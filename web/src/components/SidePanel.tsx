@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ConfirmDialog } from './ConfirmDialog';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { useOpeningPress } from './openingPress';
 import { CompactRows } from './SettingRow';
 import styles from './SidePanel.module.css';
 import { TabPanel, Tabs, type TabItem } from './Tabs';
@@ -113,6 +114,7 @@ function Frame({
 
 /** The modal panel: a portal over a scrim, with the page inert and the focus trapped. */
 function ModalPanel(props: FrameProps & { scope?: string; size?: 'default' | 'camera' }) {
+  const isOpeningPress = useOpeningPress();
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(layer, panel, { onEscape: props.onCloseRequest, initialFocus: 'container' });
@@ -130,7 +132,7 @@ function ModalPanel(props: FrameProps & { scope?: string; size?: 'default' | 'ca
       className={cx(styles.layer, styles.scrim)}
       data-testid="side-panel-layer"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) props.onCloseRequest();
+        if (event.target === event.currentTarget && !isOpeningPress(event)) props.onCloseRequest();
       }}
     >
       <div

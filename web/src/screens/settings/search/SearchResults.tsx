@@ -21,6 +21,7 @@ import { ModeAutotrackCard } from '../ModeAutotrackCard';
 import { modulesOn, useModules } from '../../../modules/useModules';
 import { BreakTimeCard, HealthThresholdsCard } from '../NotificationsSection';
 import {
+  ApiLimitsCard,
   CertificatesCard,
   PtzCard,
   WantedCameraSettingsCard,
@@ -223,6 +224,8 @@ export function CardView({
       return <SessionLimitsCard scope={scope} />;
     case 'modes.autotrack':
       return <ModeAutotrackCard />;
+    case 'api.advanced':
+      return <ApiLimitsCard scope={scope} open />;
   }
 }
 

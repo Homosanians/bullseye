@@ -138,12 +138,15 @@ public sealed class SystemSamplerTests
             reply.Cameras.Add(new CameraAnalysisStatus { CameraId = "gate", DecodedFps = 10, RateInForce = 10, ShedFramesTotal = FramesSoFar() });
             return reply;
         };
-        bool late = true;
+
+        // Late for the first sample alone. Other services of the host ask for the status too, whenever they come to it, and a reply that was late for
+        // one of them would let the five seconds pass before the sample is even stamped.
+        var late = new AsyncLocal<bool>();
         ai.AfterStatus = () =>
         {
-            if (late)
+            if (late.Value)
             {
-                late = false;
+                late.Value = false;
                 host.Time.Advance(SystemSampler.Interval);
             }
         };
@@ -151,7 +154,11 @@ public sealed class SystemSamplerTests
         MetricHistory history = host.Services.GetRequiredService<MetricHistory>();
         sampler.Start();
 
+        // As another service may, just before the sample.
+        await ai.StatusAsync(CancellationToken.None);
+        late.Value = true;
         await sampler.SampleOnceAsync(CancellationToken.None);
+        late.Value = false;
         host.Time.Advance(TimeSpan.FromMilliseconds(100));
         host.Media.Status.Streams[0].FramesReceived = FramesSoFar();
         host.Media.Status.Streams[0].FramesWritten = FramesSoFar();

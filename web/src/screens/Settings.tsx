@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
@@ -14,14 +15,16 @@ import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
 import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
+import { ScreenPending } from './ScreenPending';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
 import { intelligenceTabHref } from './settings/intelligenceHrefs';
 import { intelligenceTabs } from './settings/intelligenceTabs';
-import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
+import { focusRow, SaveBar, ScopeLoading, SectionForm } from './settings/SectionForm';
 import {
+  ApiLimitsCard,
   EventsSection,
   GeneralSection,
   RecordingSection,
@@ -33,7 +36,6 @@ import { groupsFor, SECTIONS } from './settings/sectionList';
 import { ModulesSection } from './settings/ModulesSection';
 import { ModeAutotrackCard } from './settings/ModeAutotrackCard';
 import { ModeFiltersCard } from './settings/ModeFiltersCard';
-import { ModeTokensCard } from './settings/ModeTokensCard';
 import { ModesSection } from './settings/ModesSection';
 import { NetworkSection } from './settings/NetworkSection';
 import { globalPaths, sectionPaths, settingPlaces } from './settings/sectionPaths';
@@ -60,6 +62,11 @@ export const STORAGE_TABS = [
   { value: 'retention', label: 'Retention' },
 ];
 
+/** The access tokens, whose code is asked for when their section opens: the settings' own is near its budget. */
+const ApiSection = lazy(async () => ({
+  default: (await import('./settings/ApiSection')).ApiSection,
+}));
+
 type StorageTabId = 'storage' | 'retention';
 
 /** "The unsaved change … is lost." / "The 3 unsaved changes … are lost." */
@@ -69,13 +76,11 @@ const lostText = (count: number, where: string) =>
     : `The ${count} unsaved changes ${where} are lost.`;
 
 /** `storage/storage?q=disk` is the place `storage/storage` and the search `disk`. */
-function splitPath(path: string): { where: string; query: string } {
+function splitPath(path: string): { where: string; query: string; asks: string } {
   const at = path.indexOf('?');
-  if (at < 0) return { where: path, query: '' };
-  return {
-    where: path.slice(0, at),
-    query: new URLSearchParams(path.slice(at + 1)).get('q') ?? '',
-  };
+  if (at < 0) return { where: path, query: '', asks: '' };
+  const asks = path.slice(at + 1);
+  return { where: path.slice(0, at), query: new URLSearchParams(asks).get('q') ?? '', asks };
 }
 
 /** The address of a settings place with a search: `#/settings/storage/storage?q=disk`. */
@@ -99,9 +104,9 @@ interface Leaving {
   to: string;
   /**
    * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
-   * `users`: the open user panel's.
+   * `users`: the open user panel's; `key`: an access token's key that nobody has yet.
    */
-  what: 'camera' | 'global' | 'users' | 'table';
+  what: 'camera' | 'global' | 'users' | 'table' | 'key';
 }
 
 /**
@@ -111,8 +116,9 @@ interface Leaving {
  * `#/settings` is the menu as a page of its own; on a wide screen it shows General.
  */
 export function Settings({ path = '' }: Partial<ScreenProps>) {
+  const { t } = useTranslation('core');
   const api = useApi();
-  const { where, query: addressQuery } = splitPath(path);
+  const { where, query: addressQuery, asks } = splitPath(path);
   const [sectionId = '', sub = '', third = '', fourth = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
@@ -141,10 +147,21 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [said, setSaid] = useState<string | null>(null);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
+  /** An access token's panel stands beside the page. */
+  const [apiDocked, setApiDocked] = useState(false);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  /** An access token is being made, or its key stands on the page and nobody has it yet. */
+  const [keyHeld, setKeyHeld] = useState(false);
+  const holdKey = useCallback((held: boolean) => {
+    setKeyHeld(held);
+    // Answered by the key itself: the question must not be there when the next token is made.
+    if (!held) setLeaving((was) => (was?.what === 'key' ? null : was));
+  }, []);
+  /** Where the person said to go without the key. The other questions are still asked on the way. */
+  const letKeyGo = useRef<string | null>(null);
   const [tableDirty, setTableDirty] = useState(0);
   /** Intelligence's cameras are all known: its tabs are drawn under a layer per camera. */
   const [intelligenceCameras, setIntelligenceCameras] = useState(false);
-  const [leaving, setLeaving] = useState<Leaving | null>(null);
   // The section list is a page of its own below 820 px (`SETTINGS_MENU_PAGE_QUERY`).
   const phone = useMediaQuery(SETTINGS_MENU_PAGE_QUERY);
   // A camera's panel docks only where the page keeps 600 px beside it (breakpoints.ts).
@@ -181,6 +198,26 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       },
       () => {
         if (mounted.current) setHealth(null);
+      },
+    );
+  }
+  /** The cameras as they are now; what is known stays where they cannot be read. After a failure they are read as at first. */
+  function readDevicesAgain() {
+    const failed = devicesFailure !== null;
+    if (failed) {
+      setDevices(null);
+      setDevicesFailure(null);
+    }
+    api.listDevices().then(
+      (answer) => {
+        if (!mounted.current) return;
+        setDevices(answer);
+        setDevicesFailure(null);
+      },
+      (error: unknown) => {
+        if (!mounted.current || !failed) return;
+        setDevices([]);
+        setDevicesFailure(describeError(error).title);
       },
     );
   }
@@ -323,6 +360,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     guard.current = {
       allow: (to) => {
+        const letGo = letKeyGo.current === to;
+        letKeyGo.current = null;
+        if (keyHeld && !letGo && !to.startsWith(`${areaHref('settings')}/api`)) {
+          setLeaving({ to, what: 'key' });
+          return false;
+        }
         if (cameraDirty > 0 && openCamera !== null && to !== openCamera) {
           setLeaving({ to, what: 'camera' });
           return false;
@@ -342,7 +385,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
+      dirty: () => keyHeld || cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
     };
   });
   useEffect(() => {
@@ -384,12 +427,13 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const ownBar = section?.id === 'intelligence' && !searching;
 
   function content() {
-    if ((searching || needsGlobal) && global.settings === null) {
-      return <ScopeLoading scope={global} />;
-    }
+    const waits = (searching || needsGlobal) && global.settings === null;
+    // A key nobody has yet lives in its section alone, so the section stays while the settings are read again.
+    if (waits && !keyHeld) return <ScopeLoading scope={global} />;
     return (
       <>
-        {searching && (
+        {waits && <ScopeLoading scope={global} />}
+        {searching && !waits && (
           <SearchResults
             text={query}
             search={search}
@@ -413,14 +457,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel and the Intelligence page (its camera layers' edits): hidden, not closed, so their
-         * unsaved edits stay. The wrapper keeps them in place.
+         * panel, the Intelligence page (its camera layers' edits) and a key that nobody has yet: hidden,
+         * not closed, so their unsaved edits and the key stay. The wrapper keeps them in place.
          */}
-        <div hidden={searching} className={styles.page}>
+        <div hidden={searching || waits} className={styles.page}>
           {(!searching ||
             section?.id === 'cameras' ||
             section?.id === 'users' ||
-            section?.id === 'intelligence') &&
+            section?.id === 'intelligence' ||
+            keyHeld) &&
             page()}
         </div>
       </>
@@ -474,13 +519,32 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               <>
                 <ModeAutotrackCard />
                 <ModeFiltersCard />
-                <ModeTokensCard />
               </>
             }
           />
         );
       case 'users':
         return <UsersSection onDirty={setUsersDirty} />;
+      case 'api':
+        return (
+          <>
+            {/* Beside the settings' form, not in it: the tokens' dialogs are forms of their own, which save no setting. */}
+            <Suspense fallback={<ScreenPending label={section.label} />}>
+              <ApiSection
+                query={asks}
+                devices={devices}
+                devicesFailure={devicesFailure}
+                onDevicesStale={readDevicesAgain}
+                onDocked={setApiDocked}
+                onKeyHeld={holdKey}
+              />
+            </Suspense>
+            {/* Not among what comes later: a search that leads to a limit finds its row at once. */}
+            <SectionForm scope={global} name="API">
+              <ApiLimitsCard scope={global} />
+            </SectionForm>
+          </>
+        );
       case 'network':
         return <NetworkSection scope={global} />;
       case 'modules':
@@ -581,8 +645,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       >
         <div
           data-scope="global"
-          // With a camera's panel docked, the bar and its notice leave the panel's width free too.
-          className={openCamera !== null && docks ? styles.dockedRoomCamera : undefined}
+          // With a panel docked, the bar and its notice leave the panel's width free too.
+          className={
+            openCamera !== null && docks
+              ? styles.dockedRoomCamera
+              : apiDocked
+                ? styles.dockedRoom
+                : undefined
+          }
         >
           {content()}
           {/* Intelligence draws its own bar: it saves its camera layers too. */}
@@ -597,7 +667,25 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           )}
         </div>
       </SettingsLayout>
-      {leaving && (
+      {leaving?.what === 'key' && (
+        <ConfirmDialog
+          title={t('accessTokens.leaveTitle')}
+          cancelLabel={t('accessTokens.stay')}
+          confirmLabel={t('accessTokens.leaveAnyway')}
+          destructive
+          onCancel={() => {
+            setLeaving(null);
+          }}
+          onConfirm={() => {
+            setLeaving(null);
+            letKeyGo.current = leaving.to;
+            navigate(leaving.to);
+          }}
+        >
+          {t('accessTokens.onlyOnce')}
+        </ConfirmDialog>
+      )}
+      {leaving && leaving.what !== 'key' && (
         <ConfirmDialog
           title={
             leaving.what === 'camera'

@@ -10,6 +10,7 @@
  * - the network check fails only for `pushApple`.
  * Off-site archiving is in the backlog: the mock has no archive route.
  */
+import type { MockTokenLine } from './mockAccessTokens';
 import { seedUpdates, type UpdatesDemoState } from './mockUpdates';
 import {
   AUDIT_ACTIONS,
@@ -140,6 +141,12 @@ export interface Phase1bEnv {
   now: number;
   /** The name of a camera of the box, or null when there is none of that id. */
   cameraName(cameraId: string): string | null;
+  /** What access tokens did, for the audit log. */
+  tokenLines?: readonly MockTokenLine[];
+  /** Starts with a second administrator, `cleo`. */
+  team?: boolean;
+  /** A user was deleted, or is no administrator any more. */
+  onAdminGone?(userId: string): void;
   /** The share token the request carries in `X-Bullseye-Share`, if any. */
   shareToken(): string | null;
   /** The password of the mock's admin: what `PUT session/password` asks for as the current one. */
@@ -182,6 +189,10 @@ export interface Phase1b {
   handlers: Phase1bHandlers;
   /** The signed-in user. */
   me(): Me;
+  /** Whether that user is an administrator who can sign in: the tokens of any other are refused. */
+  isActiveAdmin(userId: string): boolean;
+  /** Writes a line about an access token to the audit log, as of now. */
+  logToken(line: MockTokenLine): void;
   /** Has a user (or no longer) change their password first; see `StoredUser.mustChangePassword`. */
   requirePasswordChange(userId: string, required?: boolean): void;
   /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
@@ -437,6 +448,21 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       status: 'active',
       lastActiveAt: at(-DAY_MS),
     },
+    ...(env.team === true
+      ? [
+          {
+            id: 'cleo',
+            name: 'Cleo',
+            email: null,
+            level: 'full' as const,
+            permissions: presetPermissions('full'),
+            viewScope: ALL_CAMERAS,
+            editScope: ALL_CAMERAS,
+            status: 'active' as const,
+            lastActiveAt: at(-HOUR_MS),
+          },
+        ]
+      : []),
   ];
   const startId = env.as === 'live' ? 'ben' : env.as === 'view' ? 'ann' : 'you';
   let currentId = startId;
@@ -829,6 +855,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   // ---------- Audit ----------
 
   const audit: AuditEntryModel[] = [];
+  /** The access token each entry is about, by the entry's id. */
+  const auditedTokens = new Map<string, string>();
   const addAudit = (
     minutesAgo: number,
     action: (typeof AUDIT_ACTIONS)[number],
@@ -1118,6 +1146,21 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addAudit(1500, 'sign_in', 'user', 'Ann', null, 'Ann signed in.');
   addAudit(1800, 'sign_in', 'user', 'Admin', null, 'Admin signed in.');
   addAudit(2700, 'live_viewed', 'user', 'Ben', 'gate', 'Ben watched Gate, sub stream.');
+  if (env.tokenLines !== undefined && env.tokenLines.length > 0) {
+    for (const line of env.tokenLines) {
+      addAudit(
+        line.minutesAgo,
+        line.action,
+        line.actorKind,
+        line.name,
+        null,
+        line.description,
+        line.outcome,
+      );
+      auditedTokens.set(`audit-${String(audit.length)}`, line.tokenId);
+    }
+    audit.sort((a, b) => b.at.localeCompare(a.at));
+  }
 
   // ---------- Notifications ----------
 
@@ -1551,6 +1594,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }
         if (request.name !== undefined) user.name = request.name.trim();
         if (request.email !== undefined) user.email = request.email?.trim() || null;
+        if (user.level === 'full' && level !== 'full') env.onAdminGone?.(id);
         user.level = level;
         user.permissions = permissions;
         applyFeatures(user, request.features);
@@ -1581,6 +1625,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }
         if (user.inviteToken !== undefined) invites.delete(user.inviteToken);
         users.splice(index, 1);
+        env.onAdminGone?.(id);
         return noContent;
       }),
 
@@ -1742,12 +1787,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const action = query.get('action');
         const outcome = query.get('outcome');
         const camera = query.get('camera');
-        // As the server: a user's id, or a name exactly (case aside).
-        const actorName = (actor === null ? undefined : users.find((each) => each.id === actor))
-          ?.name;
+        // As the server: a user's id, or a name exactly (case aside). An access token's id finds what was done to it too.
+        const actorName =
+          actor === null ? undefined : users.find((each) => each.id === actor)?.name;
         const rows = audit.filter(
           (row) =>
             (actor === null ||
+              auditedTokens.get(row.id) === actor ||
               row.actorName?.toLowerCase() === (actorName ?? actor).toLowerCase()) &&
             (action === null || row.action === action) &&
             (outcome === null || row.outcome === outcome) &&
@@ -2426,6 +2472,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
     resetUser: () => {
       currentId = startId;
+    },
+    isActiveAdmin: (userId) =>
+      users.some((user) => user.id === userId && user.level === 'full' && user.status === 'active'),
+    logToken: (line) => {
+      const id = `audit-${String(audit.length + 1)}`;
+      audit.unshift({
+        id,
+        at: new Date().toISOString(),
+        actorKind: line.actorKind,
+        actorName: line.name,
+        action: line.action,
+        outcome: line.outcome,
+        cameraId: null,
+        description: line.description,
+        count: 1,
+      });
+      auditedTokens.set(id, line.tokenId);
     },
     mayWatch,
     userName: (userId) => users.find((user) => user.id === userId)?.name ?? null,

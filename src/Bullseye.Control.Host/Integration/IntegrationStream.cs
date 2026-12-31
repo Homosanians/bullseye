@@ -21,7 +21,7 @@ namespace Bullseye.Control.Host.Integration;
 /// What had changed when the stream opened is marked as replayed, and <c>live</c> comes once after it: a program acts on nothing before that.
 /// </para>
 /// </summary>
-internal sealed class IntegrationStream(EventStore store, EventSubjects subjects, EventCursors cursors, IEventBus bus, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
+internal sealed class IntegrationStream(EventStore store, EventSubjects subjects, EventCursors cursors, ProgramReads reads, IEventBus bus, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
 {
     /// <summary>The most a stream is silent: a heartbeat is sent then, with the cursor as far as the journal was read.</summary>
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
@@ -35,6 +35,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     private readonly EventStore _store = store;
     private readonly EventSubjects _subjects = subjects;
     private readonly EventCursors _cursors = cursors;
+    private readonly ProgramReads _reads = reads;
     private readonly IEventBus _bus = bus;
     private readonly TimeProvider _time = time;
     private readonly JsonSerializerOptions _json = json.Value.SerializerOptions;
@@ -129,6 +130,9 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
                 Volatile.Write(ref _changed, changed);
                 while (await ReadPageAsync().ConfigureAwait(false))
                 {
+                    // The journal is read on the thread that asks. Where the token may see nothing, nothing is sent that would wait, and a long
+                    // walk would keep the thread from everything else the server does.
+                    await Task.Yield();
                 }
 
                 try
@@ -146,8 +150,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
         /// <summary>Sends a page of what changed; true when there is another.</summary>
         private async Task<bool> ReadPageAsync()
         {
-            _ = watch.Look();
-            EventPage page = stream._store.ChangedAfter(_cursor, PageSize, live: true);
+            EventPage page = await NextPageAsync().ConfigureAwait(false);
             EventTeller teller = stream._subjects.Now();
             foreach ((BoxEvent e, long change) in page.Items)
             {
@@ -176,6 +179,21 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
             }
 
             return page.More;
+        }
+
+        /// <summary>
+        /// Reads the next page. While there is something the program missed it takes a turn for that, and gives it back before anything of the
+        /// page is sent: a program that is slow to take its events holds up no other.
+        /// </summary>
+        private async Task<EventPage> NextPageAsync()
+        {
+            using IDisposable? turn = !_live && _cursor < boundary ? await stream._reads.EnterCatchUpAsync(done).ConfigureAwait(false) : null;
+            _ = watch.Look();
+
+            // Looked at for each page, not only by what is sent: a program that hung up, a token that is refused or a server that stops ends the
+            // reading here.
+            done.ThrowIfCancellationRequested();
+            return stream._store.ChangedAfter(_cursor, PageSize, live: true);
         }
 
         private async Task GoLiveAsync(long cursor)

@@ -2,7 +2,7 @@ namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
 /// A share of some work for callers that may not take all of it: <paramref name="count"/> places. Who finds them all taken waits
-/// for one as long as <paramref name="patience"/>. Threads: any.
+/// for one as long as <paramref name="patience"/>, or, when that is <see cref="Timeout.InfiniteTimeSpan"/>, until there is one. Threads: any.
 /// </summary>
 public sealed class Places(int count, TimeSpan patience, TimeProvider time) : IDisposable
 {
@@ -20,12 +20,16 @@ public sealed class Places(int count, TimeSpan patience, TimeProvider time) : ID
 
     private async Task<bool> WaitAsync(CancellationToken cancellation)
     {
-        using var over = new CancellationTokenSource(patience, time);
+        // Without a limit there is nothing to time, so no timer is started.
+        using CancellationTokenSource over = patience == Timeout.InfiniteTimeSpan ? new() : new(patience, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellation, over.Token);
+
+        // Counted once it stands in the line: whoever reads the count may rely on that. When the call itself throws, nobody waits.
+        Task place = _places.WaitAsync(either.Token);
         Interlocked.Increment(ref _waiting);
         try
         {
-            await _places.WaitAsync(either.Token).ConfigureAwait(false);
+            await place.ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)

@@ -5,6 +5,7 @@ import {
   Clock,
   HardDrive,
   House,
+  KeyRound,
   MonitorCog,
   Network,
   Puzzle,
@@ -41,9 +42,11 @@ export const GROUPS: readonly (readonly Section[])[] = [
   ],
   [
     { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: true },
-    // Home and Away: the weekly schedule, and later the mode values and the automation tokens.
+    // Home and Away: the weekly schedule, the mode values and the filters that check the mode.
     { id: 'modes', label: 'Modes', icon: House, adminOnly: true },
     { id: 'users', label: 'Users & Access', icon: UsersRound, adminOnly: true },
+    // What programs use Bullseye with, beside the people who sign in.
+    { id: 'api', label: 'API', icon: KeyRound, adminOnly: true },
     { id: 'network', label: 'Network', icon: Network, adminOnly: true },
     // A platform concept's one home: the box's modules, their switches and data.
     { id: 'modules', label: 'Modules', icon: Puzzle, adminOnly: true },

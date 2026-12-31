@@ -1,0 +1,64 @@
+/* Settings › API: an address or a command in code beside its Copy, and the key itself. */
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+/* Never cut: an address or a command that is not whole is of no use. */
+.code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+/* A thing, and close under it the links of what can be done with it. */
+.withLinks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A finger's links are as tall as a tap target, which is room enough above their words. */
+@media (pointer: coarse), (max-width: 599px) {
+  .withLinks {
+    gap: 0;
+  }
+
+  /* The last row above has nothing to press: the targets reach into the room under its words. */
+  .underRow {
+    margin-top: calc(-1 * var(--space-3));
+  }
+
+  .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-touch);
+  }
+}
+
+.lead {
+  margin: 0;
+}
+
+/* The key, whole on every width: a cut one looks copied and does not work. One press selects it all. */
+.key {
+  display: block;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+  user-select: all;
+}
+
+/* Many cameras scroll in their own box, so that Create stays near on a phone. */
+.cameras {
+  overflow-y: auto;
+  max-height: calc(5 * var(--size-touch));
+}

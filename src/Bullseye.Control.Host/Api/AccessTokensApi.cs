@@ -16,6 +16,8 @@ public sealed record RefusedRightModel(string Right, DateTimeOffset At);
 /// <param name="Rights">What it may do: <c>read</c>, <c>images</c>, <c>names</c>, <c>see_mode</c>, <c>switch_mode</c>.</param>
 /// <param name="Cameras">The cameras it reads; null for all of them, later ones too, and for a token that reads none of them (without <c>read</c>).</param>
 /// <param name="CreatedBy">The name of the administrator who made it, as it was then.</param>
+/// <param name="CreatedById">Their id.</param>
+/// <param name="MakerActive">False while they are disabled: every request with the token is refused until they are enabled again.</param>
 /// <param name="Expires">When it stops working; null for never.</param>
 /// <param name="LastUsed">To the minute; null before its first use.</param>
 /// <param name="ReplacedBy">The id of the token made to take its place; null while none was, and again once this one is given another end.</param>
@@ -26,6 +28,8 @@ public sealed record AccessTokenModel(
     IReadOnlyList<string> Rights,
     IReadOnlyList<string>? Cameras,
     string CreatedBy,
+    string CreatedById,
+    bool MakerActive,
     DateTimeOffset Created,
     DateTimeOffset? Expires,
     DateTimeOffset? LastUsed,
@@ -74,23 +78,13 @@ public static class AccessTokensApi
     private const string StopsNow = "now";
     private const string StopsInADay = "in24Hours";
 
-    /// <summary>Each right, in the order they are listed, as the audit log says it.</summary>
-    private static readonly (TokenRights Right, string Words)[] Words =
-    [
-        (TokenRights.Read, "read events"),
-        (TokenRights.Images, "see pictures and recordings"),
-        (TokenRights.Names, "be told names"),
-        (TokenRights.SeeMode, "see the mode"),
-        (TokenRights.SwitchMode, "switch the mode"),
-    ];
-
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
         RouteGroupBuilder tokens = api.MapGroup("access-tokens").WithTags("Access tokens");
 
-        tokens.MapGet(string.Empty, (AccessTokens store, RefusedRights refused) =>
-                Results.Ok(new ListModel<AccessTokenModel>([.. store.List().Select(token => ModelOf(token, refused))])))
+        tokens.MapGet(string.Empty, (AccessTokens store, AccountStore accounts, RefusedRights refused) =>
+                Results.Ok(new ListModel<AccessTokenModel>([.. store.List().Select(token => ModelOf(token, accounts, refused))])))
             .WithName("ListAccessTokens")
             .RequireAccess(Action)
             .Produces<ListModel<AccessTokenModel>>();
@@ -149,7 +143,7 @@ public static class AccessTokensApi
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, AccessTokens store, CameraStore cameras, RefusedRights refused, TimeProvider time)
+    private static async Task<IResult> CreateAsync(HttpContext context, AccessTokens store, AccountStore accounts, CameraStore cameras, RefusedRights refused, TimeProvider time)
     {
         JsonBody.Read<NewAccessTokenRequest> body = await JsonBody.ReadAsync<NewAccessTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -170,10 +164,10 @@ public static class AccessTokensApi
             return NotMade(context, why);
         }
 
-        return Made(context, made.Token, made.Key, body.Value!.ExpiresInDays, refused);
+        return Made(context, made.Token, made.Key, body.Value!.ExpiresInDays, accounts, refused);
     }
 
-    private static async Task<IResult> ReplaceAsync(string tokenId, HttpContext context, AccessTokens store, CameraStore cameras, RefusedRights refused, TimeProvider time)
+    private static async Task<IResult> ReplaceAsync(string tokenId, HttpContext context, AccessTokens store, AccountStore accounts, CameraStore cameras, RefusedRights refused, TimeProvider time)
     {
         JsonBody.Read<ReplaceAccessTokenRequest> body = await JsonBody.ReadAsync<ReplaceAccessTokenRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -202,10 +196,10 @@ public static class AccessTokensApi
         }
 
         Record(context, made.Old, $"replaced the access token {made.Old.Name}. The old one {(stopNow ? "was stopped at once" : "stops in 24 hours at the latest")}.");
-        return Made(context, made.Token, made.Key, request.ExpiresInDays, refused);
+        return Made(context, made.Token, made.Key, request.ExpiresInDays, accounts, refused);
     }
 
-    private static async Task<IResult> ExtendAsync(string tokenId, HttpContext context, AccessTokens store, RefusedRights refused, TimeProvider time)
+    private static async Task<IResult> ExtendAsync(string tokenId, HttpContext context, AccessTokens store, AccountStore accounts, RefusedRights refused, TimeProvider time)
     {
         JsonBody.Read<AccessTokenExpiryRequest> body = await JsonBody.ReadAsync<AccessTokenExpiryRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -225,7 +219,7 @@ public static class AccessTokensApi
         }
 
         Record(context, token, $"changed when the access token {token.Name} stops: {(days is { } some ? $"in {Days(some)}" : "never")}.");
-        return Results.Ok(ModelOf(token, refused));
+        return Results.Ok(ModelOf(token, accounts, refused));
     }
 
     /// <summary>A new token's fields once they are checked.</summary>
@@ -296,9 +290,9 @@ public static class AccessTokensApi
         _ => Problems.Invalid(new FieldError("name", "A token with this name exists. Choose another name.")),
     };
 
-    private static IResult Made(HttpContext context, AccessToken token, string key, int? days, RefusedRights refused)
+    private static IResult Made(HttpContext context, AccessToken token, string key, int? days, AccountStore accounts, RefusedRights refused)
     {
-        string may = string.Join(", ", Words.Where(one => token.Rights.HasFlag(one.Right)).Select(one => one.Words));
+        string may = string.Join(", ", RightWords.All.Where(one => token.Rights.HasFlag(one.Right)).Select(one => one.Words));
         string where = !token.Rights.HasFlag(TokenRights.Read) ? string.Empty
             : token.Cameras is not { } cameras ? ", on all cameras"
             : cameras.Count == 1 ? ", on 1 camera"
@@ -307,7 +301,7 @@ public static class AccessTokensApi
 
         // The one answer that holds the key: kept by no cache on the way.
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new AccessTokenCreatedModel(ModelOf(token, refused), key), statusCode: StatusCodes.Status201Created);
+        return Results.Json(new AccessTokenCreatedModel(ModelOf(token, accounts, refused), key), statusCode: StatusCodes.Status201Created);
     }
 
     private static string Days(int days) => string.Create(CultureInfo.InvariantCulture, $"{days} days");
@@ -316,12 +310,14 @@ public static class AccessTokensApi
     private static void Record(HttpContext context, AccessToken token, string did) =>
         context.Record(context.Audit(AuditActions.SettingsChanged, $"{context.SignedInUser()?.Name ?? "Someone"} {did}", target: token.Id));
 
-    private static AccessTokenModel ModelOf(AccessToken token, RefusedRights refused) => new(
+    private static AccessTokenModel ModelOf(AccessToken token, AccountStore accounts, RefusedRights refused) => new(
         token.Id,
         token.Name,
-        [.. Words.Where(one => token.Rights.HasFlag(one.Right)).Select(one => TokenRightRules.WireName(one.Right))],
+        [.. RightWords.All.Where(one => token.Rights.HasFlag(one.Right)).Select(one => TokenRightRules.WireName(one.Right))],
         token.Cameras,
         token.CreatedByName,
+        token.CreatedBy,
+        TokenGate.PrincipalOf(token, accounts) is not null,
         token.Created,
         token.Expires,
         token.LastUsed,

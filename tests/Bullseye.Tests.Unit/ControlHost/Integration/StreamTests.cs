@@ -70,6 +70,7 @@ public sealed class StreamTests
         Assert.All(missed.Skip(1).Take(2), message => Assert.Equal([.. Plain, "event", "replayed"], Fields(message)));
         Assert.All(missed.Skip(1).Take(2), message => Assert.True(message.Replayed()));
         Assert.Equal(("event", now.Id, false), (told.Type(), told.EventId(), told.Replayed()));
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         await stream.NextAsync("heartbeat");
     }
@@ -343,6 +344,7 @@ public sealed class StreamTests
         world.Tell(world.Event(1, Two));
         world.Tell(world.Event(2, Two));
 
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         JsonElement beat = await stream.NextAsync("heartbeat");
 
@@ -351,6 +353,7 @@ public sealed class StreamTests
 
         // On the word of the clock alone, too: a change nobody told of is found at the next beat, before it.
         BoxEvent untold = world.Put(world.Event(3));
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
         Assert.Equal(untold.Id, (await stream.NextAsync("event")).EventId());
     }
@@ -394,17 +397,26 @@ public sealed class StreamTests
     public async Task A_token_that_expires_closes_its_stream_within_5_seconds_and_one_given_more_time_goes_on()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
-        (_, string endsKey) = world.Token(TokenRights.Read, expires: world.Start.AddMinutes(1));
-        (AccessToken longer, string longerKey) = world.Token(TokenRights.Read, expires: world.Start.AddMinutes(1));
+        (_, string endsKey) = world.Token(TokenRights.Read, expires: world.Start.AddSeconds(40));
+        (AccessToken longer, string longerKey) = world.Token(TokenRights.Read, expires: world.Start.AddSeconds(40));
         using ProgramStream ends = await ProgramStream.OpenAsync(world, endsKey);
         using ProgramStream goesOn = await ProgramStream.OpenAsync(world, longerKey);
         await ends.ToLiveAsync();
         await goesOn.ToLiveAsync();
         world.Tokens.Extend(longer.Id, world.Start.AddDays(1));
 
-        world.Host.Time.Advance(TimeSpan.FromMinutes(1) + TokenWatch.Interval);
+        // In steps, so that the clock never moves on while a heartbeat is on its way: both live at the first, one after the end they had in common.
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(IntegrationStream.Heartbeat);
+        await ends.NextAsync("heartbeat");
+        await goesOn.NextAsync("heartbeat");
 
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(TimeSpan.FromSeconds(10) + TokenWatch.Interval);
         Assert.Equal((4401, "expired"), await ends.ClosedAsync());
+
+        await world.StreamsStandAsync();
+        world.Host.Time.Advance(IntegrationStream.Heartbeat);
         await goesOn.NextAsync("heartbeat");
     }
 
@@ -509,14 +521,16 @@ public sealed class StreamTests
         await using IntegrationWorld world = await StartAsync(modules: false);
         long before = world.Events.Changes().Last;
         var socket = new BlockingSocket(sends: 1);
-        await using Served served = Serve(world, socket, before, before, TokenRights.Read);
+        // A clock for the stream alone: the other services of the host start and end timers on theirs whenever they come to it.
+        var clock = new ManualTimeProvider(world.Host.Time.GetUtcNow());
+        await using Served served = Serve(world, socket, before, before, TokenRights.Read, streamTime: clock);
         await socket.SentAsync();
         await socket.WaitingAsync();
-        await world.Host.Time.UntilAsync(time => time.ActiveTimers >= served.TimersBefore + 2);
+        await clock.UntilAsync(time => time.ActiveTimers == 1);
 
-        world.Host.Time.Advance(IntegrationStream.SendWithin - TimeSpan.FromMilliseconds(1));
+        clock.Advance(IntegrationStream.SendWithin - TimeSpan.FromMilliseconds(1));
         Assert.Null(socket.CloseCode);
-        world.Host.Time.Advance(TimeSpan.FromMilliseconds(1));
+        clock.Advance(TimeSpan.FromMilliseconds(1));
 
         // It takes the message after all, in the moment it is given before the line is cut, and is told why it is closed.
         socket.Allow(1);
@@ -624,6 +638,7 @@ public sealed class StreamTests
             return command.ExecuteNonQuery();
         });
 
+        await world.StreamsStandAsync();
         world.Host.Time.Advance(IntegrationStream.Heartbeat);
 
         Assert.Equal((1011, "internal error"), await stream.ClosedAsync());
@@ -668,7 +683,7 @@ public sealed class StreamTests
     }
 
     /// <summary>A stream served to a socket of the test's own.</summary>
-    private sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted, int TimersBefore) : IAsyncDisposable
+    internal sealed record Served(Task Serving, TokenWatch Watch, string TokenId, CancellationTokenSource Aborted) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -679,14 +694,27 @@ public sealed class StreamTests
         }
     }
 
-    private static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null)
+    /// <param name="cameras">The token's cameras; null for all of them.</param>
+    /// <param name="watchTime">The clock of the watch over the token, when it is not the world's.</param>
+    /// <param name="streamTime">The clock of the stream, when it is not the world's.</param>
+    /// <param name="threadFree">Called when the stream first gives back the thread it was begun on.</param>
+    /// <param name="aborted">Cancelled when the line is gone; the test can always end it by <see cref="Served.Aborted"/>.</param>
+    internal static Served Serve(IntegrationWorld world, WebSocket socket, long from, long boundary, TokenRights rights, DateTimeOffset? expires = null,
+        IReadOnlyList<string>? cameras = null, TimeProvider? watchTime = null, TimeProvider? streamTime = null, Action? threadFree = null, CancellationToken aborted = default, CancellationToken stopping = default)
     {
-        int timers = world.Host.Time.ActiveTimers;
-        string token = world.Token(rights, expires: expires).Token.Id;
-        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, world.Host.Time);
-        var aborted = new CancellationTokenSource();
-        Task serving = Task.Run(() => world.Host.Services.GetRequiredService<IntegrationStream>()
-            .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, aborted.Token, CancellationToken.None));
-        return new Served(serving, watch, token, aborted, timers);
+        string token = world.Token(rights, cameras, expires).Token.Id;
+        var watch = new TokenWatch(world.Tokens, world.Host.Services.GetRequiredService<AccountStore>(), token, watchTime ?? world.Host.Time);
+        var gone = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        Task serving = Task.Run(() =>
+        {
+            IntegrationStream stream = streamTime is null
+                ? world.Host.Services.GetRequiredService<IntegrationStream>()
+                : ActivatorUtilities.CreateInstance<IntegrationStream>(world.Host.Services, streamTime);
+            Task served = stream
+                .ServeAsync(socket, watch, new EventCursor(world.Events.Changes().Journal, from), boundary, gone.Token, stopping);
+            threadFree?.Invoke();
+            return served;
+        });
+        return new Served(serving, watch, token, gone);
     }
 }
