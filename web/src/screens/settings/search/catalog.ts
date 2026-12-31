@@ -102,6 +102,7 @@ export const CARD_IDS = [
   'notifications.mail',
   'notifications.pushes',
   'modes.autotrack',
+  'api.advanced',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -274,6 +275,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'Camera pushes',
     href: `${settings}/notifications`,
     adminOnly: true,
+  },
+  'api.advanced': {
+    id: 'api.advanced',
+    page: ['API'],
+    title: english.core.accessTokens.advanced,
+    href: `${settings}/api`,
   },
   'modes.autotrack': {
     id: 'modes.autotrack',
@@ -1437,6 +1444,28 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: english.core.sessionLimits.longestInfo,
     options: SESSION_UNIT_WORDS,
     keywords: ['session', 'sign out', 'log out', 'logout', 'lifetime', 'expiry', 'sign in again'],
+  },
+  // ---------- API ----------
+  {
+    key: 'api.requests_per_minute',
+    card: 'api.advanced',
+    label: english.core.accessTokens.requests,
+    help: english.core.accessTokens.requestsInfo,
+    keywords: ['rate limit', 'throttle', 'quota', 'access token', 'integration', 'too many'],
+  },
+  {
+    key: 'api.images_at_once',
+    card: 'api.advanced',
+    label: english.core.accessTokens.pictures,
+    help: english.core.accessTokens.picturesInfo,
+    keywords: ['images', 'snapshots', 'stills', 'limit', 'access token', 'integration'],
+  },
+  {
+    key: 'api.streams_per_token',
+    card: 'api.advanced',
+    label: english.core.accessTokens.streams,
+    help: english.core.accessTokens.streamsInfo,
+    keywords: ['websocket', 'connections', 'limit', 'access token', 'integration'],
   },
   // ---------- Notifications ----------
   {

@@ -86,6 +86,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   // Sign out after 30 days without use, and after 90 days in all.
   'sessions.idle_limit': 2_592_000,
   'sessions.longest': 7_776_000,
+  // What an access token may ask for.
+  'api.requests_per_minute': 120,
+  'api.images_at_once': 2,
+  'api.streams_per_token': 4,
   'clock.sync': 'box',
   'clock.ntp_server': null,
   // The server's default is the container's own zone, else UTC; the copy can only say UTC.

@@ -20,8 +20,9 @@ import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
 import { intelligenceTabHref } from './settings/intelligenceHrefs';
 import { intelligenceTabs } from './settings/intelligenceTabs';
-import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
+import { focusRow, SaveBar, ScopeLoading, SectionForm } from './settings/SectionForm';
 import {
+  ApiLimitsCard,
   EventsSection,
   GeneralSection,
   RecordingSection,
@@ -481,6 +482,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         );
       case 'users':
         return <UsersSection onDirty={setUsersDirty} />;
+      case 'api':
+        return (
+          <SectionForm scope={global} name="API">
+            <ApiLimitsCard scope={global} />
+          </SectionForm>
+        );
       case 'network':
         return <NetworkSection scope={global} />;
       case 'modules':

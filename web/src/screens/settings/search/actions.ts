@@ -24,6 +24,7 @@ export interface SearchAction {
 
 const cameras = `${areaHref('settings')}/cameras`;
 const users = `${areaHref('settings')}/users`;
+const api = `${areaHref('settings')}/api`;
 const preferences = areaHref('preferences');
 const WHERE =
   "Choose a camera, then open its Streams tab. The camera's own settings are read from it.";
@@ -128,6 +129,24 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
     where: 'Choose a person, then Set password. They must change it the first time they sign in.',
     keywords: ['reset password', 'first password', 'must change', 'change password'],
     href: users,
+  },
+  {
+    id: 'access-tokens',
+    label: 'Access tokens',
+    place: 'API',
+    where: 'Make, replace, extend or revoke what a program uses Bullseye with.',
+    keywords: [
+      'token',
+      'api key',
+      'bearer',
+      'automation',
+      'home automation',
+      'integration',
+      'program',
+      'openapi',
+      'curl',
+    ],
+    href: api,
   },
   {
     id: 'theme',

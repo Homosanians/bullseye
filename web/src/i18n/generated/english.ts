@@ -2003,6 +2003,20 @@ export const english = {
     },
     accessTokens: {
       expiring: 'Access token expiring',
+      title: 'Access tokens',
+      info: "A token lets a home automation, or any other program, use Bullseye without a user's password. It never sees passwords or camera addresses, and never changes settings or deletes footage.",
+      advanced: 'Advanced',
+      requests: 'Requests a minute',
+      requestsInfo:
+        'How many requests one token may make in a minute, 10 to 6000. An open stream of events counts once, when it opens.',
+      requestsUnit: 'requests',
+      pictures: 'Pictures at once',
+      picturesInfo:
+        'How many pictures programs are given at once, all tokens together, 1 to 8. The other requests for pictures wait.',
+      picturesUnit: 'pictures',
+      streams: 'Event streams of a token',
+      streamsInfo: 'How many streams of events one token may have open at once, 1 to 32.',
+      streamsUnit: 'streams',
     },
     healthProblems: {
       title: 'Health',
