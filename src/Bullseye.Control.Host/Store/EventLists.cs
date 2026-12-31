@@ -119,6 +119,12 @@ internal sealed class EventLists
             _command.Parameters["$partKind"].Value = (object?)part.Kind ?? DBNull.Value;
             _command.Parameters["$partCamera"].Value = (object?)part.Camera ?? DBNull.Value;
             List<BoxEvent> more = EventStore.Read(_command);
+            if (more.Count == 0)
+            {
+                // Many parts hold nothing of what is asked for, and what was found before is in order already.
+                continue;
+            }
+
             found = found.Count == 0 ? more : [.. found.Concat(more).OrderByDescending(e => e.Id, StringComparer.Ordinal).Take(_query.Limit)];
             if (found.Count == _query.Limit)
             {
