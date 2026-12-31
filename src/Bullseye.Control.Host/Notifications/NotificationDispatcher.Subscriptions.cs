@@ -849,7 +849,7 @@ public sealed partial class NotificationDispatcher
             return true;
         }
 
-        string key = string.Join('\u0001', hidden.Prepend(noFaces ? "faces" : string.Empty).Prepend(filter.Id));
+        string key = string.Join('\u0001', hidden.Prepend(noFaces ? IdentityMatchCondition.Name : string.Empty).Prepend(filter.Id));
         if (!cut.TryGetValue(key, out bool passes))
         {
             FilterConditions theirs = ListScope.Within(conditions, id => hidden.Contains(id, StringComparer.Ordinal) ? new HashSet<string>() : null);

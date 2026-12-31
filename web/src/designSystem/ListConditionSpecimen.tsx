@@ -5,19 +5,27 @@ import { createMockControlPlane } from '../api/mock';
 import type { FilterCondition } from '../api/types';
 import { Button } from '../components/Button';
 import { SettingGroup, SettingNote } from '../components/SettingRow';
-import faces from '../modules/faces/manifest.json';
 import { LIST_CONDITION, ModuleListsProvider } from '../modules/listCondition';
-import plates from '../modules/plates/manifest.json';
 import { DoDont } from './DoDont';
 
 /*
- * "On a list" in the filter editor, on the design-system page: the card draws the lists of the
- * made-up box's two modules with lists. The one place here that names them is the box's setup.
+ * "On a list" in the filter editor, on the design-system page: the card draws the lists of every
+ * module of the made-up box that has them, found by its manifest and switched on.
  */
 
-const box = createMockControlPlane(undefined, { catalogued: [...faces.models, ...plates.models] });
+const WITH_LISTS = Object.values(
+  import.meta.glob<{
+    models: string[];
+    switch: { setting: string };
+    contributes?: { filterConditions?: string[] };
+  }>('../modules/*/manifest.json', { eager: true, import: 'default' }),
+).filter((manifest) => manifest.contributes?.filterConditions?.includes('list_match'));
+
+const box = createMockControlPlane(undefined, {
+  catalogued: WITH_LISTS.flatMap((manifest) => manifest.models),
+});
 const ready = createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
-  values: { 'analysis.plates': true, 'analysis.face_recognition': true },
+  values: Object.fromEntries(WITH_LISTS.map((manifest) => [manifest.switch.setting, true])),
 });
 const DS_LISTS_API = createApiClient({
   fetch: async (input, init) => {

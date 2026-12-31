@@ -27,7 +27,7 @@ import { useViewedModules } from './ModuleSearchFilters';
 export interface ConditionCardProps {
   condition: FilterCondition;
   onChange: (next: FilterCondition) => void;
-  /** Goes to another page of the app ("/plates/lists"): the editor asks first when the filter has changes. */
+  /** Goes to another page of the app, by its route: the editor asks first when the filter has changes. */
   onLeave: (route: string) => void;
   /** Its title line's action, the editor's Remove; absent on a filter I may not change. */
   action?: ReactNode;
