@@ -12,8 +12,11 @@ namespace Bullseye.Control.Host.Tokens;
 /// </summary>
 public sealed class TokenWatch : IDisposable
 {
-    /// <summary>How often a token is looked at again without being told.</summary>
-    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// How often a token is looked at again without being told. A stream is to be closed within 5 seconds of its token's end, and one whose
+    /// program has stalled takes 2 of them to close.
+    /// </summary>
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(3);
 
     /// <summary>The <see cref="Reason"/> of a token that ended by its own date.</summary>
     public const string Expired = "expired";

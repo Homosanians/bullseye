@@ -22,13 +22,16 @@ public sealed class FaceSubjects(ModuleManifest module, IdentityStore identities
     public bool Concerns(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return (e.Source, e.Kind) == _event;
+
+        // Whoever made it, a camera that recognises by itself too: what may not be told is the same.
+        return string.Equals(e.Kind, _event.Kind, StringComparison.Ordinal);
     }
 
     public EventSubject? Of(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return e.Data.TryGetValue(FaceIngest.IdentityData, out string? id)
+        return (e.Source, e.Kind) == _event
+            && e.Data.TryGetValue(FaceIngest.IdentityData, out string? id)
             && identities.Get(id) is { Name: { Length: > 0 } name } who
             && string.Equals(who.Module, module.Id, StringComparison.Ordinal)
                 ? new EventSubject(Person, name)

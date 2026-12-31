@@ -21,7 +21,7 @@ public interface IEventSubjects
     /// </summary>
     bool Concerns(BoxEvent e);
 
-    /// <summary>The subject as it is called now; null when nothing was recognised.</summary>
+    /// <summary>The subject as it is called now; null when nothing was recognised, and for an event the module did not make.</summary>
 #pragma warning disable CA1716 // "Of" is a word of another language of .NET; no module here is written in it.
     EventSubject? Of(BoxEvent e);
 #pragma warning restore CA1716

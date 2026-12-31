@@ -1,43 +1,63 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Buffers.Text;
-using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using Bullseye.Security;
 
 namespace Bullseye.Control.Host.Integration;
 
-/// <summary>Turns a cursor into the word a program gets, and back.</summary>
+/// <summary>
+/// Turns a cursor into the one word a program gets, and the word back into the cursor. The word is sealed under a key only the server has: the
+/// number in it grows with every camera's events, so a program that may read one camera could tell from it when anything happens at the others.
+/// Every seal is a fresh one, so not even two words of the same place can be told to be that, and all are of one length.
+/// </summary>
 public sealed class EventCursors(SecretBox box)
 {
+    /// <summary>The key, in the key directory. Without it every cursor given before reads as none, and the programs read their lists again.</summary>
     public const string KeyFileName = "event-cursor.key";
 
+    /// <summary>The longest word that is looked at. A cursor is far shorter.</summary>
+    private const int MostCharacters = 256;
+
+    /// <summary>The cursor as a program gets it, fit for an address as it is.</summary>
     public string Seal(EventCursor cursor)
     {
         ArgumentNullException.ThrowIfNull(cursor);
-        string body = string.Create(CultureInfo.InvariantCulture, $"{cursor.Journal}.{cursor.Change}");
-        return Base64Url.EncodeToString(Encoding.UTF8.GetBytes($"{body}.{Checksum(body)}"));
+
+        // The number at its full width: written in digits, the length would tell how far it has come.
+        byte[] place = new byte[sizeof(long) + Encoding.UTF8.GetByteCount(cursor.Journal)];
+        BinaryPrimitives.WriteInt64BigEndian(place, cursor.Change);
+        Encoding.UTF8.GetBytes(cursor.Journal, place.AsSpan(sizeof(long)));
+        return Base64Url.EncodeToString(box.Seal(place, []));
     }
 
+    /// <summary>The cursor a program sent back; null for anything <see cref="Seal"/> did not make with this server's key.</summary>
     public EventCursor? Open(string? text)
     {
-        ArgumentNullException.ThrowIfNull(box);
-        if (text is null or { Length: 0 or > 256 })
+        if (text is null or { Length: 0 or > MostCharacters })
         {
             return null;
         }
 
-        Span<byte> bytes = stackalloc byte[256];
+        Span<byte> bytes = stackalloc byte[MostCharacters];
         if (Base64Url.DecodeFromChars(text, bytes, out _, out int written) != OperationStatus.Done
-            || Encoding.UTF8.GetString(bytes[..written]).Split('.') is not [{ Length: > 0 } journal, var number, _]
-            || !long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out long change))
+
+            // The same bytes can be written with other spare bits at the end, or with padding: only the word as it was given is one.
+            || !string.Equals(Base64Url.EncodeToString(bytes[..written]), text, StringComparison.Ordinal))
         {
             return null;
         }
 
-        var cursor = new EventCursor(journal, change);
-        return string.Equals(Seal(cursor), text, StringComparison.Ordinal) ? cursor : null;
+        try
+        {
+            byte[] place = box.Open(bytes[..written], []);
+            return place.Length > sizeof(long)
+                ? new EventCursor(Encoding.UTF8.GetString(place.AsSpan(sizeof(long))), BinaryPrimitives.ReadInt64BigEndian(place))
+                : null;
+        }
+        catch (SecretBoxException)
+        {
+            return null;
+        }
     }
-
-    private static string Checksum(string body) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body)).AsSpan(0, 4));
 }

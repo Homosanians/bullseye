@@ -31,7 +31,7 @@ public static class IntegrationApi
     /// <summary>The most events a page holds, and how many it holds when nothing is said.</summary>
     public const int MaxLimit = 100;
 
-    /// <summary>The seconds after which a token with too many streams may ask again: a dead line has been noticed by then (<see cref="StreamPing"/>).</summary>
+    /// <summary>The seconds after which it is worth a token's while to ask again when it has too many streams. No promise that one has ended by then.</summary>
     private const string RetryStreamAfter = "30";
 
     public static void Map(IEndpointRouteBuilder app)

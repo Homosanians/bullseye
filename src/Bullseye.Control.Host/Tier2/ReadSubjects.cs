@@ -16,12 +16,16 @@ public sealed class ReadSubjects(ModuleManifest module, UserFeature feature) : I
     public bool Concerns(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return (e.Source, e.Kind) == _event;
+
+        // Whoever made it, a camera that recognises by itself too: what may not be told is the same.
+        return string.Equals(e.Kind, _event.Kind, StringComparison.Ordinal);
     }
 
     public EventSubject? Of(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return e.Data.TryGetValue(EnrichmentIngest.TextData, out string? text) && text.Length > 0 ? new EventSubject(_tier2.Kind, text) : null;
+        return (e.Source, e.Kind) == _event && e.Data.TryGetValue(EnrichmentIngest.TextData, out string? text) && text.Length > 0
+            ? new EventSubject(_tier2.Kind, text)
+            : null;
     }
 }

@@ -452,9 +452,9 @@ public static class EventsApi
             {
                 await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (WebSocketException)
+            catch (Exception error) when (error is WebSocketException or OperationCanceledException)
             {
-                // Gone already.
+                // Gone already, or found dead just now: a socket aborted under a send ends it as cancelled.
             }
         }
 

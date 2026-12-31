@@ -78,7 +78,8 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
     public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
         CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
 
-    public override void Abort() => _state = WebSocketState.Aborted;
+    /// <summary>Ends the read under way as well, as the framework's own does.</summary>
+    public override void Abort() => Die();
 
     public override void Dispose() => _allowed.Dispose();
 }

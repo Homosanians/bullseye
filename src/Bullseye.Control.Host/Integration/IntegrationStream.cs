@@ -79,10 +79,18 @@ public sealed class ProgramStreams
     }
 }
 
-/// <summary>How a program's socket is asked whether the line still stands.</summary>
+/// <summary>
+/// How a program's socket is asked whether the line still stands. It is there to find dead lines only: one that dies without a word would
+/// otherwise hold its place among the token's streams for as long as TCP hopes.
+/// </summary>
+/// <param name="Timeout">
+/// How long the answer may take. It is long, because a ping waits its turn behind every message on the way, and many programs answer it only
+/// when they have read that far: one that works on each event and reads on may well take half a minute. A program that has stopped reading is
+/// found sooner by <see cref="IntegrationStream.SendWithin"/>, and is told why.
+/// </param>
 public sealed record StreamPing(TimeSpan Interval, TimeSpan Timeout)
 {
-    public static readonly StreamPing Default = new(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(10));
+    public static readonly StreamPing Default = new(TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(2));
 
     public WebSocketAcceptContext ToAcceptContext() => new() { KeepAliveInterval = Interval, KeepAliveTimeout = Timeout };
 }
@@ -123,8 +131,9 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     {
         using var done = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping, watch.Ended);
 
-        // The program's side is read on a token of its own: cancelling a read aborts the socket, and the close must still go out.
-        using var stopListening = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping);
+        // The program's side is read on a token of its own: cancelling a read aborts the socket, and the close must still go out. So the
+        // server's stop does not cancel it either: the program is told, and the reading ends with its answer or a moment later.
+        using var stopListening = CancellationTokenSource.CreateLinkedTokenSource(aborted);
         Task listening = ListenAsync();
         var pass = new Pass(this, socket, watch, start, boundary, done.Token, stopListening.Token);
         bool failed = false;
