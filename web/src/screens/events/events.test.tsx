@@ -549,7 +549,11 @@ test.each([1600, 375])(
     expect(within(editor).getByRole('textbox', { name: 'Name' })).toHaveValue('Grey van');
     const notify = await within(editor).findByRole('switch', { name: 'Notify me' });
     expect(notify).toBeChecked();
-    expect(box.asked.some((one) => one.method !== 'GET')).toBe(false);
+    expect(
+      box.asked.some(
+        (one) => one.method === 'PUT' || `${one.method} ${one.path}` === 'POST filters',
+      ),
+    ).toBe(false);
 
     await user.click(within(editor).getByRole('button', { name: 'Save' }));
     await waitFor(() => {

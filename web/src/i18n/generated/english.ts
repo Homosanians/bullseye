@@ -283,6 +283,9 @@ export const english = {
         allPeople: 'All people',
       },
       newFilter: 'New filter',
+      newFilterFor: 'New filter for {name}',
+      openFilter: 'Open filter',
+      openFilterFor: 'Open filter for {name}',
     },
     listCard: {
       more: 'More for {name}',

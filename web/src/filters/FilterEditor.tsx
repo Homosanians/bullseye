@@ -136,6 +136,27 @@ export function newFilterDraft(me: { id: string } | null, now = new Date()): Sav
   };
 }
 
+/** A thing's name as a filter's: no longer than one may be; null for none. */
+const draftName = (name: string): string | null =>
+  name.trim() === '' ? null : name.trim().slice(0, FILTER_NAME_MAX).trimEnd();
+
+/**
+ * "New filter" on a vehicle's card or a person's page: a draft named after them that asks for them
+ * alone, by id; not on the server until Save.
+ */
+export function namedFilterDraft(
+  me: { id: string } | null,
+  thing: { id: string; name: string },
+  now = new Date(),
+): SavedFilter {
+  const draft = newFilterDraft(me, now);
+  return {
+    ...draft,
+    name: draftName(thing.name) ?? draft.name,
+    conditions: { version: 1, all: [{ kind: 'identity_match', identities: [thing.id] }] },
+  };
+}
+
 /**
  * "Make a filter for this zone"'s draft: a new filter of the camera and its zone (by
  * id), named after the zone; not on the box until Save, like "+ New filter"'s.
@@ -148,7 +169,7 @@ export function zoneFilterDraft(
   const draft = newFilterDraft(me, now);
   return {
     ...draft,
-    name: zone.name.trim() === '' ? draft.name : zone.name.trim(),
+    name: draftName(zone.name) ?? draft.name,
     conditions: {
       version: 1,
       all: [
@@ -171,6 +192,8 @@ export function mayWrite(
 
 export interface FilterEditorProps {
   filter: SavedFilter;
+  /** A new filter that starts with Notify me on: to be told is what it was asked for. */
+  notifyMe?: boolean;
   /** The cameras I see, for the conditions' lists. */
   cameras: readonly SheetCamera[];
   /** The page's search over the filter: "Save as copy" keeps its cameras, kinds and a module's part too. */
@@ -226,6 +249,7 @@ type ListKind = 'source' | 'kind';
  */
 export function FilterEditor({
   filter,
+  notifyMe = false,
   cameras,
   search,
   onSavedAs,
@@ -316,6 +340,7 @@ export function FilterEditor({
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
   const then = useThen({
     filterId: isNew ? null : filter.id,
+    startsOn: isNew && notifyMe,
     others: isAdmin && writable && visibility === 'public',
   });
 

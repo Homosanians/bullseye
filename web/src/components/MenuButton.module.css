@@ -120,6 +120,24 @@
   text-align: end;
 }
 
+.menuSheetCheck {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+/* As the list hanging from a button draws both (ListMenu): a group's name, and the value in force. */
+.menuSheetGroup {
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-helper);
+  line-height: var(--line-height-sm);
+}
+
+.menuSheetRow[aria-checked='true'] {
+  font-weight: var(--font-weight-bold);
+}
+
 .menuSheetDivider {
   height: var(--border-width);
   margin: var(--space-1) 0;

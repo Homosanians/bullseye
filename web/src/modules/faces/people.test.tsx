@@ -576,7 +576,7 @@ test('on a wide screen the first person is open, and the card closes once Save s
 
 test("a person's page offers New filter to one who only views faces, and Open filter once there is one", async () => {
   const api = await box();
-  const user = renderFaces(api, { ...VIEWER, features: { faces: 'view' } } as typeof ADMIN_ME);
+  const user = renderFaces(api, { ...VIEWER });
   const page = await open(user, 'Person A');
   await user.click(await within(page).findByRole('button', { name: 'New filter for Person A' }));
   expect(window.location.hash).toBe('#/events?newFilterFor=person-a&newFilterName=Person+A');

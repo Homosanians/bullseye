@@ -15,6 +15,7 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
+import { NamedFilterAction } from '../../filters/NamedFilterAction';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
 import { usePlatesAccess } from './access';
@@ -227,6 +228,7 @@ export function PlateVehicles() {
                     ))}
                   </p>
                 )}
+                <NamedFilterAction id={vehicle.id} name={vehicle.name} />
               </Card>
             ))}
           </div>

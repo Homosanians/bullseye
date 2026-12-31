@@ -140,7 +140,16 @@ function useAudience(filterId: string | null, enabled: boolean) {
  * public filter, who else it notifies, held as drafts beside the conditions until the editor's
  * Save writes them after the filter (`save`).
  */
-export function useThen({ filterId, others }: { filterId: string | null; others: boolean }) {
+export function useThen({
+  filterId,
+  others,
+  startsOn = false,
+}: {
+  filterId: string | null;
+  others: boolean;
+  /** A new filter's Notify me is on from the start: held like a change of mine, so Save writes it. */
+  startsOn?: boolean;
+}) {
   const api = useApi();
   const { me } = usePermissions();
   const mine = useMySubscription(filterId);
@@ -153,7 +162,10 @@ export function useThen({ filterId, others }: { filterId: string | null; others:
     on: mine.subscription !== null,
     draft: notifyDraftOf(mine.subscription),
   };
-  const [notifyHeld, setNotifyHeld] = useState<NotifyHeld | null>(null);
+  const started: NotifyHeld | null = startsOn
+    ? { key: notifyKey, on: true, draft: NEW_NOTIFY }
+    : null;
+  const [notifyHeld, setNotifyHeld] = useState(started);
   const notify = notifyHeld?.key === notifyKey ? notifyHeld : notifyBase;
   const notifyDirty =
     mine.loaded &&
@@ -181,7 +193,7 @@ export function useThen({ filterId, others }: { filterId: string | null; others:
         [...othersNow.chosen].sort().join(',') !== othersBase.chosen.join(',')));
 
   const discard = () => {
-    setNotifyHeld(null);
+    setNotifyHeld(started);
     setOthersHeld(null);
     setErrors({});
   };

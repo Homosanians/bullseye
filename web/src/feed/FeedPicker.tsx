@@ -22,9 +22,12 @@ export interface FeedPickerProps {
    * conditions", with how many are set), so the line holds one filter control.
    */
   conditions?: { count: number; onOpen: () => void };
+  /** The Events page below a wide screen: "New filter" stands with the menu's own commands. */
+  onNew?: () => void;
 }
 
-/** The menu's row that opens the conditions: a command among the values. */
+/** The menu's rows that are commands among the values: a new filter, and the conditions. */
+const NEW = 'new';
 const CONDITIONS = 'conditions';
 
 /** The choice of a listed filter: a built-in is its own list, any other is `filter:<id>`. */
@@ -80,7 +83,7 @@ const NONE = 'none';
  * over All or Detections, it changes nothing). A remembered filter this feed does not list (a
  * one-camera feed it leaves out) shows Detections, as the feed does. The menu keeps the one
  * grouping (`filterSections`), a hairline and the group's name before each group; the Events page's
- * conditions are its last row, apart.
+ * commands, New filter and its conditions, are its last rows, apart.
  */
 export function FeedPicker({
   choice,
@@ -88,6 +91,7 @@ export function FeedPicker({
   lists,
   cameraId = null,
   conditions,
+  onNew,
 }: FeedPickerProps) {
   const { t } = useTranslation('core');
   const options = pickerOptions(lists, choice, cameraId);
@@ -108,18 +112,17 @@ export function FeedPicker({
             groupLabel: option.groupLabel ?? null,
           })),
         ];
-  const items: ListMenuOption[] =
-    conditions === undefined
-      ? values
+  const commands: ListMenuOption[] = [
+    ...(onNew === undefined ? [] : [{ value: NEW, label: t('filters.newFilter') }]),
+    ...(conditions === undefined
+      ? []
       : [
-          ...values,
           {
             value: CONDITIONS,
             label: t('feedPicker.editConditions', { count: conditions.count }),
-            command: true,
-            divider: true,
           },
-        ];
+        ]),
+  ].map((option, at) => ({ ...option, command: true, divider: at === 0 }));
   return (
     <div className={styles.feedPicker}>
       {/* A filter chosen checks neither segment: '' is no option's value. */}
@@ -147,9 +150,12 @@ export function FeedPicker({
         words={chosen === null ? t('feedPicker.filters') : chosen.label}
         chosen={chosen !== null}
         value={chosen === null ? (saved.length === 0 ? '' : NONE) : chosen.value}
-        options={items}
+        options={[...values, ...commands]}
+        // A menu with commands opens within the thumb's reach on a phone.
+        sheet={commands.length > 0}
         onChoose={(value) => {
           if (value === CONDITIONS) conditions?.onOpen();
+          else if (value === NEW) onNew?.();
           else if (value !== NONE) onChoose(value as FeedChoice);
           // None leaves All or Detections as they are; only a chosen filter goes back to the default.
           else if (filterIdOf(choice) !== null) onChoose(DEFAULT_CHOICE);

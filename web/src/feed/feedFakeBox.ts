@@ -166,7 +166,7 @@ export const FAKE_FILTERS: SavedFilter[] = [
 export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter[] } = {}) {
   const asked: { method: string; path: string; query: URLSearchParams; body?: unknown }[] = [];
   let views: FeedView[] = [...(options.views ?? [])];
-  const filters = options.filters ?? FAKE_FILTERS;
+  const filters = [...(options.filters ?? FAKE_FILTERS)];
   let places: FilterPlace[] = [];
   let doorSubscription = {
     id: 'sub-door',
@@ -218,6 +218,21 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
       return Promise.resolve(json({ items: rows }));
     }
     if (route === 'GET filters') return Promise.resolve(json({ filters }));
+    if (route === 'POST filters') {
+      const made: SavedFilter = {
+        ...(body as Pick<SavedFilter, 'name' | 'visibility' | 'conditions'>),
+        id: `made-${String(filters.length)}`,
+        builtIn: null,
+        ownerUserId: 'u1',
+        createdBy: 'u1',
+        revision: 1,
+        created: '2026-01-02T03:04:05Z',
+        updated: '2026-01-02T03:04:05Z',
+        hiddenCameras: 0,
+      };
+      filters.push(made);
+      return Promise.resolve(json(made, 201));
+    }
     const subscriptionOf = /^filters\/([^/]+)\/subscription$/.exec(path)?.[1];
     if (subscriptionOf !== undefined && method === 'GET')
       return Promise.resolve(

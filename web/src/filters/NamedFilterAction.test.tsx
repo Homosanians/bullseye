@@ -32,8 +32,8 @@ const filter = (
   createdBy: ADMIN_ME.id,
   conditions: { version: 1, all },
   revision: 1,
-  created: '',
-  updated: '',
+  created: '2026-01-02T03:04:05Z',
+  updated: '2026-01-02T03:04:05Z',
   hiddenCameras: 0,
   ...extra,
 });
@@ -47,7 +47,7 @@ function renderAction(filters: SavedFilter[] | 'broken' | 'slow', others: SavedF
           Response.json({ type: 'about:blank', title: 'Broken', status: 500 }, { status: 500 }),
         );
       return Promise.resolve(
-        Response.json(/filters$/.test(input) ? { filters, others, groups: [] } : { places: [] }),
+        Response.json(/filters$/.test(input) ? { filters, others, groups: [] } : []),
       );
     },
   });
@@ -77,7 +77,7 @@ test('New filter opens the editor with the thing and its name', async () => {
 test('a filter of mine that names only this thing is opened instead, and mine before a shared one', async () => {
   const user = renderAction([
     filter('shared', [VAN], { visibility: 'public', ownerUserId: 'someone' }),
-    filter('mine', [VAN, { kind: 'mode', modes: ['away'] } as unknown as FilterCondition]),
+    filter('mine', [VAN, { kind: 'mode', include: ['away'] }]),
   ]);
   await user.click(await screen.findByRole('button', { name: 'Open filter for Grey van' }));
   expect(window.location.hash).toBe('#/events?filter=mine');

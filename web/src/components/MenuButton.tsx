@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { COARSE_POINTER_QUERY, PHONE_QUERY } from '../breakpoints';
@@ -202,10 +202,21 @@ export function MenuButton({
                   className={styles.menuSheetDivider}
                 />
               ),
+              option.divider === true && option.groupLabel != null && (
+                <li
+                  key={`${option.value}-group`}
+                  role="presentation"
+                  className={styles.menuSheetGroup}
+                >
+                  {option.groupLabel}
+                </li>
+              ),
               <li key={option.value} role="none">
                 <button
                   type="button"
-                  role="menuitem"
+                  {...(value === undefined || option.command === true
+                    ? { role: 'menuitem' }
+                    : { role: 'menuitemradio', 'aria-checked': option.value === value })}
                   className={styles.menuSheetRow}
                   aria-disabled={option.disabled === true ? true : undefined}
                   onClick={() => {
@@ -223,6 +234,11 @@ export function MenuButton({
                     </span>
                   )}
                   <span>{option.label}</span>
+                  {value !== undefined && option.command !== true && option.value === value && (
+                    <span className={styles.menuSheetCheck}>
+                      <Icon icon={Check} size="sm" />
+                    </span>
+                  )}
                 </button>
               </li>,
             ])}
