@@ -1,4 +1,4 @@
-import { Check, Clock } from 'lucide-react';
+import { Ban, Check, Clock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../../api/context';
@@ -11,16 +11,24 @@ import { Group, Groups } from '../../../components/Grouping';
 import { Modal, ModalActions } from '../../../components/Modal';
 import { Status } from '../../../components/Status';
 import styles from './api.module.css';
+import { dayWords, rightWords } from './tokenWords';
 
 const ASK_EVERY_MS = 2000;
 
-/** Whether the token has been used, asked while the dialog is open and until it was. */
-function useFirstUse(id: string, onUsed: (tokens: AccessToken[]) => void): boolean {
+/**
+ * What became of the token since: whether it has been used, and what its program was refused last. Asked while the dialog is open
+ * and until it was used; a program that was refused may still ask for what it may have.
+ */
+function useFirstUse(
+  id: string,
+  onSeen: (tokens: AccessToken[]) => void,
+): { used: boolean; refused: AccessToken['refused'] } {
   const api = useApi();
   const [used, setUsed] = useState(false);
-  const report = useRef(onUsed);
+  const [refused, setRefused] = useState<AccessToken['refused']>(null);
+  const report = useRef(onSeen);
   useEffect(() => {
-    report.current = onUsed;
+    report.current = onSeen;
   });
   useEffect(() => {
     if (used) return;
@@ -33,10 +41,13 @@ function useFirstUse(id: string, onUsed: (tokens: AccessToken[]) => void): boole
         api.listAccessTokens().then(
           (tokens) => {
             if (!open) return;
-            if (tokens.some((token) => token.id === id && token.lastUsed !== null)) {
-              setUsed(true);
+            const token = tokens.find((each) => each.id === id);
+            if (token !== undefined && (token.lastUsed !== null || token.refused !== null)) {
+              setRefused(token.refused);
               report.current(tokens);
-            } else wait();
+            }
+            if (token !== undefined && token.lastUsed !== null) setUsed(true);
+            else wait();
           },
           () => {
             if (open) wait();
@@ -50,7 +61,7 @@ function useFirstUse(id: string, onUsed: (tokens: AccessToken[]) => void): boole
       clearTimeout(timer);
     };
   }, [api, id, used]);
-  return used;
+  return { used, refused };
 }
 
 /**
@@ -61,25 +72,34 @@ function useFirstUse(id: string, onUsed: (tokens: AccessToken[]) => void): boole
 export function TokenKeyDialog({
   created,
   address,
+  now,
   safe,
   onCopied,
-  onUsed,
+  onSeen,
   onClose,
 }: {
   created: AccessTokenCreated;
   /** Where programs call. */
   address: string;
+  now: number;
   /** Somebody has the key: it was copied, or its program has called. */
   safe: boolean;
   onCopied: () => void;
-  /** The tokens as they were read when it was first used. */
-  onUsed: (tokens: AccessToken[]) => void;
+  /** The tokens as they were read when its program had called, let in or refused. */
+  onSeen: (tokens: AccessToken[]) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation('core');
   const key = useRef<HTMLElement>(null);
   const line = useRef<HTMLElement>(null);
-  const used = useFirstUse(created.token.id, onUsed);
+  const { used, refused } = useFirstUse(created.token.id, onSeen);
+  const refusal =
+    refused === null
+      ? null
+      : t('accessTokens.refusedWhen', {
+          right: rightWords(t, refused.right),
+          day: dayWords(t, refused.at, now),
+        });
   const [asking, setAsking] = useState(false);
   const close = () => {
     if (safe) onClose();
@@ -115,6 +135,15 @@ export function TokenKeyDialog({
             </div>
           </Group>
           <FactList label={t('accessTokens.firstUse')}>
+            {refusal !== null && (
+              <FactRow
+                icon={Ban}
+                tone="warning"
+                mark={t('accessTokens.refused')}
+                label={t('accessTokens.refused')}
+                value={refusal}
+              />
+            )}
             {used ? (
               <FactRow
                 icon={Check}
@@ -123,7 +152,7 @@ export function TokenKeyDialog({
                 label={t('accessTokens.works')}
                 value={t('accessTokens.usedNow')}
               />
-            ) : (
+            ) : refusal !== null ? null : (
               <FactRow
                 icon={Clock}
                 tone="muted"
@@ -134,7 +163,13 @@ export function TokenKeyDialog({
             )}
           </FactList>
         </Groups>
-        <Status className="sr-only">{used ? t('accessTokens.works') : null}</Status>
+        <Status className="sr-only">
+          {used
+            ? t('accessTokens.works')
+            : refusal !== null
+              ? `${t('accessTokens.refused')}: ${refusal}`
+              : null}
+        </Status>
         <ModalActions>
           <Button block onClick={close}>
             {t('accessTokens.done')}

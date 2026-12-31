@@ -78,18 +78,20 @@ function RightsField({
 /** Which cameras a token that reads may read: all, later ones too, or the ones ticked. */
 function CamerasField({
   chosen,
+  ticked,
   onChange,
   devices,
   failure,
 }: {
+  /** The cameras the token would read; null is all. */
   chosen: string[] | null;
+  /** What is ticked in the list, also while it is not shown. */
+  ticked: string[];
   onChange: (cameras: string[] | null) => void;
   devices: readonly Device[] | null;
   failure: string | null;
 }) {
   const { t } = useTranslation('core');
-  // What was ticked is there again after a look at All.
-  const [ticked, setTicked] = useState<string[]>(chosen ?? []);
   const label = t('accessTokens.cameras');
   let list: ReactNode = null;
   if (devices === null) {
@@ -114,7 +116,6 @@ function CamerasField({
           items={devices.map((device) => ({ id: device.id, label: device.name }))}
           checked={new Set(ticked)}
           onChange={(next) => {
-            setTicked([...next]);
             onChange([...next]);
           }}
         />
@@ -177,6 +178,8 @@ export function TokenForm({
   const [stops, setStops] = useState<OldTokenStops>('in24Hours');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  // What was ticked is there again after a look at All, or at a token that does not read.
+  const [ticked, setTicked] = useState<string[]>(begin.cameras ?? []);
 
   const change = (part: Partial<TokenDraft>) => {
     setDraft((was) => ({ ...was, ...part }));
@@ -185,7 +188,7 @@ export function TokenForm({
   // A camera deleted since the old token was made is not in the list to be unticked, and the server refuses it.
   const cameras = !reads
     ? null
-    : devices === null || devices.length === 0
+    : devices === null || devicesFailure !== null
       ? draft.cameras
       : (draft.cameras?.filter((id) => devices.some((device) => device.id === id)) ?? null);
   const ready = draft.name.trim() !== '' && draft.rights.length > 0 && cameras?.length !== 0;
@@ -255,7 +258,9 @@ export function TokenForm({
           {reads && (
             <CamerasField
               chosen={draft.cameras}
+              ticked={ticked}
               onChange={(chosen) => {
+                if (chosen !== null) setTicked(chosen);
                 change({ cameras: chosen });
               }}
               devices={devices}

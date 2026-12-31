@@ -85,6 +85,7 @@ export function ApiSection({
   query,
   devices,
   devicesFailure,
+  onDevicesStale,
   onDocked,
   onKeyHeld,
   address = integrationAddress(),
@@ -94,6 +95,8 @@ export function ApiSection({
   /** The cameras; null while they are read. */
   devices: readonly Device[] | null;
   devicesFailure: string | null;
+  /** The cameras may be others by now: they are to be read again. */
+  onDevicesStale: () => void;
   /** Whether a panel stands beside the page now: the whole page then leaves its width free. */
   onDocked: (docked: boolean) => void;
   /** Whether leaving the section now would lose a key: one is being made, or stands here and nobody has it yet. */
@@ -257,7 +260,8 @@ export function ApiSection({
           </Button>
         }
       >
-        {tokens === null && failed ? (
+        {/* Also over a list that is there: it may lack the token just made. */}
+        {failed && (
           <Callout
             tone="danger"
             action={
@@ -274,14 +278,19 @@ export function ApiSection({
           >
             {t('accessTokens.unread')}
           </Callout>
-        ) : tokens === null ? (
-          <SkeletonGroup label={title}>
-            <Skeleton shape="line" width="60%" />
-          </SkeletonGroup>
+        )}
+        {tokens === null ? (
+          !failed && (
+            <SkeletonGroup label={title}>
+              <Skeleton shape="line" width="60%" />
+            </SkeletonGroup>
+          )
         ) : tokens.length === 0 ? (
-          <EmptyState icon={KeyRound} detail={t('accessTokens.noneDetail')}>
-            {t('accessTokens.none')}
-          </EmptyState>
+          !failed && (
+            <EmptyState icon={KeyRound} detail={t('accessTokens.noneDetail')}>
+              {t('accessTokens.none')}
+            </EmptyState>
+          )
         ) : (
           <Table
             label={title}
@@ -340,6 +349,8 @@ export function ApiSection({
           onMade={(created) => {
             setAsked((count) => count - 1);
             setMade((all) => [...all, { created, safe: false }]);
+            // It is there now, whether or not the list can be read again.
+            setTokens((all) => all && [...all, created.token]);
             // Only this form: it may have been closed, and another one opened since.
             setForm((shown) => (shown === form ? null : shown));
             // Its panel was of a token that now stops, or is gone.
@@ -349,6 +360,8 @@ export function ApiSection({
           onFailed={() => {
             setAsked((count) => count - 1);
             read();
+            // A camera deleted meanwhile is one reason, and it must not be offered again.
+            onDevicesStale();
           }}
         />
       )}
@@ -357,13 +370,15 @@ export function ApiSection({
           key={`key-${shownKey.created.token.id}`}
           created={shownKey.created}
           address={address}
+          now={now}
           safe={shownKey.safe}
           onCopied={() => {
             setSafe(shownKey.created.token.id);
           }}
-          onUsed={(listed) => {
+          onSeen={(listed) => {
             latest.current += 1;
             setTokens(listed);
+            setFailed(false);
             setSafe(shownKey.created.token.id);
           }}
           onClose={() => {

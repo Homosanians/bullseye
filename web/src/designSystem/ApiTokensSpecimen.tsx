@@ -77,6 +77,7 @@ export function ApiTokensSpecimen() {
                 query=""
                 devices={[]}
                 devicesFailure={null}
+                onDevicesStale={() => undefined}
                 onDocked={() => undefined}
                 onKeyHeld={() => undefined}
                 address="https://bullseye.local/api/integration/v1"

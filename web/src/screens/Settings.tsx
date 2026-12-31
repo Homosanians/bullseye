@@ -196,6 +196,17 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       },
     );
   }
+  /** The cameras as they are now; what is known stays where they cannot be read. */
+  function readDevicesAgain() {
+    api.listDevices().then(
+      (answer) => {
+        if (!mounted.current) return;
+        setDevices(answer);
+        setDevicesFailure(null);
+      },
+      () => undefined,
+    );
+  }
   const onSaved = () => {
     // Emptied first, so that a second save is read out again.
     setSaid(null);
@@ -509,6 +520,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 query={asks}
                 devices={devices}
                 devicesFailure={devicesFailure}
+                onDevicesStale={readDevicesAgain}
                 onDocked={setApiDocked}
                 onKeyHeld={setKeyHeld}
               />

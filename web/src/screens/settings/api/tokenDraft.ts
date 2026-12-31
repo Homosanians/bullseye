@@ -16,7 +16,9 @@ const NEEDS: Partial<Record<AccessRight, AccessRight>> = {
   switch_mode: 'see_mode',
 };
 
-const DAY_MS = 86_400_000;
+const YEAR_MS = 365 * 86_400_000;
+/** The server counts a token's end a moment before it writes when the token was made. */
+const MOMENT_MS = 60_000;
 
 /** The least a token can be for, so nobody gives more by not looking: it reads, and no picture and no name. */
 export const NEW_DRAFT: TokenDraft = {
@@ -30,7 +32,7 @@ export const NEW_DRAFT: TokenDraft = {
 export const inOrder = (rights: ReadonlySet<string>): AccessRight[] =>
   ACCESS_RIGHTS.filter((right) => rights.has(right));
 
-/** The form of a token that takes another's place: what that one has, for as long as it was given then. */
+/** The form of a token that takes another's place: what that one has, and of the times offered never one longer than it had. */
 export function draftOf(token: AccessToken): TokenDraft {
   const given =
     token.expires === null ? null : Date.parse(token.expires) - Date.parse(token.created);
@@ -38,7 +40,7 @@ export function draftOf(token: AccessToken): TokenDraft {
     name: token.name,
     rights: token.rights,
     cameras: token.cameras,
-    expiresInDays: given === null ? null : given <= 31 * DAY_MS ? 30 : 365,
+    expiresInDays: given === null ? null : given < YEAR_MS - MOMENT_MS ? 30 : 365,
   };
 }
 
