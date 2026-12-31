@@ -35,6 +35,9 @@ import {
   isModeSettingsView,
   isModeTokens,
   isModeTokenCreated,
+  isAccessToken,
+  isAccessTokenCreated,
+  isAccessTokens,
   isSuggestedSetupResult,
   isCameraClock,
   isCameraEventPath,
@@ -176,6 +179,11 @@ import type {
   ModesView,
   ModeSettingValues,
   ModeSettingsView,
+  AccessToken,
+  AccessTokenCreated,
+  AccessTokenDays,
+  AccessTokenRequest,
+  OldTokenStops,
   ModeToken,
   ModeTokenCreated,
   SuggestedSetupPick,
@@ -815,6 +823,21 @@ export interface ApiClient {
   createModeToken(name: string): Promise<ModeTokenCreated>;
   /** Admins: revokes a mode token; it is refused from the next request on. */
   revokeModeToken(tokenId: string): Promise<void>;
+  /** Admins: the access tokens, without their keys. */
+  listAccessTokens(): Promise<AccessToken[]>;
+  /** Admins: makes an access token; the answer holds its key, the one time it is shown. */
+  createAccessToken(request: AccessTokenRequest): Promise<AccessTokenCreated>;
+  /** Admins: gives a token another end, counted from now (null: none). */
+  extendAccessToken(tokenId: string, expiresInDays: AccessTokenDays): Promise<AccessToken>;
+  /** Admins: makes a token in the place of another, which stops now or in 24 hours. */
+  replaceAccessToken(
+    tokenId: string,
+    request: AccessTokenRequest & { oldStops: OldTokenStops },
+  ): Promise<AccessTokenCreated>;
+  /** Admins: revokes an access token. */
+  revokeAccessToken(tokenId: string): Promise<void>;
+  /** The address of the OpenAPI file for programs, relative like every API path: a link downloads it. */
+  accessTokensOpenApiUrl(): string;
   /** Admins: Set up as suggested, with the perimeter picked; makes only what is missing. */
   setUpModesAsSuggested(pick: SuggestedSetupPick): Promise<SuggestedSetupResult>;
   getCameraClock(cameraId: string): Promise<CameraClock>;
@@ -1317,6 +1340,11 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST modes/tokens': isModeTokenCreated,
   'DELETE modes/tokens/{tokenId}': null,
   'POST modes/suggested': isSuggestedSetupResult,
+  'GET access-tokens': isAccessTokens,
+  'POST access-tokens': isAccessTokenCreated,
+  'PUT access-tokens/{tokenId}/expiry': isAccessToken,
+  'POST access-tokens/{tokenId}/replacement': isAccessTokenCreated,
+  'DELETE access-tokens/{tokenId}': null,
   'GET devices/{id}/clock': isCameraClock,
   'POST devices/{id}/clock/sync': isCameraClock,
   'GET devices/{id}/events': isCameraEventPath,
@@ -2224,6 +2252,24 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async revokeModeToken(tokenId) {
       await call('DELETE modes/tokens/{tokenId}', tokenId, undefined);
+    },
+    async listAccessTokens() {
+      return (await call('GET access-tokens', null, undefined)).items;
+    },
+    createAccessToken(request) {
+      return call('POST access-tokens', null, request);
+    },
+    extendAccessToken(tokenId, expiresInDays) {
+      return call('PUT access-tokens/{tokenId}/expiry', tokenId, { expiresInDays });
+    },
+    replaceAccessToken(tokenId, request) {
+      return call('POST access-tokens/{tokenId}/replacement', tokenId, request);
+    },
+    async revokeAccessToken(tokenId) {
+      await call('DELETE access-tokens/{tokenId}', tokenId, undefined);
+    },
+    accessTokensOpenApiUrl() {
+      return `${baseUrl}/access-tokens/openapi.json`;
     },
     setUpModesAsSuggested(pick) {
       return call('POST modes/suggested', null, pick);

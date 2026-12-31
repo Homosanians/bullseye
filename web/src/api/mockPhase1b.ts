@@ -10,6 +10,7 @@
  * - the network check fails only for `pushApple`.
  * Off-site archiving is in the backlog: the mock has no archive route.
  */
+import type { MockTokenLine } from './mockAccessTokens';
 import { seedUpdates, type UpdatesDemoState } from './mockUpdates';
 import {
   AUDIT_ACTIONS,
@@ -140,6 +141,10 @@ export interface Phase1bEnv {
   now: number;
   /** The name of a camera of the box, or null when there is none of that id. */
   cameraName(cameraId: string): string | null;
+  /** The name of an access token, by its id: the audit log is filtered by it. */
+  tokenName?(tokenId: string): string | null;
+  /** What access tokens did, for the audit log. */
+  tokenLines?: readonly MockTokenLine[];
   /** The share token the request carries in `X-Bullseye-Share`, if any. */
   shareToken(): string | null;
   /** The password of the mock's admin: what `PUT session/password` asks for as the current one. */
@@ -1118,6 +1123,20 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addAudit(1500, 'sign_in', 'user', 'Ann', null, 'Ann signed in.');
   addAudit(1800, 'sign_in', 'user', 'Admin', null, 'Admin signed in.');
   addAudit(2700, 'live_viewed', 'user', 'Ben', 'gate', 'Ben watched Gate, sub stream.');
+  if (env.tokenLines !== undefined && env.tokenLines.length > 0) {
+    for (const line of env.tokenLines) {
+      addAudit(
+        line.minutesAgo,
+        line.action,
+        'token',
+        line.name,
+        null,
+        line.description,
+        line.outcome,
+      );
+    }
+    audit.sort((a, b) => b.at.localeCompare(a.at));
+  }
 
   // ---------- Notifications ----------
 
@@ -1742,9 +1761,11 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const action = query.get('action');
         const outcome = query.get('outcome');
         const camera = query.get('camera');
-        // As the server: a user's id, or a name exactly (case aside).
-        const actorName = (actor === null ? undefined : users.find((each) => each.id === actor))
-          ?.name;
+        // As the server: a user's or an access token's id, or a name exactly (case aside).
+        const actorName =
+          actor === null
+            ? undefined
+            : (users.find((each) => each.id === actor)?.name ?? env.tokenName?.(actor));
         const rows = audit.filter(
           (row) =>
             (actor === null ||

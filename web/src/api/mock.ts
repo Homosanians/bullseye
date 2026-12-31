@@ -14,6 +14,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockModes } from './mockModes';
+import { createMockAccessTokens } from './mockAccessTokens';
 import { createMockPhase1f } from './mockPhase1f';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
@@ -558,6 +559,8 @@ export interface MockControlPlane {
    * `PUT session/password` and `DELETE session` answers 403 `password-change-required` for them.
    */
   requirePasswordChange(userId: string, required?: boolean): void;
+  /** Has a program use an access token, as its first request that is let in does, for tests. */
+  useAccessToken(tokenId: string): void;
   /**
    * Has someone else hold a PTZ camera (`yard` or `orchard`) for a number of seconds, so that its writes answer
    * 409 `PROBLEM_PTZ_BUSY`, for tests.
@@ -672,6 +675,10 @@ export interface MockOptions {
    * detection is off on every camera, so its screens are not drawn.
    */
   detection?: boolean;
+  /** `demo` starts with an access token of each kind (`?tokens=demo`): in use, soon at its end, of the mode alone, expired. None unless asked. */
+  accessTokens?: 'demo';
+  /** A new access token is first used this many ms after it was made (`?tokenUsed=<ms>`), to see its dialog say so. */
+  accessTokenUsedAfterMs?: number;
   /**
    * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
    * recording camera's does, instead of the moment the box was made.
@@ -775,8 +782,17 @@ export function createMockControlPlane(
   /** The share token of the request being answered, from its `X-Bullseye-Share` header. */
   let shareToken: string | null = null;
   /** The routes of people, events, the audit log, notifications, cases, network, time. */
+  const accessTokens = createMockAccessTokens({
+    now,
+    me: () => phase1b.me(),
+    cameraIds: () => devices.map((device) => device.id),
+    demo: options.accessTokens === 'demo',
+    usedAfterMs: options.accessTokenUsedAfterMs ?? null,
+  });
   const phase1b = createMockPhase1b({
     now,
+    tokenName: accessTokens.nameOf,
+    tokenLines: accessTokens.lines,
     cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
     shareToken: () => shareToken,
     adminPassword: MOCK_ADMIN_PASSWORD,
@@ -1532,6 +1548,7 @@ export function createMockControlPlane(
     ...phase1b.handlers,
     ...phase1j.handlers,
     ...modes.handlers,
+    ...accessTokens.handlers,
     ...phase1f.handlers,
     ...replay.handlers,
     ...phase1c.handlers,
@@ -2527,6 +2544,7 @@ export function createMockControlPlane(
     requirePasswordChange: (userId, required) => {
       phase1b.requirePasswordChange(userId, required);
     },
+    useAccessToken: accessTokens.use,
     corruptSettings: (cameraId) => {
       settingsStore.corrupt(cameraId);
     },

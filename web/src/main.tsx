@@ -133,6 +133,17 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('detection') === 'off'
         ? { detection: false }
         : {}),
+      // ?tokens=demo starts with an access token of each kind; ?tokenUsed=<ms> has a new one used after that long.
+      ...(new URLSearchParams(window.location.search).get('tokens') === 'demo'
+        ? { accessTokens: 'demo' as const }
+        : {}),
+      ...(new URLSearchParams(window.location.search).has('tokenUsed')
+        ? {
+            accessTokenUsedAfterMs: Number(
+              new URLSearchParams(window.location.search).get('tokenUsed'),
+            ),
+          }
+        : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
