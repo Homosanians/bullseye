@@ -33,8 +33,8 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
     }
 
     /// <summary>
-    /// The ids of the known things an event's read names, the read's own first: the one it named (<see cref="DataKey"/>), and those that put it
-    /// on its lists (<see cref="ListMatchCondition.IdentitiesKey"/>: all that says whose an older read was). A name counts only with what it was
+    /// The ids of the known things an event's read names: the one it named (<see cref="DataKey"/>), and no other; for an older read, which
+    /// names none, those that put it on its lists (<see cref="ListMatchCondition.IdentitiesKey"/>). A name counts only with what it was
     /// given by: the confidence word of a read that recognised someone (<see cref="ListMatchCondition.WordKey"/>), or the text of a read that has
     /// one (<see cref="TextMatchCondition.DataKey"/>). So a suggestion, and a small face that only linked a track, name no one.
     /// </summary>
@@ -46,8 +46,9 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
             return [];
         }
 
-        IEnumerable<string> listed = ListMatchCondition.Identities(data).Values;
-        return [.. (data.TryGetValue(DataKey, out string? named) ? listed.Prepend(named) : listed).Distinct(StringComparer.Ordinal)];
+        return data.GetValueOrDefault(DataKey) is { Length: > 0 } named
+            ? [named]
+            : [.. ListMatchCondition.Identities(data).Values.Distinct(StringComparer.Ordinal)];
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
@@ -64,7 +65,7 @@ public sealed record IdentityMatchCondition(IReadOnlyList<string> Identities) : 
         {
             string l = sql.NextObjectAlias();
             return $"(COALESCE({Of(DataKey)}, '') IN ({sql.List(ids)})"
-                + $" OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({listed}) THEN {listed} ELSE '{{}}' END) {l}"
+                + $" OR COALESCE({Of(DataKey)}, '') = '' AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({listed}) THEN {listed} ELSE '{{}}' END) {l}"
                 + $" WHERE typeof({l}.key) = 'text' AND {l}.type = 'text' AND {l}.value IN ({sql.List(ids)})))";
         }
 

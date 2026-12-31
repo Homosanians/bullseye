@@ -314,8 +314,12 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
-        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
-        string? known = KnownBy(text);
+        // Whose it is, first: a list's wildcard never takes the read of one whose very plate is known, on that list, another or none.
+        IReadOnlyList<ListEntry> entries = text is not null && Lists is not null ? Lists.Entries(_module.Id) : [];
+        bool names = _module.Identities is not null && Identities is not null;
+        IReadOnlyList<string> whose = ListMatcher.Whose(text, text is not null && names ? Identities!.TextsOf(_module) : entries.Select(entry => (entry.IdentityId, entry.Text)));
+        IReadOnlyList<ListMatch> matched = ListMatcher.Match(whose, entries);
+        string? known = names && whose is [var first, ..] ? first : null;
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
@@ -389,12 +393,6 @@ public sealed class EnrichmentIngest : ITier2Results
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, past: reindex);
         }
     }
-
-    /// <summary>The module's known identity a read's text is; null for none, and for a module without identities known by a text.</summary>
-    private string? KnownBy(string? text) =>
-        text is null || Identities is null || _module.Identities is not { } known
-            ? null
-            : ListMatcher.Known(text, Identities.MembersOf(_module.Id).Where(member => member.MemberKind == known.Member).Select(member => (member.IdentityId, member.Value)));
 
     private bool Records(string camera, string source, string kind)
     {

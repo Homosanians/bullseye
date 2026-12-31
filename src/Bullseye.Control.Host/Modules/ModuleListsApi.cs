@@ -590,6 +590,8 @@ public static class ModuleListsApi
                 : null)
             .OfType<Known>()];
 
+        IReadOnlyList<(string, string)> texts = people.TextsOf(module);
+
         // The SQL narrows by the folded key (keys and GLOB patterns, a length window); the pure matcher decides each row.
         List<string>? patterns = null;
         (int, int)? length = null;
@@ -626,7 +628,9 @@ public static class ModuleListsApi
                     continue;
                 }
 
-                Known[] matched = [.. known.Where(each => each.Texts.Any(entry => EnrichmentText.Matches(entry, row.Text)))];
+                // Whose it is, and so its lists, as the read's event says them (ListMatcher).
+                IReadOnlyList<string> whose = ListMatcher.Whose(row.Text, texts);
+                Known[] matched = [.. known.Where(each => whose.Contains(each.Identity.Id, StringComparer.Ordinal))];
                 ModuleNamedRef[] onLists = [.. matched.SelectMany(each => each.Lists).DistinctBy(list => list.Id).OrderBy(list => list.Name, StringComparer.Ordinal)];
                 if (query.List is { } wanted && !onLists.Any(list => list.Id == wanted))
                 {
@@ -641,10 +645,7 @@ public static class ModuleListsApi
                     break;
                 }
 
-                // Whose it is, as the read's event says it (ListMatcher).
-                string? id = ListMatcher.Known(row.Text, matched.SelectMany(each => each.Texts.Select(entry => (each.Identity.Id, entry))));
-                Known? whose = matched.FirstOrDefault(each => each.Identity.Id == id);
-                items.Add(ReadModel(module, row, onLists, whose, crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
+                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(each => each.Identity.Id == whose[0]), crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
                 (lastTier, lastAt, lastId) = (row.Tier, row.At.ToUnixTimeMilliseconds(), row.Id);
             }
 

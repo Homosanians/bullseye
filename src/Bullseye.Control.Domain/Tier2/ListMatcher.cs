@@ -7,38 +7,41 @@ public sealed record ListEntry(string ListId, string IdentityId, string Text);
 public sealed record ListMatch(string ListId, string IdentityId);
 
 /// <summary>
-/// Which lists a module's read is on: a list whose identity has a text matching the read on the folded forms
-/// (<see cref="EnrichmentText.Matches"/>: folded equality, an entry's <c>?</c> one character), never by an edit distance. Of several that
-/// match, one with no <c>?</c> has it, however old the others are: it is that one's text, and theirs only stand for it. Pure.
+/// Whose a module's read is, and so which lists it is on, decided once over every known thing of the module: a text matches the read on the
+/// folded forms (<see cref="EnrichmentText.Matches"/>: folded equality, an entry's <c>?</c> one character), never by an edit distance. When
+/// one known thing has the read's very text, the read is that one's and no other's, on whatever list the others are: a <c>?</c> only stands
+/// for it. Pure.
 /// </summary>
 public static class ListMatcher
 {
     /// <summary>
-    /// The known identity a read's text is, by the same rule, on a list or not: of those with a text that matches, the first in the order of
-    /// <paramref name="known"/>; null for none.
+    /// The known identities the read's text may be, each once, in the order of <paramref name="known"/>: those with this very text, else all
+    /// whose <c>?</c> stands for it. The read is the first one's.
     /// </summary>
-    public static string? Known(string? text, IEnumerable<(string IdentityId, string Text)> known)
+    public static IReadOnlyList<string> Whose(string? text, IEnumerable<(string IdentityId, string Text)> known)
     {
         ArgumentNullException.ThrowIfNull(known);
-        return string.IsNullOrEmpty(text)
-            ? null
-            : Best(text, known, entry => entry.Text).IdentityId;
-    }
-
-    /// <summary>The first entry whose text is the read's, else the first whose <c>?</c> stands for it; the default for none.</summary>
-    private static T? Best<T>(string text, IEnumerable<T> entries, Func<T, string> textOf) =>
-        entries.Where(entry => EnrichmentText.Matches(textOf(entry), text)).OrderBy(entry => EnrichmentText.HasWildcard(textOf(entry))).FirstOrDefault();
-
-    /// <summary>The lists the read is on, each once with the identity on it that the read is, in the order of <paramref name="entries"/>.</summary>
-    public static IReadOnlyList<ListMatch> Match(string? text, IEnumerable<ListEntry> entries)
-    {
-        ArgumentNullException.ThrowIfNull(entries);
         if (string.IsNullOrEmpty(text))
         {
             return [];
         }
 
-        return [.. entries.GroupBy(entry => entry.ListId, StringComparer.Ordinal).Select(list => Best(text, list, entry => entry.Text)).OfType<ListEntry>()
-            .Select(entry => new ListMatch(entry.ListId, entry.IdentityId))];
+        (string IdentityId, string Text)[] matching = [.. known.Where(entry => EnrichmentText.Matches(entry.Text, text))];
+        (string IdentityId, string Text)[] very = [.. matching.Where(entry => !EnrichmentText.HasWildcard(entry.Text))];
+        return [.. (very.Length > 0 ? very : matching).Select(entry => entry.IdentityId).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The lists a read that is <paramref name="whose"/> (<see cref="Whose"/>) is on, each once with the first of them on it, in the order of
+    /// <paramref name="entries"/>. Only when wildcards alone fit the read may a list hold it by another than the first: which of them it is
+    /// cannot be told, and the list's owner asked for every one it stands for.
+    /// </summary>
+    public static IReadOnlyList<ListMatch> Match(IReadOnlyList<string> whose, IEnumerable<ListEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(whose);
+        ArgumentNullException.ThrowIfNull(entries);
+        Dictionary<string, int> place = whose.Select((id, at) => (id, at)).ToDictionary(each => each.id, each => each.at, StringComparer.Ordinal);
+        return [.. entries.Where(entry => place.ContainsKey(entry.IdentityId)).GroupBy(entry => entry.ListId, StringComparer.Ordinal)
+            .Select(list => new ListMatch(list.Key, list.MinBy(entry => place[entry.IdentityId])!.IdentityId))];
     }
 }

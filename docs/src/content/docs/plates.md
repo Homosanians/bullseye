@@ -200,8 +200,10 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
 - **Under the filter's name one sentence says what is set** and whether it notifies you: "Grey van, on any
   camera. Notifies me."
 - **A vehicle needs no list for this.** The filter matches the plates the vehicle has when it is read, so
-  a plate you add to the vehicle counts from then on. If two vehicles fit a read, the one with that very
-  plate has it, not one whose plate has a `?` in it. Reads from before the vehicle was known, or from
+  a plate you add to the vehicle counts from then on. **A read is of one vehicle, decided once for
+  every list, filter and page.** If you know a vehicle with that very plate, the read is of that one alone: a
+  vehicle whose plate has a `?` is not taken for it, also when only the other is on a list. If only plates
+  with a `?` fit, the read is of the one whose plate you added first, and is on the lists of each that fits. Reads from before the vehicle was known, or from
   before this version while it was on no list, stay without its name, and the filter does not find them.
 - **The notice names the vehicle:** "Grey van, Drive", with the time, the plate and how sure the read is.
   Only someone who may view Licence plates is told. Of a shared filter that also matches in another way,
