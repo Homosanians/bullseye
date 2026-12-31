@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -16,7 +17,7 @@ public sealed record AuditEntryModel(string Id, DateTimeOffset At, string ActorK
 /// <summary>
 /// The audit log: who did what and when, the viewing of video included. Admins only (<see cref="AccessAction.ViewAudit"/>).
 /// The <c>actor</c> filter matches a user's name exactly, case-insensitively for ASCII letters only (SQLite's NOCASE), or their id exactly;
-/// an access token's id finds its lines alone, as another may have had its name.
+/// an access token's id finds its lines and those of what was done to it, and no other token's, as another may have had its name.
 /// </summary>
 public static class LogsApi
 {
@@ -36,7 +37,7 @@ public static class LogsApi
     internal static AuditEntryModel Model(StoredAudit row) =>
         new(row.Id.ToString(CultureInfo.InvariantCulture), row.At, row.ActorKind, row.ActorName, row.Action, row.Outcome, row.CameraId, row.Description, row.Count);
 
-    private static IResult ListAudit(HttpContext context, AuditStore store, AuditRenderer renderer, string? from, string? to, string? actor, string? action, string? outcome, string? camera, string? before, string? limit)
+    private static IResult ListAudit(HttpContext context, AuditStore store, AuditRenderer renderer, AccessTokens tokens, string? from, string? to, string? actor, string? action, string? outcome, string? camera, string? before, string? limit)
     {
         List<FieldError> errors = [];
         DateTimeOffset? start = Time(from, "from", errors);
@@ -86,7 +87,10 @@ public static class LogsApi
         }
 
         string? who = string.IsNullOrWhiteSpace(actor) ? null : actor;
-        IReadOnlyList<StoredAudit> rows = store.List(new AuditQuery(start, end, who, action, outcome, camera, beforeId, count));
+
+        // A token does little itself: who made it, gave it more time or revoked it is what a person looks for.
+        bool isToken = who is not null && tokens.Existed(who);
+        IReadOnlyList<StoredAudit> rows = store.List(new AuditQuery(start, end, who, action, outcome, camera, beforeId, count, AboutActorToo: isToken));
         // A row about a person names them as they are now, as this reader may see them (AuditRenderer): one identities query per page at most.
         return Results.Ok(new ListModel<AuditEntryModel>([.. renderer.Page(rows, context.Principal())]));
     }

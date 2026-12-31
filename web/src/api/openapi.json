@@ -28667,6 +28667,8 @@
           "rights",
           "cameras",
           "createdBy",
+          "createdById",
+          "makerActive",
           "created",
           "expires",
           "lastUsed",
@@ -28698,6 +28700,12 @@
           },
           "createdBy": {
             "type": "string"
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "makerActive": {
+            "type": "boolean"
           },
           "created": {
             "type": "string",
