@@ -14,7 +14,8 @@ namespace Bullseye.Control.Host.Events;
 /// <remarks>
 /// The mark never falls: while the logs are refused or missing nothing is known of the journal, and it may come back. What the mark cannot
 /// tell, writes lost with the power or both databases put back from one copy, is why the numbers also go ahead at every start
-/// (<see cref="Ahead"/>). Not told is a start whose numbers were lost with the power when the mark could not be written at that start either.
+/// (<see cref="Ahead"/>). Nothing of this stops a start: a program that reads the list again is better than a recorder that does not run. Not
+/// told is a start whose numbers were lost with the power when the mark could not be written at that start either.
 /// </remarks>
 public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, EventStore events, TimeProvider time, ILoggerFactory loggers) : IHostedService, IDisposable
 {
@@ -27,8 +28,8 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
     /// <para>
     /// A start also takes them at least to the clock's milliseconds since 1970. That covers a copy older than the last start, from which the
     /// run before went ahead by the same step: the clock has gone on since, and faster than changes come. It holds while the clock is right and
-    /// the numbers are not above it, as they are for a while when starts follow each other within the milliseconds of this step, some
-    /// seventeen minutes. With a clock set back this step alone counts.
+    /// the numbers are not above it. They are after a start that comes within the milliseconds of this step, some seventeen minutes, of the one
+    /// before, and that lead adds up: each further quick start puts them as much ahead again. With a clock set back this step alone counts.
     /// </para>
     /// <para>
     /// JSON readers hold a whole number exactly up to 2^53. The clock's milliseconds stay below a thirtieth of that until the year 9999, which
@@ -39,6 +40,9 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
 
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.HostCategory);
     private ITimer? _timer;
+
+    /// <summary>The journal is older than the mark, or may be, and could not be given another name: the next start has to find it so again.</summary>
+    private volatile bool _stillOlder;
 
     /// <summary>
     /// Compares the journal with the mark, takes its numbers ahead, and raises the mark. Run once at the start, before anything writes an
@@ -52,9 +56,17 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
             return;
         }
 
-        if (events.BecomeAnotherJournal(control.EventJournalMark()))
+        bool markIsNumber = true;
+        try
         {
-            ControlLog.EventJournalRenamed(_logger);
+            markIsNumber = Compare();
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+        {
+            ControlLog.EventJournalNotRenamed(_logger, error.GetType().Name);
+            _stillOlder = true;
+            Raise();
+            return;
         }
 
         try
@@ -66,7 +78,34 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
             ControlLog.EventJournalNotAhead(_logger, error.GetType().Name);
         }
 
-        Raise();
+        Raise(afresh: !markIsNumber);
+    }
+
+    /// <summary>
+    /// Gives a journal below the mark another name. With a mark that is no number nothing is known of the journal, so it gets one too.
+    /// False for such a mark: it has to be written afresh.
+    /// </summary>
+    private bool Compare()
+    {
+        long mark;
+        try
+        {
+            mark = control.EventJournalMark();
+        }
+        catch (InvalidDataException)
+        {
+            events.BecomeAnotherJournal(0);
+            ControlLog.EventJournalMarkUnreadable(_logger);
+            return false;
+        }
+
+        if (events.Changes().Last < mark)
+        {
+            events.BecomeAnotherJournal(mark);
+            ControlLog.EventJournalRenamed(_logger);
+        }
+
+        return true;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -84,12 +123,25 @@ public sealed class EventJournalMark(ControlDatabase control, LogDatabase logs, 
 
     public void Dispose() => _timer?.Dispose();
 
-    /// <summary>Raises the mark. One that cannot be written stops nothing: it stays lower, and the next try raises it.</summary>
-    private void Raise()
+    /// <summary>
+    /// Raises the mark to the journal's last number. One that cannot be written stops nothing: it stays lower, and the next try raises it.
+    /// While the journal is still older the mark is kept above it instead: the numbers of this run pass the old mark, and the next start would
+    /// take the journal for the one that goes on.
+    /// </summary>
+    /// <param name="afresh">Writes over the mark that stands, which is no number.</param>
+    private void Raise(bool afresh = false)
     {
         try
         {
-            control.RaiseEventJournalMark(events.Changes().Last);
+            long last = events.Changes().Last;
+            if (afresh)
+            {
+                control.WriteEventJournalMarkAfresh(last);
+            }
+            else
+            {
+                control.RaiseEventJournalMark(_stillOlder ? last + Ahead : last);
+            }
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException or InvalidDataException)
         {

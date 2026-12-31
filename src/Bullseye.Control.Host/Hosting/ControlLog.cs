@@ -1324,6 +1324,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The event journal is older than the one that ran here last: it was put back from a copy, or it is new. It has another name now, and programs that follow the events read them anew")]
     public static partial void EventJournalRenamed(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The mark of the event journal in the control database is not a number. The journal has another name now, and programs that follow the events read them anew")]
+    public static partial void EventJournalMarkUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The event journal may be older than the one that ran here last, and could not be given another name ({ErrorType}); it is tried again at the next start. Until then a program that follows the events may miss some")]
+    public static partial void EventJournalNotRenamed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The last number of the event journal could not be marked in the control database ({ErrorType}); it is tried again each hour and at the next start")]
     public static partial void EventJournalNotMarked(ILogger logger, string errorType);
 

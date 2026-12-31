@@ -1342,6 +1342,17 @@ public sealed class ControlDatabase : IDisposable
         return ReadNumber(connection, null, EventJournalMarkKey, EventJournalMarkName, _path) ?? 0;
     }
 
+    /// <summary>Writes the mark over one that is no number and so cannot be raised.</summary>
+    public void WriteEventJournalMarkAfresh(long seen)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(seen);
+        Write((connection, transaction) =>
+        {
+            WriteNumber(connection, transaction, EventJournalMarkKey, seen);
+            return 0;
+        });
+    }
+
     /// <summary>Raises the mark to <paramref name="seen"/>; one that is there already or higher stays.</summary>
     /// <exception cref="InvalidDataException">The stored mark is not a whole number of zero or more.</exception>
     public void RaiseEventJournalMark(long seen)

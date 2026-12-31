@@ -30,8 +30,9 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 /// <para>
 /// Every insert and update takes the next number of the journal in its own transaction, so a program can read what changed after the last
 /// number it has (<see cref="ChangedAfter"/>). Writes come one at a time, so a number is never seen before a lower one. A deletion takes
-/// none: the events are simply gone. Neither does deleting a module's data (<see cref="Modules.ModuleData"/>), which takes its facts out of
-/// the whole log in one statement: no event is told as changed for it.
+/// none: the events are simply gone. Neither does the one statement that takes a deleted module's facts out of the whole log
+/// (<see cref="Modules.ModuleData"/>). Only an event still open then takes one, as a correction of the past, when the facts leave the copy
+/// kept of it (<see cref="Events.OpenEvents.DropEnrichment"/>).
 /// </para>
 /// </summary>
 /// <param name="bestFrames">Where the best frames of the purged objects are deleted, after the purge commits; none when null.</param>
@@ -206,16 +207,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>
-    /// Gives the journal another random name when its last number is below <paramref name="mark"/>, and lets it go on above the mark: left
-    /// below, it would look older at every start until it caught up. False when it is not below, and nothing changed.
+    /// Gives the journal another random name and lets it go on from <paramref name="mark"/> at the least: left below the mark, it would look
+    /// older at every start until it caught up.
     /// </summary>
-    internal bool BecomeAnotherJournal(long mark) => database.Write((connection, transaction) =>
+    internal void BecomeAnotherJournal(long mark) => database.Write((connection, transaction) =>
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE event_changes SET journal = lower(hex(randomblob(16))), last = $mark WHERE last < $mark;";
+        command.CommandText = "UPDATE event_changes SET journal = lower(hex(randomblob(16))), last = max(last, $mark);";
         command.Parameters.AddWithValue("$mark", mark);
-        return command.ExecuteNonQuery() > 0;
+        return command.ExecuteNonQuery();
     });
 
     /// <summary>
