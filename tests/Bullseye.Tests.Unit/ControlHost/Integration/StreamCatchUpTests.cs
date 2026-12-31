@@ -139,6 +139,21 @@ public sealed class StreamCatchUpTests
     }
 
     [Fact]
+    public async Task A_stream_whose_program_missed_nothing_is_live_without_a_turn()
+    {
+        await using IntegrationWorld world = await StartAsync(modules: false);
+        (_, long last) = Miss(world, One);
+        using IDisposable turn = await Reads(world).EnterCatchUpAsync(CancellationToken.None);
+        var socket = new BlockingSocket();
+        await using Served served = Serve(world, socket, last, last, TokenRights.Read);
+
+        Assert.Equal("hello", (await socket.SentAsync()).Type());
+        await ClockRig.UntilAsync(() => Reads(world).WaitingToCatchUp == 1 || socket.Unread > 0);
+        Assert.Equal(0, Reads(world).WaitingToCatchUp);
+        Assert.Equal("live", (await socket.SentAsync()).Type());
+    }
+
+    [Fact]
     public async Task A_program_that_takes_its_missed_events_slowly_does_not_hold_up_another()
     {
         await using IntegrationWorld world = await StartAsync(modules: false);
