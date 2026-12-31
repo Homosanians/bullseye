@@ -45,6 +45,11 @@ public sealed class EventListTests(ITestOutputHelper output) : IDisposable
                 { "kind camera from", ByKind + From },
                 { "kind cameras", ByKind + From },
                 { "kind cameras from to", ByKind + To },
+                { "source", ByKind + From },
+                { "source from to", ByKind + To },
+                { "source camera", ByKind + From },
+                { "source cameras", ByKind + From },
+                { "source kind camera", ByKind + From },
                 { "camera", ByCamera + From },
                 { "camera from", ByCamera + From },
                 { "camera to", ByCamera + To },
@@ -69,7 +74,7 @@ public sealed class EventListTests(ITestOutputHelper output) : IDisposable
             words.Contains("kind") ? "vehicle" : null,
             words.Contains("camera") ? "cam-1" : null,
             words.Contains("before") ? Id(T0, 5) : null,
-            words.Contains("cameras") ? ["cam-1", "cam-2"] : null);
+            words.Contains("cameras") ? ["cam-1", "cam-2"] : null) with { Source = words.Contains("source") ? AnalysisSources.ServerAnalytics : null };
 
         IReadOnlyList<string> plan = _harness.Events.ListPlan(query);
         output.WriteLine(string.Join('\n', plan));
@@ -152,7 +157,7 @@ public sealed class EventListTests(ITestOutputHelper output) : IDisposable
         {
             foreach ((string? one, string[]? any) in cameras)
             {
-                foreach (string? source in (string?[])[null, AnalysisSources.ServerAnalytics])
+                foreach (string? source in (string?[])[null, AnalysisSources.ServerAnalytics, EventSources.System, "nobody"])
                 {
                     foreach (int limit in (int[])[7, 1000])
                     {
