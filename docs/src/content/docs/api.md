@@ -311,6 +311,8 @@ script on a web page cannot open it. The messages, with the event itself left ou
 
 - Without `after` it begins now. With `after=<cursor>` it first sends what changed since then, marked `replayed`.
 - `live` comes once, when everything missed has been sent. It comes without `after` too.
+- When several streams have something missed to send, Bullseye reads for them in turns, one page of events at a
+  time. So `live` can take longer to come. A stream that is live never waits for them.
 - `heartbeat` comes after 30 seconds without another message. If you hear nothing for 90 seconds, the line is dead: open
   the stream again.
 - If an event changed several times while you were away, you get it once, as it is now.
@@ -406,7 +408,9 @@ Recording comes first, so programs may ask for only so much. An administrator ch
 | Event streams of a token | `api.streams_per_token` | 4 | Open streams of one token |
 
 One more limit is no setting: Bullseye reads the events for 2 requests of `GET /events` at once, for all programs
-together. The next ones wait for their turn, 5 seconds at most. The stream does not wait in that line.
+together. The next ones wait for their turn, 5 seconds at most. A stream does not wait in that line. Streams that still
+send what was missed [take turns with each other](#the-stream) instead, for as long as it takes, and a live stream waits
+for nobody.
 
 Beyond a limit the answer is 429. **Wait as many seconds as `Retry-After` says**, then ask again. An administrator can
 change the three settings. The older addresses `/api/v1/modes` do not count toward the 120.
