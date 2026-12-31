@@ -164,8 +164,9 @@ you have it at View:
 - **On a list:** a match of any of the lists ticked. The lists of every module are there together, so
   one filter can hold a plate list and a [face list](./faces.md#face-lists): "my cars or my family,
   only in Away".
-- **Read text:** one plate, `?` and `*` included. It matches the whole plate, never a part of it, as
-  Search does. Without `?` or `*` it also matches a plate one character off.
+- **Read text:** one plate, `?` and `*` included. It matches the whole plate: Search also
+  finds parts of a plate, and a filter does not. Without `?` or `*` it also matches a plate one character
+  off.
 
 A filter saved from a search keeps the plate and the lists searched for, and opens with both.
 

@@ -114,7 +114,10 @@ public static class ModuleGate
             }
         }
 
-        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
+        // A list_match that names only lists the stored filter had is kept as it is, whatever is off.
+        bool keptOnly = named.Length == 0 && Domain.Filters.ListMatchCondition.Named(conditions.All).Count > 0;
+        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal)
+            .Where(kind => !(keptOnly && kind == Domain.Filters.ListMatchCondition.Name)))
         {
             ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
             if (!givers.Any(module => IsOn(services, registry, module)))

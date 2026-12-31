@@ -81,8 +81,8 @@ the list itself, and its filter goes along.
 **To be told when someone or some car on a list comes,** turn on **Notify me** on the list's card.
 Nothing else is needed.
 
-**For more than one list at once,** make a filter: **New filter**, **Add condition**, **On a list**, then
-tick the lists, face lists and plate lists together. Add a camera, a schedule or a **Mode** if you like,
+**For more than one list at once,** make a filter on a wide screen, in the left column
+of **Events**: **New filter**, **Add condition**, **On a list**, then tick the lists, face lists and plate lists together. Add a camera, a schedule or a **Mode** if you like,
 turn on **Notify me** and save. Each person who follows the filter is told only of the lists they may
 view, and each list keeps its own break between notices.
 
