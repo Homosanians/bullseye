@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
@@ -436,8 +437,9 @@ public sealed class EventsTests
     }
 
     [Fact]
-    public async Task While_the_logs_are_refused_events_answer_503_and_the_rest_answers()
+    public async Task While_the_logs_are_refused_events_answer_503_without_the_reason_and_the_rest_answers()
     {
+        const string WhereToRead = "System, Health says why.";
         using var directory = new TempDirectory();
         LogDatabaseGateTests.SeedNewer(Path.Combine(directory.Path, LogDatabase.FileName));
         await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null);
@@ -451,13 +453,24 @@ public sealed class EventsTests
         {
             (HttpStatusCode status, JsonElement problem) = await GetAsync(program, path);
             Assert.Equal((path, HttpStatusCode.ServiceUnavailable, Problems.LogsOff), (path, status, problem.GetProperty("type").GetString()));
+            Assert.Equal(WhereToRead, problem.GetProperty("detail").GetString());
         }
 
         (HttpStatusCode stream, _, string refused) = await ProgramStream.RefusedAsync(app.GetTestServer(), key);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, stream);
         Assert.Contains(Problems.LogsOff, refused, StringComparison.Ordinal);
+        Assert.Equal(WhereToRead, JsonDocument.Parse(refused).RootElement.GetProperty("detail").GetString());
 
         await OkAsync(program, "me");
         await OkAsync(program, "cameras");
+
+        // Why the log is refused is for who can do something about it: it tells of the server's disk and of its version.
+        using HttpClient person = app.GetTestClient();
+        using HttpResponseMessage signedIn = await person.PostAsJsonAsync("api/v1/session", new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword });
+        signedIn.EnsureSuccessStatusCode();
+        person.DefaultRequestHeaders.Add("Cookie", signedIn.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0]));
+        (HttpStatusCode inTheApp, JsonElement told) = await UsersApiTests.ReadAsync(await person.GetAsync("api/v1/events"));
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, Problems.LogsOff), (inTheApp, told.GetProperty("type").GetString()));
+        Assert.Contains("schema version", told.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 }
