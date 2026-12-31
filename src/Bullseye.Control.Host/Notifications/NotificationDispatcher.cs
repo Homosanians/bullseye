@@ -545,9 +545,10 @@ public sealed partial class NotificationDispatcher : BackgroundService
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         if (NotificationTriggers.ListOf(trigger) is { } listId)
         {
-            // The plate, the list and the camera; the read's crop, fetched by the device, never in the payload.
+            // Who or what it was, the list and the camera; the read's crop, fetched by the device, never in the payload.
             string listName = Lists?.Get(listId)?.Name ?? "a list";
-            return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, CropOf(e));
+            string? known = NameOf(Domain.Filters.ListMatchCondition.Identities(e.Data).GetValueOrDefault(listId));
+            return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, known, CropOf(e));
         }
 
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0, nameOf: CameraName);

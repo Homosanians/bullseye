@@ -413,7 +413,7 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice worded = found.ForCameraViewers ? baseNotice : FaceWords(baseNotice, trigger, e, filter, user);
+                Notice worded = found.ForCameraViewers ? baseNotice : WordsOfWho(baseNotice, trigger, e, filter, user);
                 Notice notice = NoticeTexts.WithHeld(worded, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
                 foreach (INotificationChannel channel in taken)
                 {
@@ -484,7 +484,7 @@ public sealed partial class NotificationDispatcher
             }
 
             // A retry is worded for its recipient as the first try was: a face's person only to one who may see it now.
-            Notice notice = FaceWords(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
+            Notice notice = WordsOfWho(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
                 with
             { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
@@ -598,6 +598,13 @@ public sealed partial class NotificationDispatcher
             && ListMatchCondition.Matched(e.Data).Any(id => named.Contains(id, StringComparer.Ordinal)))
         {
             return ListNoticing(named, change, read.Value);
+        }
+
+        // A read of someone the filter names is told by their name, whichever branch it passed by: so one that is not sure, or is of old footage,
+        // tells no one, as a list's does.
+        if (NamedByBoth(filter, e) is not null && ReadAlerting.RefusesName(read.Value.Event, read.Value.Context))
+        {
+            return null;
         }
 
         if (_rules?.Find(filter.Id) is { Builtin: null } rule)
@@ -809,9 +816,9 @@ public sealed partial class NotificationDispatcher
     /// <summary>
     /// The words of a notice of a filter that asks who was seen, for one recipient: "Person A, Door" with how sure and the read's crop to one
     /// who may read that module's reads on the event's camera (<see cref="Modules.FilterReading.Reads"/>), the filter's name to anyone else
-    /// (<see cref="NoticeTexts.FaceFilter"/>). Any other filter's notice, and a list's, as they are.
+    /// (<see cref="NoticeTexts.WhoWasSeen"/>). Any other filter's notice, and a list's, as they are.
     /// </summary>
-    private Notice FaceWords(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
+    private Notice WordsOfWho(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
     {
         if (filter.Conditions is not { } conditions || !FilterScope.AsksWho(conditions.All) || NotificationTriggers.ListOf(trigger) is not null)
         {
@@ -820,8 +827,18 @@ public sealed partial class NotificationDispatcher
 
         bool may = ReaderOf(e) is { } module && Reading.Reads(new Domain.Access.Principal(user.ToAccessUser()), module.Id, e.CameraId);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
-        return NoticeTexts.FaceFilter(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may, may ? CropOf(e) : null);
+        return NoticeTexts.WhoWasSeen(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may,
+            may ? NameOf(NamedByBoth(filter, e) ?? e.Data.GetValueOrDefault(IdentityMatchCondition.DataKey)) : null, may ? CropOf(e) : null);
     }
+
+    /// <summary>The known thing the filter names that this event names too; null for none.</summary>
+    private static string? NamedByBoth(Filter filter, BoxEvent e) =>
+        filter.Conditions is { } conditions && IdentityMatchCondition.Named(conditions.All) is { Count: > 0 } named
+            ? IdentityMatchCondition.NamedBy(e.Data).FirstOrDefault(id => named.Contains(id, StringComparer.Ordinal))
+            : null;
+
+    /// <summary>The name of a known thing as it is now; null for one with no name, one that is gone, or none.</summary>
+    private string? NameOf(string? identityId) => identityId is { Length: > 0 } id && Identities?.Get(id)?.Name is { Length: > 0 } name ? name : null;
 
     /// <summary>Who reads what a filter names: the one rule the feed, Search and the notices share.</summary>
     private Modules.FilterReading Reading => new(Registry, ListReaders, Lists, Identities);

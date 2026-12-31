@@ -667,16 +667,16 @@ public static class FiltersApi
     }
 
     /// <summary>
-    /// Why a filter holding a face condition (<c>identity_match</c>, <c>unknown_face</c>) takes no rule: a rule acts for everyone on the
-    /// detection, not the face, so it would never act, and what it marks would reach people who may not see the face. Its notices still go,
-    /// per person (rules on face filters wait until they read the face per viewer).
+    /// Why a filter that asks who was seen (<c>identity_match</c>, <c>unknown_face</c>) takes no rule: a rule acts for everyone on the
+    /// detection, not on the read that named it, so it would never act, and what it marks would reach people who may not see who it was. Its
+    /// notices still go, per person (rules on such filters wait until they read it per viewer).
     /// </summary>
-    internal const string FaceRulesWords =
-        "A rule for everyone cannot act on a filter that asks for a person or an unknown face yet. Everyone the filter tells is still told; only those who may see the face get the person's name.";
+    internal const string WhoRulesWords =
+        "A rule for everyone cannot act on a filter that asks who was seen yet: by name, or an unknown face. Everyone the filter tells is still told; only those who may see who it was get the name.";
 
-    /// <summary>The 422 of a rule on a filter that holds a face condition, at <paramref name="field"/>; null for any other filter.</summary>
-    private static IResult? FaceRuleRefusal(FilterConditions? conditions, string field) =>
-        conditions is not null && FilterScope.AsksWho(conditions.All) ? Problems.Invalid(new FieldError(field, FaceRulesWords)) : null;
+    /// <summary>The 422 of a rule on a filter that asks who was seen, at <paramref name="field"/>; null for any other filter.</summary>
+    private static IResult? WhoRuleRefusal(FilterConditions? conditions, string field) =>
+        conditions is not null && FilterScope.AsksWho(conditions.All) ? Problems.Invalid(new FieldError(field, WhoRulesWords)) : null;
 
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
@@ -749,10 +749,10 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        // A filter with a rule takes no face condition (FaceRuleRefusal): its rule would never act on the face. The check and the write hold the
-        // rules routes' gate (FollowChoice), as adding a rule does, so a face condition and a rule written at once never both pass.
-        bool facesNow = conditions is not null && FilterScope.AsksWho(conditions.All);
-        if (facesNow)
+        // A filter with a rule takes no condition on who was seen (WhoRuleRefusal): its rule would never act on that. The check and the write hold the
+        // rules routes' gate (FollowChoice), as adding a rule does, so such a condition and a rule written at once never both pass.
+        bool asksWho = conditions is not null && FilterScope.AsksWho(conditions.All);
+        if (asksWho)
         {
             await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
         }
@@ -762,9 +762,9 @@ public static class FiltersApi
         FieldError? full = null;
         try
         {
-            if (facesNow && rules.Of(id).Count > 0)
+            if (asksWho && rules.Of(id).Count > 0)
             {
-                return Problems.Invalid(new FieldError("conditions", FaceRulesWords));
+                return Problems.Invalid(new FieldError("conditions", WhoRulesWords));
             }
 
             // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a
@@ -775,7 +775,7 @@ public static class FiltersApi
         }
         finally
         {
-            if (facesNow)
+            if (asksWho)
             {
                 Autotrack.AutotrackApi.FollowChoice.Release();
             }
@@ -1299,7 +1299,7 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
-        if (FaceRuleRefusal(filter.Conditions, "kind") is { } faces)
+        if (WhoRuleRefusal(filter.Conditions, "kind") is { } faces)
         {
             return faces;
         }
@@ -1391,11 +1391,11 @@ public static class FiltersApi
 
         FilterRuleChangeRequest sent = request;
 
-        // A rule kept on a face filter (from before they refused rules) may only go off, or be removed: never on again, never changed.
+        // A rule kept on a filter that asks who was seen (from before they refused rules) may only go off, or be removed: never on again, never changed.
         if (filter.Conditions is { } held && FilterScope.AsksWho(held.All)
             && (sent.On != false || sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) }))
         {
-            return Problems.Invalid(new FieldError(sent.On != false ? "on" : "params", FaceRulesWords));
+            return Problems.Invalid(new FieldError(sent.On != false ? "on" : "params", WhoRulesWords));
         }
 
         // An urgency's params are read by the reader of both names (normal, important, critical, and an older app's urgent).
@@ -1841,7 +1841,7 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("everything", "Pick Everything or a filter, not both."));
         }
 
-        if (wanted is not null && filters.Find(wanted) is { } chosen && FaceRuleRefusal(chosen.Conditions, "filterId") is { } faces)
+        if (wanted is not null && filters.Find(wanted) is { } chosen && WhoRuleRefusal(chosen.Conditions, "filterId") is { } faces)
         {
             return faces;
         }
