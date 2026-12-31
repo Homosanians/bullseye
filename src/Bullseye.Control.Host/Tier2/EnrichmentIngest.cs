@@ -33,7 +33,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
 /// not yet calibrated, is stored and searchable at its own confidence and named on its lists as any read, and its event says so
-/// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
+/// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's read is marked <c>listsQuiet</c>, on a list or not: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
 /// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention.</item>
 /// </list>
@@ -287,7 +287,7 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
-    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody, and is no live change of the journal. Better is, for a module that pools its frames,
+    /// is gone, and it is marked quiet: a re-read of old footage alerts nobody, and is no live change of the journal. Better is, for a module that pools its frames,
     /// a consensus read over a read that is none (never the other way); of two consensus reads, one that is not low (sure, and of a format)
     /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
     /// consensus never replaces a better one. Without consensus reads, the surer read.
@@ -345,8 +345,9 @@ public sealed class EnrichmentIngest : ITier2Results
             data[IdentityData] = known;
         }
 
-        if ((matched.Count > 0 || known is not null) && (reindex || foundLater))
+        if (reindex || foundLater)
         {
+            // Whoever's it is, and no one's too: a filter may ask for the text itself.
             data[ListsQuietData] = "true";
         }
 

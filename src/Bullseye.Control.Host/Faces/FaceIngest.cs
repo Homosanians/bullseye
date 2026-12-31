@@ -360,12 +360,6 @@ public sealed class FaceIngest : ITier2Results
             {
                 data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(lists.ToDictionary(list => list, _ => identity, StringComparer.Ordinal));
             }
-
-            if (quiet || foundLater)
-            {
-                // On a list or not: a filter may name the person too.
-                data[EnrichmentIngest.ListsQuietData] = "true";
-            }
         }
         else if (unclear)
         {
@@ -387,6 +381,12 @@ public sealed class FaceIngest : ITier2Results
                 ["confidence"] = Math.Round(decision.Confidence, 3),
                 ["method"] = decision.Method,
             }.ToJsonString();
+        }
+
+        if (quiet || foundLater)
+        {
+            // On a list or not, named or not: a filter may name the person, or ask for unknown faces.
+            data[EnrichmentIngest.ListsQuietData] = "true";
         }
 
         if (foundLater)
