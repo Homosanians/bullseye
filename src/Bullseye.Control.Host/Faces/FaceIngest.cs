@@ -412,8 +412,10 @@ public sealed class FaceIngest : ITier2Results
             return;
         }
 
-        // A quiet event whose quiet mark alone would go says nothing new: a face seen once more, unknown as after the name was withdrawn.
-        bool markAlone = held.Data.TryGetValue(EnrichmentIngest.ListsQuietData, out string? mark)
+        // A quiet event that names no one and whose quiet mark alone would go says nothing new: a face seen once more, unknown as after the
+        // name was withdrawn. A name said again is news to whoever follows it, as its correction was told to no one.
+        bool markAlone = !data.ContainsKey(IdentityData)
+            && held.Data.TryGetValue(EnrichmentIngest.ListsQuietData, out string? mark)
             && Same(held.Data, new Dictionary<string, string>(data, StringComparer.Ordinal) { [EnrichmentIngest.ListsQuietData] = mark });
         if (!markAlone && !Same(held.Data, data))
         {
