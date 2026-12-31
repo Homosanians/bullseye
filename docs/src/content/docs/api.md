@@ -191,7 +191,7 @@ gone: asking for it by `camera` answers 404.
 
 ### The cursor
 
-Every answer and every message carries a `cursor`. It marks how far the program has read. Send it back as `after` to go
+Every answer of the list and every message of the stream carries a `cursor`. It marks how far the program has read. Send it back as `after` to go
 on from there.
 
 - Keep the last one you were given, and store it if the program is to go on after a restart.
@@ -281,6 +281,7 @@ people and can change.
 | 404 | `not-found` | There is no such thing, or it belongs to a camera the token may not read. The answer is the same |
 | 409 | `still-not-yet` | This moment is still being recorded. Ask again when `Retry-After` says |
 | 410 | `cursor-gone` | Go on from [another cursor](#the-cursor) |
+| 413, 415 | `validation` | The body is too large, or was sent without `Content-Type: application/json` |
 | 422 | `validation` | A parameter or a field is wrong. `errors` says which |
 | 429 | `too-many-requests`, `too-many-pictures`, `too-many-streams` | See [Limits](#limits) |
 | 429 | `too-many-attempts` | Wrong tokens came from this address too often |
