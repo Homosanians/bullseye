@@ -93,8 +93,9 @@ cannot delete anything.
 or not. If a program hands pictures to a service on the internet, such as an AI model, that company gets them.
 
 **Without `names`** every event of a face or a number plate says `"subjectWithheld": true`, recognised or not, so the
-program cannot tell a known person from a stranger. One thing can still be noticed: when a person is deleted, or two are
-merged, their events change together, and a program that reads [every change](#read-every-change) sees that they did.
+program cannot tell a known person from a stranger. One thing can still be noticed: when someone names a face or a group
+of faces, or a person is deleted or merged with another, their events change together. A program that reads
+[every change](#read-every-change) sees that they did.
 
 ### Cameras
 
@@ -254,15 +255,18 @@ answer by themselves, many of them only while the program reads.
 
 ### Read every change
 
-The stream leaves out what was never live, and corrections of the past. Such an event never comes in it, not as
-`replayed` either:
+The stream leaves out what was never live, and corrections of the past.
+
+**Events that were never live** do not come in it at all, not as `replayed` either:
 
 - **What Bullseye was sure of only when it had left.** This happens at cameras that turn: with something the camera
   followed by itself, or a person who was in view when it turned away. Its event is written once it is over. In the list
   it looks like any other, with `"foundLater": false`.
 - What is found when old footage is analysed again, and a face or a number plate that was read only after an outage.
-- A name that changes afterwards: someone named the face, a later look at it said otherwise, the person was deleted, or
-  two were merged.
+
+**A correction** is a name that changes afterwards: someone named the face, a later look at it said otherwise, the
+person was deleted, or two were merged. The event itself may have come live. The stream does not send it again for the
+correction, but when it sends the event for another reason, it is as it is now, corrected.
 
 All of it is in the list. To get it too, ask `GET /events?after=<cursor>` now and then: it answers everything that
 changed since that cursor, in the order it changed. While `more` is `true`, ask again at once with the new cursor. A
@@ -369,7 +373,7 @@ namespace Example;
 /// <param name="server">The address of Bullseye, such as https://192.0.2.20.</param>
 /// <param name="token">An access token with the right to read.</param>
 /// <param name="camera">The camera's id, from GET cameras.</param>
-/// <param name="onVehicle">What to do. It is given the event's id.</param>
+/// <param name="onVehicle">What to do, given the event's id. It must stop when it is cancelled: it is not waited for after that.</param>
 public sealed class GateLight(Uri server, string token, string camera, Func<string, CancellationToken, Task> onVehicle)
 {
     /// <summary>An event is news for this long after its start, by the clock of the server.</summary>

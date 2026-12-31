@@ -14,7 +14,7 @@ namespace Example;
 /// <param name="server">The address of Bullseye, such as https://192.0.2.20.</param>
 /// <param name="token">An access token with the right to read.</param>
 /// <param name="camera">The camera's id, from GET cameras.</param>
-/// <param name="onVehicle">What to do. It is given the event's id.</param>
+/// <param name="onVehicle">What to do, given the event's id. It must stop when it is cancelled: it is not waited for after that.</param>
 public sealed class GateLight(Uri server, string token, string camera, Func<string, CancellationToken, Task> onVehicle)
 {
     /// <summary>An event is news for this long after its start, by the clock of the server.</summary>

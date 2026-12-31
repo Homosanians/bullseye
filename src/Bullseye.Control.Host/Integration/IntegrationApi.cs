@@ -78,7 +78,7 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events/stream", StreamAsync)
-            .WithDescription("A WebSocket that sends each event whenever it changes. With after it sends first what was missed since that cursor. Each message is an `IntegrationMessage`.")
+            .WithDescription("A WebSocket that sends live events, each whenever it changes. With after it sends first what was missed since that cursor. Events that were never live and corrections of the past are only in GET events with after. Each message is an `IntegrationMessage`.")
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status410Gone)
