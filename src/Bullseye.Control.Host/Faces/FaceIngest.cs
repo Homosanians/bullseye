@@ -412,7 +412,10 @@ public sealed class FaceIngest : ITier2Results
             return;
         }
 
-        if (!Same(held.Data, data))
+        // A quiet event whose quiet mark alone would go says nothing new: a face seen once more, unknown as after the name was withdrawn.
+        bool markAlone = held.Data.TryGetValue(EnrichmentIngest.ListsQuietData, out string? mark)
+            && Same(held.Data, new Dictionary<string, string>(data, StringComparer.Ordinal) { [EnrichmentIngest.ListsQuietData] = mark });
+        if (!markAlone && !Same(held.Data, data))
         {
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction, past: quiet);
         }
