@@ -11,6 +11,8 @@ import {
   notificationFilterOf,
   notificationHref,
   parseEvents,
+  namedFilterHref,
+  namedFilterOf,
   zoneFilterHref,
   zoneFilterOf,
 } from './eventsAddress';
@@ -115,4 +117,15 @@ test('make a filter for this zone opens a new filter of the camera and its zone,
   expect(parseEvents(path).conditions.cameras).toEqual([]);
   expect(zoneFilterOf('?newFilterCamera=gate')).toBeNull();
   expect(zoneFilterOf('notifications?newFilterCamera=gate&newFilterZone=z-1')).toBeNull();
+});
+
+test('a new filter of a person or a vehicle by name is asked for by its id and its name', () => {
+  const href = namedFilterHref({ id: 'vehicle-van', name: 'Grey van & trailer' });
+  expect(href).toBe('#/events?newFilterFor=vehicle-van&newFilterName=Grey+van+%26+trailer');
+  const path = href.slice('#/events'.length);
+  expect(namedFilterOf(path)).toEqual({ id: 'vehicle-van', name: 'Grey van & trailer' });
+  expect(namedFilterOf('?newFilterName=Grey+van')).toBeNull();
+  expect(namedFilterOf('notifications?newFilterFor=vehicle-van')).toBeNull();
+  // It is not a search, and not a zone's.
+  expect(zoneFilterOf(path)).toBeNull();
 });

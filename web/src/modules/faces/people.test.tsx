@@ -6,6 +6,7 @@ import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_VALIDATION } from '../../api/types';
+import { forgetFilters } from '../../filters/useFilters';
 import type { Area } from '../../screens/areas';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
@@ -571,4 +572,23 @@ test('on a wide screen the first person is open, and the card closes once Save s
   });
   const list = screen.getByRole('list', { name: 'People' });
   expect(await within(list).findByRole('button', { name: /^Person A 2/ })).toBeInTheDocument();
+});
+
+test("a person's page offers New filter to one who only views faces, and Open filter once there is one", async () => {
+  const api = await box();
+  const user = renderFaces(api, { ...VIEWER, features: { faces: 'view' } } as typeof ADMIN_ME);
+  const page = await open(user, 'Person A');
+  await user.click(await within(page).findByRole('button', { name: 'New filter for Person A' }));
+  expect(window.location.hash).toBe('#/events?newFilterFor=person-a&newFilterName=Person+A');
+  cleanup();
+
+  const made = await api.createFilter({
+    name: 'Person A',
+    visibility: 'private',
+    conditions: { version: 1, all: [{ kind: 'identity_match', identities: ['person-a'] }] },
+  });
+  forgetFilters(api);
+  const again = await open(renderFaces(api), 'Person A');
+  await user.click(await within(again).findByRole('button', { name: 'Open filter for Person A' }));
+  expect(window.location.hash).toBe(`#/events?filter=${made.id}`);
 });

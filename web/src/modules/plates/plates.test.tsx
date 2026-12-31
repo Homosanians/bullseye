@@ -356,3 +356,13 @@ test('no sideways scroll at 375 px: the reads are a list of rows, never a wide t
   expect(screen.queryByRole('table')).toBeNull();
   expect(list).toHaveAttribute('data-phone', '');
 });
+
+test("a vehicle's card offers New filter to one who only views plates", async () => {
+  const { api } = await box({ as: 'view' });
+  const viewer: Me = { ...VIEWER, features: { cases: 'view', plates: 'view' } };
+  const user = renderPlates(api, 'vehicles', viewer);
+  const card = await screen.findByRole('region', { name: 'Grey van' });
+  expect(within(card).queryByRole('button', { name: 'Edit' })).toBeNull();
+  await user.click(await within(card).findByRole('button', { name: 'New filter for Grey van' }));
+  expect(window.location.hash).toBe('#/events?newFilterFor=vehicle-van&newFilterName=Grey+van');
+});

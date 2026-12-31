@@ -269,3 +269,32 @@ test("the Events page's conditions are the menu's last row, not a second Filters
   expect(onChoose).not.toHaveBeenCalled();
   expect(screen.queryByRole('menu')).toBeNull();
 });
+
+test("New filter stands with the page's own commands under the filters, none saved yet too", async () => {
+  const onNew = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <FeedPicker
+      choice="detections"
+      onChoose={vi.fn()}
+      lists={listsOf([])}
+      onNew={onNew}
+      conditions={{ count: 0, onOpen: vi.fn() }}
+    />,
+  );
+  await user.click(filtersButton());
+  const menu = screen.getByRole('menu', { name: 'Saved filters' });
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(['New filter', 'Edit conditions']);
+  await user.click(within(menu).getByRole('menuitem', { name: 'New filter' }));
+  expect(onNew).toHaveBeenCalledOnce();
+});
+
+test('a feed that makes no filters offers none', async () => {
+  const { user } = renderPicker('all');
+  await user.click(filtersButton());
+  expect(screen.queryByRole('menuitem', { name: 'New filter' })).toBeNull();
+});

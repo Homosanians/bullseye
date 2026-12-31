@@ -540,6 +540,66 @@ test('make a filter for this zone opens a new filter of the camera and zone, on 
   ).toBeInTheDocument();
 });
 
+test.each([1600, 375])(
+  'New filter of a vehicle by name at %i px notifies me unless I turn it off, and nothing is made until Save',
+  async (width) => {
+    const path = '?newFilterFor=vehicle-van&newFilterName=Grey%20van';
+    const { user, box } = renderEvents(path, width);
+    const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });
+    expect(within(editor).getByRole('textbox', { name: 'Name' })).toHaveValue('Grey van');
+    const notify = await within(editor).findByRole('switch', { name: 'Notify me' });
+    expect(notify).toBeChecked();
+    expect(box.asked.some((one) => one.method !== 'GET')).toBe(false);
+
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        box.asked.filter((one) => one.method === 'PUT' && one.path.endsWith('/subscription')),
+      ).toHaveLength(1);
+    });
+    expect(
+      box.asked.filter((one) => one.method === 'POST' && one.path === 'filters'),
+    ).toMatchObject([
+      {
+        body: {
+          name: 'Grey van',
+          visibility: 'private',
+          conditions: { all: [{ kind: 'identity_match', identities: ['vehicle-van'] }] },
+        },
+      },
+    ]);
+  },
+);
+
+test('New filter by name with Notify me turned off is saved without telling me', async () => {
+  const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);
+  const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });
+  await user.click(await within(editor).findByRole('switch', { name: 'Notify me' }));
+  await user.click(within(editor).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(true);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'New filter' })).toBeNull();
+  });
+  expect(box.asked.some((one) => one.path.endsWith('/subscription') && one.method === 'PUT')).toBe(
+    false,
+  );
+});
+
+test("a phone makes a new filter from the picker's menu, with Notify me off as on a wide screen", async () => {
+  const { user, box } = renderEvents('?show=detections', 375);
+  await screen.findByText('Results');
+  await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+  await user.click(screen.getByRole('menuitem', { name: 'New filter' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New filter' });
+  expect(
+    await within(dialog).findByRole('region', { name: 'New filter: conditions' }),
+  ).toBeInTheDocument();
+  expect(await within(dialog).findByRole('switch', { name: 'Notify me' })).not.toBeChecked();
+  expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
+});
+
 test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {
   const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText('Results');

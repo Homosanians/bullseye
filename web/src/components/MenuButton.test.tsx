@@ -102,3 +102,40 @@ test('a sheet on a phone keeps the rows a popover draws: a lead before the label
     vi.unstubAllGlobals();
   }
 });
+
+test('a sheet of values checks the one in force and names its groups; a command among them is never checked', async () => {
+  stubViewportWidth(390);
+  try {
+    const onChoose = vi.fn();
+    render(
+      <MenuButton
+        label="Saved filters"
+        menuLabel="Saved filters"
+        sheet
+        value="gate"
+        words="Gate"
+        options={[
+          { value: 'none', label: 'None' },
+          { value: 'gate', label: 'Gate', divider: true, groupLabel: 'Mine' },
+          { value: 'new', label: 'New filter', divider: true, command: true },
+        ]}
+        onChoose={onChoose}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Saved filters' }));
+    const menu = within(screen.getByRole('dialog', { name: 'Saved filters' })).getByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((item) => [item.textContent, item.getAttribute('aria-checked')]),
+    ).toEqual([
+      ['None', 'false'],
+      ['Gate', 'true'],
+    ]);
+    expect(within(menu).getByText('Mine')).toBeInTheDocument();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'New filter' }));
+    expect(onChoose).toHaveBeenCalledWith('new');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
