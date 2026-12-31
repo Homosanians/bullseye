@@ -9,6 +9,7 @@ import { FilterEditor, newFilterDraft } from '../filters/FilterEditor';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import faces from './faces/manifest.json';
 import plates from './plates/manifest.json';
+import { MODULES_CHANGED } from './useModules';
 
 /*
  * "On a list" in the filter editor: the lists of every module that has them, each under its own
@@ -37,7 +38,7 @@ interface Setup {
   /** The filter is the own one of a list of this module. */
   ofModule?: string;
   /** Answers instead of the box, by method and path. */
-  answers?: Record<string, () => Response>;
+  answers?: Record<string, () => Response | Promise<Response>>;
   /** Only plates are on. */
   platesOnly?: boolean;
   /** A module this app has no folder for, on. */
@@ -219,6 +220,107 @@ test("a list's own filter shows its list and lets no one untick or remove it", a
   expect(within(card).queryByRole('button', { name: 'Remove On a list' })).toBeNull();
   // Nothing to pick, so another module's lists are not drawn.
   expect(within(card).queryByRole('group', { name: 'Face lists' })).toBeNull();
+});
+
+test('a filter takes one On a list, as a second would have to match too; the card takes them all', async () => {
+  const { user } = await renderEditor();
+  await add(user, 'On a list');
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  expect(await screen.findByRole('menuitem', { name: 'Person' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'On a list' })).toBeNull();
+});
+
+test("a list's own filter offers no second list", async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'list_match', lists: ['list-staff'] }],
+    ofModule: 'plates',
+  });
+  await listBox(await screen.findByRole('region', { name: 'On a list' }), 'Plate lists', 'Staff');
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  expect(await screen.findByRole('menuitem', { name: 'Person' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'On a list' })).toBeNull();
+});
+
+test('a copy leaves out the lists I am not shown, and says so before it is saved', async () => {
+  const { user, written, onSavedAs } = await renderEditor({
+    me: NO_FACES,
+    held: [{ kind: 'list_match', lists: ['face-list-staff', 'list-staff'] }],
+  });
+  const card = await screen.findByRole('region', { name: 'On a list' });
+  await listBox(card, 'Plate lists', 'Staff');
+  await user.click(await screen.findByRole('button', { name: 'Save as copy' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+  expect(within(dialog).getByText(/^1 list you are not shown is left out/)).toBeInTheDocument();
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'My copy');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(written).toEqual([[{ kind: 'list_match', lists: ['list-staff'] }]]);
+});
+
+test('a copy that would have none of its lists left is not offered, and the editor says why', async () => {
+  await renderEditor({
+    me: NO_FACES,
+    held: [
+      { kind: 'camera', include: ['gate'], leaveOut: [] },
+      { kind: 'list_match', lists: ['face-list-staff'] },
+    ],
+  });
+  expect(await screen.findByText(/^This filter can't be copied/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
+});
+
+test('At most once every says that a list keeps to its own break, only on a filter with a list', async () => {
+  const words = "Matches of a list follow that list's break, not this one.";
+  const { user } = await renderEditor();
+  await user.click(await screen.findByRole('switch', { name: 'Notify me' }));
+  expect((await screen.findAllByText('At most once every')).length).toBeGreaterThan(0);
+  expect(screen.queryByText(words)).toBeNull();
+  await add(user, 'On a list');
+  expect(await screen.findByText(words)).toBeInTheDocument();
+});
+
+test('someone who may not make a list is told who may, and is not sent to a page that refuses them', async () => {
+  const { user } = await renderEditor({
+    me: NO_FACES,
+    answers: { 'GET plates/lists': () => json({ items: [] }) },
+  });
+  const card = await add(user, 'On a list');
+  expect(await within(card).findByRole('status')).toHaveTextContent(
+    /^No lists yet\s*An administrator can make one\.$/,
+  );
+  expect(within(card).queryByRole('button', { name: /^Open/ })).toBeNull();
+});
+
+test('an older read that lands late never takes the place of a newer one', async () => {
+  const late: ((answer: Response) => void)[] = [];
+  let asked = 0;
+  const { user } = await renderEditor({
+    answers: {
+      'GET faces/lists': () => {
+        asked += 1;
+        // The first fails; the second is slow; the third answers at once.
+        if (asked === 1) return json({ type: 'about:blank', title: 'Broken', status: 500 }, 500);
+        return new Promise<Response>((resolve) => {
+          late.push(resolve);
+        });
+      },
+    },
+  });
+  const card = await add(user, 'On a list');
+  await user.click(await within(card).findByRole('button', { name: 'Try again' }));
+  // The modules are read again (a switch was saved elsewhere), so the lists are too.
+  window.dispatchEvent(new Event(MODULES_CHANGED));
+  await waitFor(() => {
+    expect(late).toHaveLength(2);
+  });
+  late[1]?.(json({ items: [{ id: 'new', name: 'Newer' }] }));
+  expect(await listBox(card, 'Face lists', 'Newer')).toBeInTheDocument();
+  late[0]?.(json({ items: [{ id: 'old', name: 'Older' }] }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(within(card).queryByRole('checkbox', { name: 'Older' })).toBeNull();
+  expect(within(card).getByRole('checkbox', { name: 'Newer' })).toBeInTheDocument();
 });
 
 test('what the server refuses about the lists is said on the card', async () => {

@@ -60,7 +60,7 @@ test.each(
     ([file]) => file.startsWith(`./${id}/`) && !file.endsWith('.test.tsx'),
   );
   expect(
-    own.some(([, source]) => source.includes('<ListCard')),
+    own.some(([, source]) => /<ListCard[\s/>]/.test(source)),
     `${id} declares a filterGroup, so its lists notify through filters of their own. Draw each list with ListCard (web/src/filters/ListCard.tsx), which has Notify me and the way to its filter.`,
   ).toBe(true);
   expect(
