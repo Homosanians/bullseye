@@ -1180,9 +1180,9 @@ public static class BuiltInDefaults
         UpdatesAuto = UpdateAuto.Notify,
         UpdatesMinAgeDays = 3,
         UpdatesWindow = "03:00",
-        ApiRequestsPerMinute = 0,
-        ApiImagesAtOnce = 0,
-        ApiStreamsPerToken = 0,
+        ApiRequestsPerMinute = 120,
+        ApiImagesAtOnce = 2,
+        ApiStreamsPerToken = 4,
     };
 }
 

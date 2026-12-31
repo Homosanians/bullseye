@@ -175,6 +175,9 @@ public static class SettingsCodec
         new Plain<UpdateAuto>(SettingPaths.UpdatesAuto, layer => layer.UpdatesAuto, (layer, value) => layer with { UpdatesAuto = value }, Kinds.AutoUpdates, settings => settings.UpdatesAuto),
         new Reference<string>(SettingPaths.UpdatesWindow, layer => layer.UpdatesWindow, (layer, value) => layer with { UpdatesWindow = value }, Kinds.Text, settings => settings.UpdatesWindow),
         new Plain<int>(SettingPaths.UpdatesMinAgeDays, layer => layer.UpdatesMinAgeDays, (layer, value) => layer with { UpdatesMinAgeDays = value }, Kinds.Int, settings => settings.UpdatesMinAgeDays),
+        new Plain<int>(SettingPaths.ApiRequestsPerMinute, layer => layer.ApiRequestsPerMinute, (layer, value) => layer with { ApiRequestsPerMinute = value }, Kinds.Int, settings => settings.ApiRequestsPerMinute),
+        new Plain<int>(SettingPaths.ApiImagesAtOnce, layer => layer.ApiImagesAtOnce, (layer, value) => layer with { ApiImagesAtOnce = value }, Kinds.Int, settings => settings.ApiImagesAtOnce),
+        new Plain<int>(SettingPaths.ApiStreamsPerToken, layer => layer.ApiStreamsPerToken, (layer, value) => layer with { ApiStreamsPerToken = value }, Kinds.Int, settings => settings.ApiStreamsPerToken),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

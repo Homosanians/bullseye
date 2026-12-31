@@ -794,6 +794,9 @@ public static class SettingCatalog
         UpdatesAuto,
         UpdatesWindow,
         UpdatesMinAgeDays,
+        ApiRequestsPerMinute,
+        ApiImagesAtOnce,
+        ApiStreamsPerToken,
     ];
 }
 
