@@ -14,7 +14,10 @@ namespace Example;
 /// <param name="server">The address of Bullseye, such as https://192.0.2.20.</param>
 /// <param name="token">An access token with the right to read.</param>
 /// <param name="camera">The camera's id, from GET cameras.</param>
-/// <param name="onVehicle">What to do, given the event's id. It must stop when it is cancelled: it is not waited for after that.</param>
+/// <param name="onVehicle">
+/// What to do, given the event's id. It must return its task at once and do nothing before that which takes long: until it has, no time limit
+/// holds and the next vehicle waits. It must stop when it is cancelled: it is not waited for after that.
+/// </param>
 public sealed class GateLight(Uri server, string token, string camera, Func<string, CancellationToken, Task> onVehicle)
 {
     /// <summary>An event is news for this long after its start, by the clock of the server.</summary>
@@ -46,8 +49,17 @@ public sealed class GateLight(Uri server, string token, string camera, Func<stri
         }
         finally
         {
-            await ended.CancelAsync();
             _work.Writer.Complete();
+            try
+            {
+                await ended.CancelAsync();
+            }
+            catch (Exception error)
+            {
+                // Work that fails on being cancelled. Said here, so that it does not take the place of why the program ends.
+                Console.Error.WriteLine(error.Message);
+            }
+
             await work;
         }
     }
