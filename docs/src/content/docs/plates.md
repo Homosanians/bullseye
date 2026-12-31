@@ -178,7 +178,9 @@ the same rule. A filter that asks only for what you may not view shows you nothi
 
 A list you are not shown is kept in the filter and counted under the card, never named. It was
 deleted, is not yours to view, or belongs to a module that is off. **Save as copy** leaves such lists out
-and says how many. A filter that would have none of its lists left cannot be copied.
+and says how many. A filter with a condition that asks only for such lists cannot be copied. A list you
+delete stays in the filters that name it, and shows its old matches to nobody who was not shown them
+before.
 
 ### When a list notifies
 

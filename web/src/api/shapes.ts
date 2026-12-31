@@ -2769,7 +2769,13 @@ export function isModuleListsResponse(value: unknown): value is ModuleListsRespo
   return (
     isRecord(value) &&
     Array.isArray(value.items) &&
-    value.items.every((list) => isRecord(list) && isString(list.id) && isString(list.name))
+    value.items.every(
+      (list) =>
+        isRecord(list) &&
+        isString(list.id) &&
+        isString(list.name) &&
+        (list.ruleId === undefined || isNullable(isString)(list.ruleId)),
+    )
   );
 }
 

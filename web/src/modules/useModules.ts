@@ -67,6 +67,8 @@ interface Store {
   again: boolean;
   /** True once a read was asked for this client: a later subscriber does not ask again. */
   asked: boolean;
+  /** The last read could not be answered: no module is known, which is not the same as none being on. */
+  failed: boolean;
   /** Reads the list again: listens for `MODULES_CHANGED` while anyone subscribes. */
   reread: () => void;
 }
@@ -82,6 +84,7 @@ function storeOf(api: ApiClient): Store {
       reading: null,
       again: false,
       asked: false,
+      failed: false,
       reread: () => {
         read(api, created);
       },
@@ -103,6 +106,7 @@ function read(api: ApiClient, store: Store) {
     .then(
       (modules) => {
         store.modules = modules;
+        store.failed = false;
         for (const module of modules) switches.add(module.switch);
         if (!store.again) startAgreed(api, store);
       },
@@ -110,6 +114,7 @@ function read(api: ApiClient, store: Store) {
       // subscriber asks again.
       () => {
         store.asked = false;
+        store.failed = true;
       },
     )
     .finally(() => {
@@ -143,6 +148,16 @@ export function useModules(): readonly ModuleInfo[] {
     [api],
   );
   return useSyncExternalStore(subscribeHere, () => (api ? storeOf(api).modules : NONE));
+}
+
+/** Whether the last read of the modules failed; `MODULES_CHANGED` reads them again. */
+export function useModulesFailed(): boolean {
+  const api = useContext(ApiContext);
+  const subscribeHere = useCallback(
+    (onChange: () => void) => (api ? subscribe(api, onChange) : noSubscribe()),
+    [api],
+  );
+  return useSyncExternalStore(subscribeHere, () => (api ? storeOf(api).failed : false));
 }
 
 /** Whether the module is on: on globally or for any camera, and licensed. */

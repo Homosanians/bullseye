@@ -754,9 +754,13 @@ export function FilterEditor({
     </Section>
   );
 
-  // The list a module's filter was made with is its reason to be: it is shown, never taken off.
-  const ownList =
-    ofModule === null ? -1 : all.findIndex((condition) => condition.kind === 'list_match');
+  // The list a module's filter was made with is its reason to be: it is shown, never taken off. Until
+  // it is known which one that is, none of the filter's lists is.
+  const ownList = ofModule === null ? null : moduleLists.ownOf(filter.id);
+  const keepsList = (condition: FilterCondition) =>
+    ofModule !== null &&
+    condition.kind === 'list_match' &&
+    (ownList === null || condition.lists.includes(ownList));
   const scheduleAt = all.findIndex((condition) => condition.kind === 'time');
   const what = (
     <Section title="What">
@@ -844,7 +848,7 @@ export function FilterEditor({
             const spec = drawnKinds.get(condition.kind);
             if (spec === undefined) return null;
             const { Card } = spec;
-            const own = index === ownList;
+            const own = keepsList(condition);
             return (
               <Card
                 key={`module-${String(index)}`}
@@ -1059,6 +1063,14 @@ export function FilterEditor({
         )}
         {!isNew && !cut && leftOut !== null && copy === null && (
           <SettingNote>{t('filters.copy.noLists')}</SettingNote>
+        )}
+        {!isNew && !cut && leftOut === null && moduleLists.failed && (
+          <SettingNote>
+            {t('filters.copy.unread')}{' '}
+            <Button variant="link" onClick={moduleLists.readAgain}>
+              {t('filters.onList.tryAgain')}
+            </Button>
+          </SettingNote>
         )}
         {inUse && (
           <p role="status" className={styles.filtersNote}>

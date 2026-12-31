@@ -5755,6 +5755,8 @@ export interface SavePlateListRequest {
 export interface ModuleList {
   id: string;
   name: string;
+  /** The filter made with the list, which keeps that list; absent or null where the module says none. */
+  ruleId?: string | null;
 }
 
 export interface ModuleListsResponse {

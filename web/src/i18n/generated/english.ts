@@ -191,7 +191,9 @@ export const english = {
       copy: {
         leftOut:
           '{count, plural, one {# list you are not shown is left out of the copy.} other {# lists you are not shown are left out of the copy.}}',
-        noLists: "This filter can't be copied: you are shown none of its lists.",
+        noLists:
+          "This filter can't be copied: one of its conditions asks only for lists you are not shown.",
+        unread: "This filter can't be copied yet: its lists could not be read.",
       },
       ofModule: {
         note: 'Made by {module} for its list. Rename or delete it there.',

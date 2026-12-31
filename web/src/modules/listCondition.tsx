@@ -25,7 +25,7 @@ import { CORE_GROUPS } from '../filters/filterGroups';
 import { useFilters } from '../filters/useFilters';
 import type { ConditionCardProps, ConditionSpec } from './conditions';
 import { useViewedModules } from './ModuleSearchFilters';
-import { isModuleOn, useModules } from './useModules';
+import { isModuleOn, MODULES_CHANGED, useModules, useModulesFailed } from './useModules';
 import { moduleManaged } from './userAccess';
 
 /*
@@ -60,6 +60,11 @@ export interface ModuleListsRead {
    * off. Null while that is not known (still read, or a read that failed).
    */
   hidden: (ids: readonly string[]) => string[] | null;
+  /** Something they are read from could not be read: said where they are needed, with `readAgain`. */
+  failed: boolean;
+  readAgain: () => void;
+  /** The list a module's filter was made with; null while that is not known. */
+  ownOf: (filterId: string) => string | null;
 }
 
 /** The modules with lists that are on and that I view, each with its lists, in their groups' order. */
@@ -68,6 +73,7 @@ export function useModuleLists(enabled = true): ModuleListsRead {
   const viewed = useViewedModules();
   // Empty until the modules are read: a server always has some.
   const known = useModules().length > 0;
+  const modulesFailed = useModulesFailed();
   const { groups = CORE_GROUPS } = useFilters();
   const [reads, setReads] = useState<ReadonlyMap<string, Read>>(new Map());
   const givers = useMemo(
@@ -120,15 +126,32 @@ export function useModuleLists(enabled = true): ModuleListsRead {
       ];
     })
     .toSorted((a, b) => a.order - b.order || (a.module.id < b.module.id ? -1 : 1));
+  const again = (module: ModuleInfo) => {
+    setReads((was) => {
+      const next = new Map(was);
+      next.delete(module.id);
+      return next;
+    });
+    read(module);
+  };
+  const unread = modules.filter(({ read: found }) => found !== null && 'error' in found);
   return {
     modules,
-    again: (module) => {
-      setReads((was) => {
-        const next = new Map(was);
-        next.delete(module.id);
-        return next;
-      });
-      read(module);
+    again,
+    failed: (!known && modulesFailed) || unread.length > 0,
+    readAgain: () => {
+      if (!known) window.dispatchEvent(new Event(MODULES_CHANGED));
+      for (const { module } of unread) again(module);
+    },
+    ownOf: (filterId) => {
+      for (const { read: found } of modules) {
+        const own =
+          found !== null && 'lists' in found
+            ? found.lists.find((list) => list.ruleId === filterId)
+            : undefined;
+        if (own !== undefined) return own.id;
+      }
+      return null;
     },
     hidden: (ids) => {
       if (!known) return null;
