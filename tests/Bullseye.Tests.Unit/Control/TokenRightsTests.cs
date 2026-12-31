@@ -58,6 +58,8 @@ public class TokenRightsTests
         Assert.Equal(closed, TokenRightRules.IsClosed((TokenRights)bits));
         foreach (AccessAction action in AllActions)
         {
+            // Asked without a camera, for a request about all of them: the right alone.
+            Assert.Equal(AccessControl.Decide(who, action, Gate).Allowed, TokenRightRules.Allows((TokenRights)bits, action));
             foreach (string camera in new[] { Gate, Yard })
             {
                 bool inScope = camera == Gate;

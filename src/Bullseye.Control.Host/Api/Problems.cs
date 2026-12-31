@@ -28,6 +28,12 @@ public static class Problems
 
     /// <summary>A live access token was not given the right the route needs (403); <c>right</c> is that right's name on the wire.</summary>
     public const string TokenRightMissing = "urn:bullseye:problem:token-right-missing";
+
+    /// <summary>
+    /// A program's cursor is no place in the event journal (410): it is of another journal, from after a copy that was put back, or no cursor
+    /// at all. <c>cursor</c> is one to go on from, once the program has read the list again.
+    /// </summary>
+    public const string CursorGone = "urn:bullseye:problem:cursor-gone";
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>

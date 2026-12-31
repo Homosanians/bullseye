@@ -1,0 +1,324 @@
+using System.Net;
+using System.Text.Json;
+using Bullseye.Contracts.Media;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Integration;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using static Bullseye.Tests.Unit.ControlHost.Integration.IntegrationWorld;
+
+namespace Bullseye.Tests.Unit.ControlHost.Integration;
+
+/// <summary>Who the integration routes let in, and what they never tell.</summary>
+public sealed class RoutesTests
+{
+    /// <summary>Every route for programs with the right it needs. A route is added here with its right, or the test fails.</summary>
+    internal static readonly (string Route, TokenRights Needs)[] Routes =
+    [
+        ("GET api/integration/v1/me", TokenRights.None),
+        ("GET api/integration/v1/cameras", TokenRights.Read),
+        ("GET api/integration/v1/events", TokenRights.Read),
+        ("GET api/integration/v1/events/{id}", TokenRights.Read),
+    ];
+
+    private static RouteEndpoint[] Mapped(ControlHostFixture host) =>
+        [.. RouteRequests.ApiRoutes(host).Where(route => RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal))];
+
+    [Fact]
+    public async Task Every_route_names_its_right()
+    {
+        await using IntegrationWorld world = await StartAsync();
+
+        (string, TokenRights)[] mapped =
+        [
+            .. Mapped(world.Host).Select(route =>
+            {
+                TokenGate.TokenRouteMetadata? stated = route.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>();
+                Assert.True(stated is not null, $"{RouteRequests.KeyOf(route)} does not say what a token needs for it");
+                return (RouteRequests.KeyOf(route), stated.Action is { } action ? TokenRightRules.NeededFor(action) : TokenRights.None);
+            }),
+        ];
+
+        Assert.Equal(Routes.Order(), mapped.Order());
+    }
+
+    [Fact]
+    public async Task A_token_without_the_right_is_told_which_one_it_lacks_and_one_with_any_right_may_ask_about_itself()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        HttpClient program = world.Program(TokenRights.SeeMode);
+        Assert.NotEmpty(Mapped(world.Host));
+
+        foreach (RouteEndpoint route in Mapped(world.Host).Where(route => RouteRequests.MethodOf(route) != "CONNECT"))
+        {
+            string key = RouteRequests.KeyOf(route);
+            TokenRights needs = Routes.Single(each => each.Route == key).Needs;
+            using HttpResponseMessage response = await program.SendAsync(RouteRequests.RequestFor(route, One));
+            if (needs == TokenRights.None)
+            {
+                Assert.Equal((key, HttpStatusCode.OK), (key, response.StatusCode));
+                continue;
+            }
+
+            (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(response);
+            Assert.Equal((key, HttpStatusCode.Forbidden), (key, status));
+            Assert.Equal(Problems.TokenRightMissing, problem.GetProperty("type").GetString());
+            Assert.Equal(TokenRightRules.WireName(needs), problem.GetProperty("right").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_session_opens_none_of_them()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        var clients = new List<(string Who, HttpClient Client)> { ("nobody", world.Host.NewBrowser(IPAddress.Parse("192.0.2.39"))) };
+        int octet = 40;
+        foreach (ScopedUser user in ScopedUser.Presets())
+        {
+            HttpClient client = world.Host.NewBrowser(IPAddress.Parse($"192.0.2.{octet++}"));
+            await user.SignInAsync(world.Host, client);
+            clients.Add((user.Name, client));
+        }
+
+        RouteEndpoint[] routes = Mapped(world.Host);
+        Assert.NotEmpty(routes);
+        foreach ((string who, HttpClient client) in clients)
+        {
+            foreach (RouteEndpoint route in routes.Where(route => RouteRequests.MethodOf(route) != "CONNECT"))
+            {
+                (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await client.SendAsync(RouteRequests.RequestFor(route, One)));
+                Assert.Equal((who, RouteRequests.KeyOf(route), HttpStatusCode.Unauthorized), (who, RouteRequests.KeyOf(route), status));
+                Assert.Equal(Problems.TokenRefused, problem.GetProperty("type").GetString());
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_token_opens_nothing_outside_them_and_the_mode()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        HttpClient program = world.Program(TokenRightRules.All);
+        string[] open = [.. Routes.Select(each => each.Route), "GET api/v1/modes", "PUT api/v1/modes/active", "DELETE api/v1/modes/active"];
+
+        var let = new List<string>();
+        foreach (RouteEndpoint route in RouteRequests.ApiRoutes(world.Host).Where(route => RouteRequests.MethodOf(route) != "CONNECT"))
+        {
+            using HttpResponseMessage response = await program.SendAsync(RouteRequests.RequestFor(route, One));
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            {
+                let.Add(RouteRequests.KeyOf(route).TrimEnd('/'));
+            }
+        }
+
+        Assert.Equal(open.Where(route => !route.StartsWith("CONNECT", StringComparison.Ordinal)).Order(StringComparer.Ordinal), let.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Another_sites_page_is_given_no_CORS_header()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        HttpClient program = world.Program(TokenRightRules.All);
+
+        foreach (string path in new[] { "me", "cameras", "events" })
+        {
+            using var asked = new HttpRequestMessage(HttpMethod.Get, $"{Root}/{path}");
+            asked.Headers.Add("Origin", "https://page.example");
+            using HttpResponseMessage answer = await program.SendAsync(asked);
+            Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+            Assert.DoesNotContain(answer.Headers, header => header.Key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase));
+
+            using var preflight = new HttpRequestMessage(HttpMethod.Options, $"{Root}/{path}");
+            preflight.Headers.Add("Origin", "https://page.example");
+            preflight.Headers.Add("Access-Control-Request-Method", "GET");
+            preflight.Headers.Add("Access-Control-Request-Headers", "authorization");
+            using HttpResponseMessage refused = await world.Host.NewBrowser().SendAsync(preflight);
+            Assert.False(refused.IsSuccessStatusCode);
+            Assert.DoesNotContain(refused.Headers, header => header.Key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public async Task A_token_reads_what_it_may_do_and_not_whose_it_is()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        DateTimeOffset end = world.Start.AddDays(30);
+        (AccessToken narrow, string narrowKey) = world.Token(TokenRights.Read | TokenRights.Names, [Two, One], end);
+        (AccessToken wide, string wideKey) = world.Token(TokenRights.SeeMode);
+
+        JsonElement me = await OkAsync(world.Program(narrowKey), "me");
+        Assert.Equal(["name", "rights", "allCameras", "cameras", "expires", "version"], me.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(narrow.Name, me.GetProperty("name").GetString());
+        Assert.Equal(["read", "names"], me.GetProperty("rights").EnumerateArray().Select(right => right.GetString()));
+        Assert.False(me.GetProperty("allCameras").GetBoolean());
+        Assert.Equal([One, Two], me.GetProperty("cameras").EnumerateArray().Select(camera => camera.GetString()));
+        Assert.Equal(end, me.GetProperty("expires").GetDateTimeOffset());
+        Assert.Equal("v1", me.GetProperty("version").GetString());
+
+        me = await OkAsync(world.Program(wideKey), "me");
+        Assert.Equal((wide.Name, true, JsonValueKind.Null, JsonValueKind.Null), (me.GetProperty("name").GetString(), me.GetProperty("allCameras").GetBoolean(), me.GetProperty("cameras").ValueKind, me.GetProperty("expires").ValueKind));
+        Assert.DoesNotContain(world.Admin.Id, me.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Ann", me.GetRawText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>What the recorder says of a camera's main stream.</summary>
+    private static StreamStatus Stream(string camera, StreamStatusState state, long written) => new() { CameraId = camera, Role = StreamRole.Main, State = state, FramesWritten = written };
+
+    [Fact]
+    public async Task A_camera_says_whether_it_sends_and_whether_it_is_recorded()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        world.AddCamera("cam-3", "Camera 3");
+        HttpClient program = world.Program(TokenRights.Read);
+        async Task<(string?, string?, bool, bool)[]> ListedAsync()
+        {
+            JsonElement answer = await OkAsync(program, "cameras");
+            return [.. answer.GetProperty("items").EnumerateArray().Select(camera =>
+            {
+                Assert.Equal(["id", "name", "online", "recording"], camera.EnumerateObject().Select(property => property.Name));
+                return (camera.GetProperty("id").GetString(), camera.GetProperty("name").GetString(), camera.GetProperty("online").GetBoolean(), camera.GetProperty("recording").GetBoolean());
+            }).OrderBy(camera => camera.Item1, StringComparer.Ordinal)];
+        }
+
+        // The recorder has said nothing of them yet.
+        Assert.Equal([(One, "Camera 1", false, false), (Two, "Camera 2", false, false), ("cam-3", "Camera 3", false, false)], await ListedAsync());
+
+        // The first writes frames, the second sends and writes none, the third does not answer.
+        foreach (long written in new[] { 100, 200 })
+        {
+            world.Host.Media.Status = new StatusReply
+            {
+                Streams = { Stream(One, StreamStatusState.Receiving, written), Stream(Two, StreamStatusState.Receiving, 0), Stream("cam-3", StreamStatusState.Connecting, 0) },
+            };
+            await world.Host.SyncAsync();
+        }
+
+        Assert.Equal([(One, "Camera 1", true, true), (Two, "Camera 2", true, false), ("cam-3", "Camera 3", false, false)], await ListedAsync());
+
+        // A recorder that does not answer records nothing that anyone knows of.
+        world.Host.Media.Down = true;
+        await world.Host.SyncAsync();
+        Assert.All(await ListedAsync(), camera => Assert.Equal((false, false), (camera.Item3, camera.Item4)));
+    }
+
+    /// <summary>The answers of every route a program can read over plain HTTP, the refusals among them: the address asked and the body.</summary>
+    internal static async Task<List<(string Asked, string Body)>> EverythingAsync(HttpClient program, IEnumerable<string> eventIds, string beginning)
+    {
+        string[] paths =
+        [
+            "me", "cameras", "events", $"events?after={beginning}", "events?after=nonsense", "events?limit=0", $"events?camera={One}", $"events?camera={Two}", "events?camera=cam-9",
+            "events?kind=face", "events?kind=plate", "events/no-such-event", .. eventIds.Select(id => $"events/{id}"),
+        ];
+        var answers = new List<(string, string)>();
+        foreach (string path in paths)
+        {
+            using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
+            answers.Add((path, $"{(int)response.StatusCode} {string.Join(' ', response.Headers.Select(header => $"{header.Key}: {string.Join(',', header.Value)}"))} {await response.Content.ReadAsStringAsync()}"));
+        }
+
+        return answers;
+    }
+
+    [Fact]
+    public async Task An_admins_token_limited_to_one_camera_sees_nothing_more_than_that_camera()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
+        OpenEvents open = world.Host.Services.GetRequiredService<OpenEvents>();
+        BoxEvent mine = world.Put(world.Event(1));
+        BoxEvent[] others =
+        [
+            world.Put(world.Event(2, Two)),
+            world.Put(world.NamedFace(3, Two)),
+            world.Put(world.Plate(4, Two)),
+
+            // The troubles the health report is made of: the server's own, everyone's of them, and the other camera's.
+            open.Ensure(EventSources.System, SystemEventKinds.StorageProblem, null, "disk", EventSeverity.Error, Words),
+            open.Ensure(EventSources.System, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error, Words),
+            open.Ensure(EventSources.System, SystemEventKinds.ModeChanged, null, "mode", EventSeverity.Info, Words),
+            open.Ensure(EventSources.System, SystemEventKinds.CameraOffline, Two, "camera", EventSeverity.Error, Words),
+        ];
+        await world.Host.SignInAsync();
+        string health = await world.Host.Client.GetStringAsync("api/v1/health");
+        Assert.Contains(Two, health, StringComparison.Ordinal);
+
+        List<(string Asked, string Body)> answers = await EverythingAsync(world.Program(TokenRightRules.All, One), [mine.Id, .. others.Select(e => e.Id)], beginning);
+
+        Assert.Contains(answers, answer => answer.Asked == "events" && answer.Body.Contains(mine.Id, StringComparison.Ordinal));
+        foreach ((string asked, string body) in answers)
+        {
+            foreach (string hidden in (string[])[Two, "Camera 2", PersonName, PlateText, "storage_problem", "recorder_unreachable", "mode_changed", "camera_offline", .. others.Select(e => e.Id)])
+            {
+                Assert.False(body.Contains(hidden, StringComparison.Ordinal), $"{asked} holds {hidden}: {body}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_camera_out_of_scope_answers_as_one_that_does_not_exist()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        BoxEvent hidden = world.Put(world.Event(1, Two));
+        HttpClient program = world.Program(TokenRights.Read, One);
+        async Task<string> RawAsync(string path)
+        {
+            using HttpResponseMessage response = await program.GetAsync($"{Root}/{path}");
+            return $"{(int)response.StatusCode} {response.Content.Headers.ContentType} {await response.Content.ReadAsStringAsync()}";
+        }
+
+        string noCamera = await RawAsync("events?camera=cam-9");
+        Assert.StartsWith("404 ", noCamera, StringComparison.Ordinal);
+        Assert.Equal(noCamera, await RawAsync($"events?camera={Two}"));
+        Assert.Equal(noCamera, await RawAsync("events?camera=" + Uri.EscapeDataString("Not a camera id!")));
+
+        string cursor = CursorOf(await OkAsync(program, "events"));
+        Assert.Equal(noCamera, await RawAsync($"events?after={cursor}&camera={Two}"));
+
+        string noEvent = await RawAsync("events/" + IdAt(world.Start.AddMinutes(1), 999));
+        Assert.StartsWith("404 ", noEvent, StringComparison.Ordinal);
+        Assert.Equal(noEvent, await RawAsync($"events/{hidden.Id}"));
+
+        Assert.Empty(Ids(await OkAsync(program, "events")));
+        Assert.Equal([One], (await OkAsync(program, "cameras")).GetProperty("items").EnumerateArray().Select(camera => camera.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task No_answer_holds_what_a_token_must_never_see()
+    {
+        await using IntegrationWorld world = await StartAsync();
+        string beginning = new EventCursor(world.Events.Changes().Journal, 0).ToString();
+        string[] ids =
+        [
+            world.Put(world.Event(1, data: [("rule", "A rule of the camera"), ("topic", "tns1:Topic/Made/Up")])).Id,
+            world.Put(world.NamedFace(2)).Id,
+            world.Put(world.UnknownFace(3)).Id,
+            world.Put(world.Plate(4)).Id,
+        ];
+        string[] never = [Address, Login, MadeUpPassword, Serial, Words, "A rule of the camera", "tns1:Topic", world.Admin.Id, "object-of-the-plate"];
+
+        List<(string Asked, string Body)> named = await EverythingAsync(world.Program(TokenRightRules.All), ids, beginning);
+        List<(string Asked, string Body)> unnamed = await EverythingAsync(world.Program(TokenRightRules.All & ~TokenRights.Names), ids, beginning);
+
+        // The right tells them, so what is looked for below would be found.
+        Assert.Contains(named, answer => answer.Body.Contains(PersonName, StringComparison.Ordinal));
+        Assert.Contains(named, answer => answer.Body.Contains(PlateText, StringComparison.Ordinal));
+        foreach ((string asked, string body) in named.Concat(unnamed))
+        {
+            Assert.All(never, value => Assert.False(body.Contains(value, StringComparison.OrdinalIgnoreCase), $"{asked} holds {value}: {body}"));
+        }
+
+        foreach ((string asked, string body) in unnamed)
+        {
+            Assert.All([PersonName, PlateText], value => Assert.False(body.Contains(value, StringComparison.OrdinalIgnoreCase), $"{asked} holds {value}: {body}"));
+        }
+
+        // Nor is any of it written down.
+        Assert.DoesNotContain(PersonName, world.Host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(PlateText, world.Host.Logs.Text, StringComparison.Ordinal);
+    }
+}

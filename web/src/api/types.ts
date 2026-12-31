@@ -146,6 +146,8 @@ export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 403: a working access token without the right the address asks for, whose name is in `right`. */
 export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-missing';
+/** 410: a program's place in the event journal is gone, and `cursor` is a fresh one. The app never sends one. */
+export const PROBLEM_CURSOR_GONE = 'urn:bullseye:problem:cursor-gone';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */

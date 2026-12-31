@@ -81,6 +81,12 @@ public static class TokenRightRules
         _ => TokenRights.None,
     };
 
+    /// <summary>
+    /// True when the rights are enough for an action, whatever camera it is about: for a request about every camera the token may read, each of
+    /// which <see cref="AccessControl.Decide"/> then judges.
+    /// </summary>
+    public static bool Allows(TokenRights rights, AccessAction action) => false;
+
     /// <summary>The wire names: "read", "images", "names", "see_mode", "switch_mode".</summary>
     /// <exception cref="ArgumentException">Not a single right.</exception>
     public static string WireName(TokenRights one)

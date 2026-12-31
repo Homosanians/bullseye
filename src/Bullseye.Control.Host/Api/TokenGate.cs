@@ -258,6 +258,9 @@ public static class TokenGate
     /// <summary>A route marked for tokens.</summary>
     public sealed class AcceptsTokenMetadata;
 
+    /// <summary>A route for tokens alone, with the action the token needs the right to; null when any live token may call it.</summary>
+    public sealed record TokenRouteMetadata(AccessAction? Action);
+
     /// <summary>The live token a request came with, and who it acts for.</summary>
     private sealed record LetIn(AccessToken Token, Principal Principal);
 }
