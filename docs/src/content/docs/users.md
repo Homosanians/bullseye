@@ -162,7 +162,7 @@ The actions in a user's panel:
 - **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
 
 **An admin's access tokens go with them.** Making an admin something less than an admin revokes every token they made, as
-deleting them does. The panel asks first and names the tokens, so that no program stops by surprise. A new password ends
+deleting them does. The panel always asks before it takes an admin's level away, and names the tokens if there are any. A new password ends
 no token: if someone else may have used the account, [revoke](./api.md#revoke) those tokens as well.
 
 ## How long a sign-in lasts
