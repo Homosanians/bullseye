@@ -310,10 +310,10 @@ public sealed class ListMatchNoticeTests
     }
 
     /// <summary>A filter that names the grey van, or has it in an "or" with the camera "Drive", followed by <paramref name="user"/>.</summary>
-    private static void FollowsTheVan(Box box, string user, bool orTheCamera = false)
+    private static void FollowsTheVan(Box box, string user, bool orTheCamera = false, string? and = null)
     {
         IServiceProvider services = box.Walk.Host.Services;
-        FilterCondition van = new IdentityMatchCondition([box.Vehicle]);
+        FilterCondition van = new IdentityMatchCondition(and is null ? [box.Vehicle] : [box.Vehicle, and]);
         (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, orTheCamera ? "Drive or our cars" : "Our cars",
             new FilterConditions([orTheCamera ? new AnyOfCondition([[new CameraCondition(Pick.Only("drive"))], [van]]) : van]));
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
@@ -372,6 +372,58 @@ public sealed class ListMatchNoticeTests
         Assert.Equal($"{Plate}, Drive", Pushes(box)[^1].Title);
         Assert.EndsWith(", 95% sure.", Pushes(box)[^1].Body, StringComparison.Ordinal);
         Assert.DoesNotContain(Plate, Pushes(box)[^1].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Two_named_vehicles_on_one_list_are_each_told_by_their_own_name_and_a_filter_of_one_tells_only_of_it()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        Identity truck = services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Red truck", "admin");
+        Assert.True(services.GetRequiredService<ListStore>().AddMember("plates", box.List, truck.Id, "admin"));
+        Box other = box with { Vehicle = truck.Id };
+
+        await ReadAsync(box);
+        await ReadAsync(other);
+        Assert.Equal(["Grey van on Banned", "Red truck on Banned"], Pushes(box).Select(push => push.Title));
+
+        FollowsTheVan(box, box.Usera);
+        await NamedReadAsync(other);
+        Assert.Equal(2, Pushes(box).Count);
+        await NamedReadAsync(box);
+        Assert.Equal("Grey van, Drive", Pushes(box)[^1].Title);
+    }
+
+    [Fact]
+    public async Task A_person_alert_seconds_before_does_not_hide_a_named_vehicle()
+    {
+        await using Box box = await StartAsync();
+        FollowsTheVan(box, box.Usera);
+
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        Assert.Equal(Person, Assert.Single(Pushes(box)).Trigger);
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await NamedReadAsync(box);
+        Assert.Equal("Grey van, Drive", Pushes(box)[^1].Title);
+
+        // The same vehicle again within the camera's break is held, and the camera's other events are not held by it.
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await NamedReadAsync(box);
+        Assert.Equal(2, Pushes(box).Count);
+    }
+
+    [Fact]
+    public async Task Two_vehicles_one_filter_names_are_each_told_though_they_come_a_minute_apart()
+    {
+        await using Box box = await StartAsync();
+        Identity truck = box.Walk.Host.Services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Red truck", "admin");
+        FollowsTheVan(box, box.Usera, and: truck.Id);
+
+        await NamedReadAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await NamedReadAsync(box with { Vehicle = truck.Id });
+
+        Assert.Equal(["Grey van, Drive", "Red truck, Drive"], Pushes(box).Select(push => push.Title));
     }
 
     [Theory]
