@@ -53,19 +53,21 @@ public sealed class FilterConditionsTests
     }
 
     [Fact]
-    public void A_person_and_an_unknown_face_read_back_as_written_without_Search_s_cameras()
+    public void A_person_an_unknown_face_and_a_list_read_back_as_written_without_their_reader_s_cameras()
     {
-        // Search's camera scope is its own, never stored with a saved filter.
+        // The cameras a reader may read them on are the reader's, never stored with a saved filter.
         var conditions = new FilterConditions(
         [
             new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["gate"]) },
             new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) },
+            new ListMatchCondition(["l-a"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["l-a"] = new HashSet<string>(["gate"]) } },
         ]);
 
         string json = conditions.ToJson();
 
-        Assert.Equal("""{"version":1,"all":[{"kind":"identity_match","identities":["p-a","p-b"]},{"kind":"unknown_face"}]}""", json);
+        Assert.Equal("""{"version":1,"all":[{"kind":"identity_match","identities":["p-a","p-b"]},{"kind":"unknown_face"},{"kind":"list_match","lists":["l-a"]}]}""", json);
         FilterConditions read = FilterConditions.FromJson(json)!;
+        Assert.Null(Assert.IsType<ListMatchCondition>(read.All[2]).Cameras);
         Assert.Equal(["p-a", "p-b"], Assert.IsType<IdentityMatchCondition>(read.All[0]).Identities);
         Assert.Null(Assert.IsType<IdentityMatchCondition>(read.All[0]).Cameras);
         Assert.Null(Assert.IsType<UnknownFaceCondition>(read.All[1]).Cameras);

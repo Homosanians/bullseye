@@ -165,7 +165,7 @@ export function FilterColumn({
                 <span className={styles.filtersHiddenWords}>, hidden</span>
               </span>
             )}
-            {!arranging && told !== undefined && (
+            {!arranging && told !== undefined && told.count !== null && (
               <>
                 {/* "46", "999+": the row's count in the last 24 h, at its right (`Count`). */}
                 <Count

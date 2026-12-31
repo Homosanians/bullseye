@@ -6,10 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// A saved filter as one person reads it, wherever its events are shown to them (the feed, Search, a preview, a count, the explain view): its
-/// faces only on the cameras whose faces they may read (<see cref="FaceConditionReaders"/>), and of the lists it names only those of the modules
-/// they view (<see cref="ListScope"/>). A notice is cut for its recipient too, and more closely: its lists also by the module's own rule for the
-/// event's camera (<see cref="ListReaders"/>), which is not asked here. The core names no module.
+/// A saved filter, or what Search asks, as one person reads it, wherever its events are shown to them (the feed, Search, a preview, a count, the
+/// explain view): its faces only on the cameras whose faces they may read (<see cref="FaceConditionReaders"/>), and of the lists it names only
+/// those of the modules they view, each on the cameras its module's own rule lets them read it (<see cref="ListReaders"/>). A notice asks its
+/// recipient the same, for the event's camera. The core names no module.
 /// </summary>
 public static class FilterReading
 {
@@ -25,8 +25,22 @@ public static class FilterReading
     {
         ArgumentNullException.ThrowIfNull(services);
         FilterConditions? scoped = FaceConditionReaders.Of(services).Scoped(conditions, who, cameras);
-        return scoped is not null && services.GetService<ModuleRegistry>() is { } registry
-            ? ListScope.Within(scoped, id => ModuleGate.ListNotViewed(who, id, registry, services.GetService<ListStore>()) is null)
-            : scoped;
+        if (scoped is null || ListMatchCondition.Named(scoped.All).Count == 0 || services.GetService<ModuleRegistry>() is not { } registry)
+        {
+            return scoped;
+        }
+
+        ListStore? lists = services.GetService<ListStore>();
+        string[] seen = [.. cameras.List().Select(camera => camera.Id)];
+        return ListScope.Within(scoped, id => ModuleGate.ListNotViewed(who, id, registry, lists) is not null
+            ? new HashSet<string>()
+            : lists?.Get(id) is { } list ? CamerasOf(services.GetService<ListReaders>(), who, list.Module, seen) : null);
+    }
+
+    /// <summary>The cameras <paramref name="who"/> may read the module's lists on; null, every one, while its rule refuses none (a removed camera's old matches too).</summary>
+    private static HashSet<string>? CamerasOf(ListReaders? readers, Principal? who, string module, string[] cameras)
+    {
+        HashSet<string> read = [.. cameras.Where(camera => readers?.Refuses(who, module, camera) != true)];
+        return read.Count == cameras.Length ? null : read;
     }
 }

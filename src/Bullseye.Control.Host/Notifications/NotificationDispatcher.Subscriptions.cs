@@ -852,7 +852,7 @@ public sealed partial class NotificationDispatcher
         string key = string.Join('\u0001', hidden.Prepend(noFaces ? "faces" : string.Empty).Prepend(filter.Id));
         if (!cut.TryGetValue(key, out bool passes))
         {
-            FilterConditions theirs = ListScope.Within(conditions, id => !hidden.Contains(id, StringComparer.Ordinal));
+            FilterConditions theirs = ListScope.Within(conditions, id => hidden.Contains(id, StringComparer.Ordinal) ? new HashSet<string>() : null);
             Filter asRead = filter with { Conditions = noFaces ? FaceScope.Within(theirs, new HashSet<string>(StringComparer.Ordinal)) : theirs };
             passes = !(NotificationTriggers.ListOf(trigger) is { } matched && hidden.Contains(matched, StringComparer.Ordinal))
                 && asRead.Passes(read.Value.Event, FilterReader.Admin, read.Value.Context);

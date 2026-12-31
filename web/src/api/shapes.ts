@@ -3249,7 +3249,7 @@ const isFilterRuleBadge = (value: unknown): value is FilterRuleBadge =>
 const isFilterSummary = (value: unknown): value is FilterSummary =>
   isRecord(value) &&
   typeof value.filterId === 'string' &&
-  typeof value.count === 'number' &&
+  isNullable(isNumber)(value.count) &&
   typeof value.capped === 'boolean' &&
   typeof value.notifiesMe === 'boolean' &&
   typeof value.notifiesEveryone === 'boolean' &&

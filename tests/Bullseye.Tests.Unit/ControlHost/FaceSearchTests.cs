@@ -128,6 +128,21 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
+    public async Task A_search_by_a_face_list_finds_its_matches_only_on_cameras_whose_recordings_the_asker_may_watch()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string staff = await ListAsync(host, "Staff");
+        string track = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromMinutes(5));
+        FaceSightingsApiTests.FaceEvent(host, track, new Dictionary<string, string> { [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { staff }) });
+        HttpClient watches = await UserAsync(host, ScopedUser.ViewOnly("watches", "gate") with { Features = FaceAccessTests.Views }, 103);
+        HttpClient live = await UserAsync(host, ScopedUser.LiveOnly("live", "gate") with { Features = FaceAccessTests.Views }, 104);
+
+        Assert.Equal([EventOf(track)], await Found(host.Client, $"list={staff}"));
+        Assert.Equal([EventOf(track)], await Found(watches, $"list={staff}"));
+        Assert.Empty(await Found(live, $"list={staff}"));
+    }
+
+    [Fact]
     public async Task Person_and_unknown_faces_while_face_recognition_is_off_are_refused_as_the_module_off()
     {
         await using ControlHostFixture host = await StartAsync();

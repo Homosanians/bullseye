@@ -184,7 +184,7 @@ public sealed class FeatureAccessApiTests
     /// A shared filter of the face list "Staff" and the plate list "Banned", one match of each on the gate five minutes ago, and what each page
     /// that reads a saved filter shows a person of them.
     /// </summary>
-    private sealed record SharedLists(ControlHostFixture Host, string Filter, string Faces, string Plate, string Face) : IAsyncDisposable
+    private sealed record SharedLists(ControlHostFixture Host, string Filter, string Plate, string Face) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Host.DisposeAsync();
 
@@ -206,7 +206,7 @@ public sealed class FeatureAccessApiTests
                 return id;
             }
 
-            return new SharedLists(host, shared!.Id, faces, Match("plate", plates), Match("face", faces));
+            return new SharedLists(host, shared!.Id, Match("plate", plates), Match("face", faces));
         }
 
         /// <summary>Asserts that every page shows the person the plate's match, the face's, both or neither, and explains each as it shows it.</summary>
@@ -259,12 +259,6 @@ public sealed class FeatureAccessApiTests
         }, 41);
 
         await shared.ShowsAsync(live, plate: true, face: false);
-
-        // Asked by Search's own list, too. Faces are on, or the search would be refused for that.
-        Assert.NotNull(shared.Face);
-        (HttpStatusCode status, JsonElement asked) = await SendAsync(live, HttpMethod.Get, $"search/events?list={shared.Faces}");
-        Assert.DoesNotContain(shared.Face, asked.GetRawText(), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, status);
     }
 
     [Fact]

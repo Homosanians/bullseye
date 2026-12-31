@@ -164,8 +164,9 @@ public static class SearchApi
         // FaceReaders). A person asked whom the asker is not shown (deleted or merged since the address was made, only on cameras they may
         // not watch, or a made-up id) finds nothing and is never refused: a search keeps its people in its address, and one person gone must
         // not turn the whole search into an error. A saved filter's deleted person finds nothing the same way; a hidden person and a made-up
-        // id answer alike, so the search never tells who exists. Writing a filter still refuses one (FaceConditionReaders.Unshown).
-        asked = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(asked, viewer, cameraStore);
+        // id answer alike, so the search never tells who exists. Writing a filter still refuses one (FaceConditionReaders.Unshown). A list is read
+        // on the cameras its module's rule allows, as a saved filter's is.
+        asked = Modules.FilterReading.For(context.RequestServices, asked, viewer, cameraStore);
 
         (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)

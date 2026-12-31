@@ -5043,7 +5043,8 @@ export interface FilterRuleChange {
 /** One listed filter in `GET filters/summary` (E2 review): its rules (the list's badges), the bell, and its count in the last 24 h. */
 export interface FilterSummary {
   filterId: string;
-  count: number;
+  /** Null for a filter whose events I may not read (the feed refuses it too). */
+  count: number | null;
   /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
   capped: boolean;
   notifiesMe: boolean;

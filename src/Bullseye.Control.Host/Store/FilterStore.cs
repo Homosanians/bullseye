@@ -24,7 +24,10 @@ public enum FilterRefusal
     /// <summary>A module's filter is renamed and deleted through the list it was made with; alone, the list would point at nothing or at another name.</summary>
     OfModule,
 
-    /// <summary>A module's filter keeps the list it was made with: without it the list would look followed and tell no one.</summary>
+    /// <summary>
+    /// A module's filter keeps the list it was made with, and takes no second list condition beside it (both would have to match, and a read is
+    /// of one module): otherwise the list would look followed and tell no one.
+    /// </summary>
     KeepsItsList,
 
     /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it.</summary>
@@ -271,8 +274,9 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 }
 
                 if (stored is { Module: not null, Conditions: { } held } && conditions is not null
-                    && ListsOf(connection, transaction, id).Any(list => ListMatchCondition.Named(held.All).Contains(list, StringComparer.Ordinal)
-                        && !ListMatchCondition.Named(conditions.All).Contains(list, StringComparer.Ordinal)))
+                    && (conditions.All.OfType<ListMatchCondition>().Skip(1).Any()
+                        || ListsOf(connection, transaction, id).Any(list => ListMatchCondition.Named(held.All).Contains(list, StringComparer.Ordinal)
+                            && !ListMatchCondition.Named(conditions.All).Contains(list, StringComparer.Ordinal))))
                 {
                     return (null, FilterRefusal.KeepsItsList);
                 }
