@@ -41,6 +41,9 @@ public static class Problems
     /// <summary>An access token has made as many requests in a minute as it may (429); <c>Retry-After</c> says when it may go on.</summary>
     public const string TooManyRequests = "urn:bullseye:problem:too-many-requests";
 
+    /// <summary>Programs have as many pictures in the making as they may, or the encoder has no place for one more (429, with <c>Retry-After</c>).</summary>
+    public const string TooManyPictures = "urn:bullseye:problem:too-many-pictures";
+
     public const string SetupDone = "urn:bullseye:problem:setup-done";
 
     /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>

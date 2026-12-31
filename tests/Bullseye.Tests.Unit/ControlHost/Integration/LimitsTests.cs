@@ -5,8 +5,10 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Integration;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Tokens;
 using Bullseye.Tests.Unit.Media;
+using Microsoft.Extensions.DependencyInjection;
 using static Bullseye.Tests.Unit.ControlHost.Integration.IntegrationWorld;
 
 namespace Bullseye.Tests.Unit.ControlHost.Integration;
@@ -148,6 +150,122 @@ public sealed class LimitsTests
             using HttpResponseMessage saved = await world.Host.Client.PatchAsJsonAsync("api/v1/settings", new { values });
             Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
         }
+    }
+
+    private static async Task<int> TooManyPicturesAsync(HttpResponseMessage answer)
+    {
+        string? retryAfter = answer.Headers.TryGetValues("Retry-After", out IEnumerable<string>? values) ? values.Single() : null;
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(answer);
+        Assert.Equal((HttpStatusCode.TooManyRequests, Problems.TooManyPictures), (status, problem.GetProperty("type").GetString()));
+        return int.Parse(Assert.IsType<string>(retryAfter), NumberStyles.None, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The picture of a camera, of a moment of its own for each <paramref name="n"/>.</summary>
+    private static string PictureAt(int n) => $"{Root}/cameras/{One}/image?at=2026-10-01T08:00:{n:00}Z";
+
+    /// <summary>The same moment of the same camera, as the app asks for it.</summary>
+    private static string InTheApp(int n) => $"api/v1/devices/{One}/footage/still?at={new DateTimeOffset(2026, 10, 1, 8, 0, n, TimeSpan.Zero).ToUnixTimeMilliseconds()}";
+
+    [Fact]
+    public async Task A_third_picture_at_once_is_429_whichever_token_asks_and_a_person_still_gets_theirs()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        await world.Host.SignInAsync();
+        HttpClient one = world.Program(TokenRights.Read | TokenRights.Images), other = world.Program(TokenRights.Read | TokenRights.Images);
+        TaskCompletionSource held = world.Hold();
+        Task<HttpResponseMessage> first = one.GetAsync(PictureAt(1));
+        await ClockRig.UntilAsync(() => world.Encoder.Active == 1);
+        Task<HttpResponseMessage> second = other.GetAsync(PictureAt(2));
+        await ClockRig.UntilAsync(() => world.Pictures.Asked == 2);
+
+        Assert.True(await TooManyPicturesAsync(await one.GetAsync(PictureAt(3))) > 0);
+        Assert.True(await TooManyPicturesAsync(await other.GetAsync(PictureAt(3))) > 0);
+
+        // A person's picture does not count with them, not even the one a program is waiting for.
+        world.Encoder.Hold = null;
+        Assert.Equal(HttpStatusCode.OK, (await world.Host.Client.GetAsync(InTheApp(2)).WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
+
+        held.SetResult();
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), ((await first).StatusCode, (await second).StatusCode));
+        Assert.Equal(HttpStatusCode.OK, (await one.GetAsync(PictureAt(3))).StatusCode);
+        Assert.Equal(0, world.Pictures.Asked);
+    }
+
+    [Fact]
+    public async Task Programs_never_hold_the_encoders_last_place_and_do_not_wait_in_its_line()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        await world.Host.SignInAsync();
+        world.Limit(images: 8);
+        HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
+        TaskCompletionSource held = world.Hold();
+        int timers = world.Host.Time.ActiveTimers;
+        Task<HttpResponseMessage>[] asked = [.. Enumerable.Range(0, 8).Select(n => program.GetAsync(PictureAt(n)))];
+        await ClockRig.UntilAsync(() => world.Encoder.Active == ProgramStillEncoder.Places && world.Host.Services.GetRequiredService<ProgramStillEncoder>().Waiting == 8 - ProgramStillEncoder.Places);
+
+        // All of them ask, and the encoder knows of its share alone.
+        Assert.InRange(ProgramStillEncoder.Places, 1, FfmpegStillEncoder.MaxRuns - 1);
+        Assert.Equal(ProgramStillEncoder.Places, world.Encoder.Calls);
+        world.Encoder.Hold = null;
+        Assert.Equal(HttpStatusCode.OK, (await world.Host.Client.GetAsync(InTheApp(1)).WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
+
+        // Nor does a person wait for a program that is having the very same picture made.
+        StillService stills = world.Host.Services.GetRequiredService<StillService>();
+        for (int n = 0; n < 8; n++)
+        {
+            long at = new DateTimeOffset(2026, 10, 1, 8, 0, n, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            Assert.IsType<StillResult.Picture>(await stills.GetAsync("a person", One, "sub", at, StillWidths.Large, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        }
+
+        // Those that found no place are told so in a moment, and do not wait without end.
+        world.Host.Time.Advance(FfmpegStillEncoder.WaitForPlace);
+        await ClockRig.UntilAsync(() => asked.Count(each => each.IsCompleted) == 8 - ProgramStillEncoder.Places);
+        foreach (Task<HttpResponseMessage> refused in asked.Where(each => each.IsCompleted))
+        {
+            Assert.True(await TooManyPicturesAsync(await refused) > 0);
+        }
+
+        held.SetResult();
+        HttpResponseMessage[] answers = await Task.WhenAll(asked);
+        Assert.Equal(ProgramStillEncoder.Places, answers.Count(answer => answer.StatusCode == HttpStatusCode.OK));
+        Assert.True(world.Host.Time.ActiveTimers <= timers, "A wait that is over left its timer.");
+    }
+
+    [Fact]
+    public async Task A_picture_that_is_ready_does_not_wait_for_one_that_is_being_made()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
+        Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(1))).StatusCode);
+        TaskCompletionSource held = world.Hold();
+        Task<HttpResponseMessage> making = program.GetAsync(PictureAt(2));
+        await ClockRig.UntilAsync(() => world.Encoder.Active == 1);
+
+        Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(1)).WaitAsync(TimeSpan.FromSeconds(30))).StatusCode);
+
+        held.SetResult();
+        Assert.Equal(HttpStatusCode.OK, (await making).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_program_that_hangs_up_keeps_its_place_until_the_picture_is_done_and_the_limit_follows_the_setting()
+    {
+        await using IntegrationWorld world = await StartWithPicturesAsync();
+        world.Limit(images: 1);
+        HttpClient program = world.Program(TokenRights.Read | TokenRights.Images);
+        TaskCompletionSource held = world.Hold();
+        using (var gone = new CancellationTokenSource())
+        {
+            Task<HttpResponseMessage> left = program.GetAsync(PictureAt(1), gone.Token);
+            await ClockRig.UntilAsync(() => world.Encoder.Active == 1);
+            await gone.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+        }
+
+        await TooManyPicturesAsync(await program.GetAsync(PictureAt(2)));
+        held.SetResult();
+        await ClockRig.UntilAsync(() => world.Pictures.Asked == 0);
+        Assert.Equal(HttpStatusCode.OK, (await program.GetAsync(PictureAt(2))).StatusCode);
     }
 
     [Fact]

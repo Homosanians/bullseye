@@ -152,6 +152,8 @@ export const PROBLEM_CURSOR_GONE = 'urn:bullseye:problem:cursor-gone';
 export const PROBLEM_TOO_MANY_STREAMS = 'urn:bullseye:problem:too-many-streams';
 /** 429: an access token has made as many requests in a minute as it may. The app makes none with a token. */
 export const PROBLEM_TOO_MANY_REQUESTS = 'urn:bullseye:problem:too-many-requests';
+/** 429: programs have as many pictures in the making as they may. The app asks for its pictures elsewhere. */
+export const PROBLEM_TOO_MANY_PICTURES = 'urn:bullseye:problem:too-many-pictures';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
 /** 409: the first account exists already. */

@@ -10,6 +10,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Integration;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Control.Host.Tokens;
@@ -59,6 +60,24 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
 
         return world;
     }
+
+    /// <summary>
+    /// A world whose recorder holds every moment it is asked for, with a keyframe each second, and whose encoder gives
+    /// <see cref="FakeStillEncoder.Picture"/>: bytes, and a picture of nothing.
+    /// </summary>
+    public static async Task<IntegrationWorld> StartWithPicturesAsync()
+    {
+        IntegrationWorld world = await StartAsync(services => services.AddSingleton<IStillEncoder>(new FakeStillEncoder()));
+        world.Host.Media.Still = (_, _, at, head) => head ? StillAnswers.Place(at / 1000 * 1000) : StillAnswers.Bytes(at / 1000 * 1000);
+        return world;
+    }
+
+    public FakeStillEncoder Encoder => (FakeStillEncoder)Host.Services.GetRequiredService<IStillEncoder>();
+
+    public ProgramPictures Pictures => Host.Services.GetRequiredService<ProgramPictures>();
+
+    /// <summary>From now on a picture is made when the test says so.</summary>
+    public TaskCompletionSource Hold() => Encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void AddCamera(string id, string name) => Host.Services.GetRequiredService<CameraStore>().Add(
         new CameraRecord(id, name, "CameraSim", "Model " + Serial, Address, new Uri($"http://{Address}/onvif/device_service"), null, null, Host.Time.GetUtcNow()),

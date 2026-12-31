@@ -29,6 +29,8 @@ public sealed class RoutesTests
         ("GET api/integration/v1/events/{id}", TokenRights.Read),
         ("GET api/integration/v1/events/stream", TokenRights.Read),
         ("CONNECT api/integration/v1/events/stream", TokenRights.Read),
+        ("GET api/integration/v1/events/{id}/image", TokenRights.Images),
+        ("GET api/integration/v1/cameras/{id}/image", TokenRights.Images),
         ("GET api/integration/v1/mode", TokenRights.SeeMode),
         ("PUT api/integration/v1/mode", TokenRights.SwitchMode),
         ("DELETE api/integration/v1/mode", TokenRights.SwitchMode),
@@ -236,6 +238,8 @@ public sealed class RoutesTests
         [
             "me", "cameras", "events", $"events?after={beginning}", "events?after=nonsense", "events?limit=0", $"events?camera={One}", $"events?camera={Two}", "events?camera=cam-9",
             "events?kind=face", "events?kind=plate", "events/no-such-event", "mode", .. eventIds.Select(id => $"events/{id}"),
+            "events/no-such-event/image", .. eventIds.Select(id => $"events/{id}/image"),
+            $"cameras/{One}/image", $"cameras/{One}/image?at=2026-10-01T08:00:00Z", $"cameras/{One}/image?at=yesterday", $"cameras/{Two}/image", "cameras/cam-9/image",
         ];
         var answers = new List<(string, string)>();
         foreach (string path in paths)
@@ -267,7 +271,7 @@ public sealed class RoutesTests
     [Fact]
     public async Task An_admins_token_limited_to_one_camera_sees_nothing_more_than_that_camera()
     {
-        await using IntegrationWorld world = await StartAsync();
+        await using IntegrationWorld world = await StartWithPicturesAsync();
         string beginning = world.CursorAt(0);
         OpenEvents open = world.Host.Services.GetRequiredService<OpenEvents>();
         BoxEvent mine = world.Put(world.Event(1));
@@ -291,6 +295,7 @@ public sealed class RoutesTests
 
         Assert.Contains(answers, answer => answer.Asked == "events" && answer.Body.Contains(mine.Id, StringComparison.Ordinal));
         Assert.Contains(answers, answer => answer.Asked == "the stream" && answer.Body.Contains(mine.Id, StringComparison.Ordinal));
+        Assert.Contains(answers, answer => answer.Asked == $"events/{mine.Id}/image" && answer.Body.StartsWith("200 ", StringComparison.Ordinal));
         foreach ((string asked, string body) in answers)
         {
             foreach (string hidden in (string[])[Two, "Camera 2", PersonName, PlateText, "storage_problem", "recorder_unreachable", "mode_changed", "camera_offline", .. others.Select(e => e.Id)])
@@ -363,7 +368,7 @@ public sealed class RoutesTests
     [Fact]
     public async Task No_answer_holds_what_a_token_must_never_see()
     {
-        await using IntegrationWorld world = await StartAsync();
+        await using IntegrationWorld world = await StartWithPicturesAsync();
         string beginning = world.CursorAt(0);
         string[] ids =
         [
@@ -376,6 +381,9 @@ public sealed class RoutesTests
 
         List<(string Asked, string Body)> named = await EverythingAsync(world, world.Token(TokenRightRules.All).Key, ids, beginning);
         List<(string Asked, string Body)> unnamed = await EverythingAsync(world, world.Token(TokenRightRules.All & ~TokenRights.Names).Key, ids, beginning);
+
+        // Every event has a picture, so its headers are looked at too.
+        Assert.All(ids, id => Assert.Contains(named, answer => answer.Asked == $"events/{id}/image" && answer.Body.StartsWith("200 ", StringComparison.Ordinal)));
 
         // The right tells them, so what is looked for below would be found.
         foreach (string asked in new[] { "events", $"events?after={beginning}", "the stream" })

@@ -94,6 +94,8 @@ public static class IntegrationApi
             .Produces<IntegrationMode>()
             .RequireToken(AccessAction.SwitchMode);
 
+        IntegrationPictures.Map(api);
+
         // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. In no document: OpenAPI has no CONNECT.
         api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
             .RequireToken(AccessAction.ViewEvents)
