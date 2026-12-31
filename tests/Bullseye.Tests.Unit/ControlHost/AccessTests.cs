@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -122,10 +123,10 @@ public class AccessTests
     }
 
     /// <summary>Two programs with one token of the admin's, for the camera gate: the second brings an admin's session too.</summary>
-    private static async Task<HttpClient[]> ProgramsAsync(ControlHostFixture host, TokenRights rights)
+    private static async Task<HttpClient[]> ProgramsAsync(ControlHostFixture host, TokenRights rights, string name = "Script")
     {
         UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers()[0];
-        string key = host.Services.GetRequiredService<AccessTokens>().Create("Script", rights, ["gate"], null, admin.Id, admin.Name, out _)!.Value.Key;
+        string key = host.Services.GetRequiredService<AccessTokens>().Create(name, rights, ["gate"], null, admin.Id, admin.Name, out _)!.Value.Key;
         HttpClient alone = host.NewBrowser(IPAddress.Parse("192.0.2.60"));
         HttpClient both = host.NewBrowser(IPAddress.Parse("192.0.2.61"));
         await UsersApiTests.SignInAdminAsync(host, both);
@@ -198,6 +199,55 @@ public class AccessTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.GetAsync("api/v1/tells/gate")).StatusCode);
         await host.SignInAsync();
         Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync("api/v1/tells/gate")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_tokens_request_brings_no_session_though_a_browsers_cookie_came_with_it()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+            app.MapApi().MapGet("tells", (HttpContext context) => Results.Ok(new { session = SessionMiddleware.SessionToken(context) is not null }))
+                .AcceptsToken().RequireAccess(AccessAction.SeeMode));
+        MediaLinkTests.AddCamera(host, "gate");
+
+        foreach (HttpClient program in await ProgramsAsync(host, TokenRightRules.All))
+        {
+            (HttpStatusCode status, JsonElement told) = await UsersApiTests.ReadAsync(await program.GetAsync("api/v1/tells"));
+            Assert.Equal((HttpStatusCode.OK, false), (status, told.GetProperty("session").GetBoolean()));
+        }
+
+        // The cookie alone is a session as before.
+        await host.SignInAsync();
+        (_, JsonElement browser) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/tells"));
+        Assert.True(browser.GetProperty("session").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_module_that_is_off_refuses_a_tokens_change_as_it_refuses_a_users()
+    {
+        int ran = 0;
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, app =>
+        {
+            RouteGroupBuilder api = app.MapApi();
+            api.MapPut("plates/probe", () => ++ran).AcceptsToken().RequireAccess(AccessAction.SeeMode);
+            api.MapPut("plates/closed", () => ++ran).AcceptsToken().RequireAccess(AccessAction.SwitchMode);
+        });
+        MediaLinkTests.AddCamera(host, "gate");
+
+        foreach (HttpClient program in await ProgramsAsync(host, TokenRights.SeeMode))
+        {
+            (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await program.PutAsync("api/v1/plates/probe", null));
+            Assert.Equal((HttpStatusCode.Conflict, Problems.ModuleOff), (status, problem.GetProperty("type").GetString()));
+
+            // What the token may not do is refused as that, whether the module is on or off.
+            (status, problem) = await UsersApiTests.ReadAsync(await program.PutAsync("api/v1/plates/closed", null));
+            Assert.Equal((HttpStatusCode.Forbidden, Problems.TokenRightMissing), (status, problem.GetProperty("type").GetString()));
+        }
+
+        Assert.Equal(0, ran);
+
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        Assert.Equal(HttpStatusCode.OK, (await (await ProgramsAsync(host, TokenRights.SeeMode, "Second"))[0].PutAsync("api/v1/plates/probe", null)).StatusCode);
+        Assert.Equal(1, ran);
     }
 
     [Fact]
