@@ -575,6 +575,18 @@ test.each([1600, 375])(
   },
 );
 
+test.each([1600, 900, 375])(
+  'an address that asks for a filter to be changed opens its editor at %i px, once',
+  async (width) => {
+    renderEvents('?filter=rule-door&edit=1', width);
+    expect(await screen.findByRole('region', { name: /: conditions$/ })).toBeInTheDocument();
+    // The address is the list's own again, so that Back does not open the editor once more.
+    await waitFor(() => {
+      expect(window.location.hash).not.toContain('edit=');
+    });
+  },
+);
+
 test('New filter by name with Notify me turned off is saved without telling me', async () => {
   const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);
   const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });

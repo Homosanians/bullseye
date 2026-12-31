@@ -249,6 +249,47 @@ test('one filter takes a person and a vehicle by name', async () => {
   expect(screen.queryByRole('menuitem', { name: 'By name' })).toBeNull();
 });
 
+/** The one sentence under the filter's name. */
+const sentence = () => screen.getByTestId('filter-sentence');
+
+test('the sentence under the name follows each change, and says whether the filter notifies me', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+  });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Grey van, on any camera. Does not notify me.');
+  });
+  const card = screen.getByRole('region', { name: 'By name' });
+  await user.click(await listBox(card, 'People', 'Person A'));
+  await user.click(await screen.findByRole('switch', { name: 'Notify me' }));
+  expect(sentence()).toHaveTextContent('Grey van or Person A, on any camera. Notifies me.');
+  await user.click(screen.getByRole('checkbox', { name: 'Gate' }));
+  expect(sentence()).toHaveTextContent(/^Grey van or Person A, camera Gate\. Notifies me\.$/);
+});
+
+test("a filter's lists are said by name too, and a new filter says that it is every event", async () => {
+  await renderEditor({ held: [{ kind: 'list_match', lists: ['face-list-staff'] }] });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('On Staff, on any camera. Does not notify me.');
+  });
+  cleanup();
+  await renderEditor();
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Every event, on any camera. Does not notify me.');
+  });
+});
+
+test('someone who is shown no names is not told that none were added', async () => {
+  const { user } = await renderEditor({
+    me: NO_FACES,
+    answers: { 'GET plates/vehicles': () => json({ items: [] }) },
+  });
+  const card = await add(user, 'By name');
+  expect(await within(card).findByRole('status')).toHaveTextContent(
+    /^None you are shown\s*An administrator can add one\.$/,
+  );
+});
+
 test('a filter of a person saved before vehicles had names opens as it was', async () => {
   const { user, written } = await renderEditor({
     held: [{ kind: 'identity_match', identities: ['person-b'] }],

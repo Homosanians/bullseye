@@ -4,6 +4,8 @@ import {
   LIST_AS_IS,
   eventHref,
   eventsHref,
+  editsFilter,
+  filterEditHref,
   filterHref,
   isListAsIs,
   legacyEventsHref,
@@ -59,6 +61,10 @@ test('the old Rules tab goes: a rule opens its filter (same id), the tab the lis
   expect(parseEvents('rules').list).toBeNull();
   expect(parseEvents('rules/new').list).toBeNull();
   expect(filterHref('rule gate')).toBe('#/events?filter=rule+gate');
+  expect(filterEditHref('rule gate')).toBe('#/events?filter=rule+gate&edit=1');
+  expect(editsFilter('?filter=rule+gate&edit=1')).toBe(true);
+  expect(editsFilter('?filter=rule+gate')).toBe(false);
+  expect(editsFilter('?edit=1')).toBe(false);
 });
 
 test('a list as it is has no conditions in its address, and a search keeps them', () => {

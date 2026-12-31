@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
-import type { FilterCondition, SavedFilter } from '../api/types';
+import type { FilterCondition, FilterSubscription, SavedFilter } from '../api/types';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { NamedFilterAction } from './NamedFilterAction';
 
@@ -15,6 +15,26 @@ import { NamedFilterAction } from './NamedFilterAction';
 afterEach(() => {
   cleanup();
   window.location.hash = '';
+});
+
+const asked: string[] = [];
+
+const subscription = (filterId: string): FilterSubscription => ({
+  id: `sub-${filterId}`,
+  userId: ADMIN_ME.id,
+  filterId,
+  channels: ['push'],
+  level: 'normal',
+  breakSeconds: null,
+  quietHours: null,
+  setBy: 'self',
+  setByUserId: null,
+  policy: 'may_leave',
+  pausedUntil: null,
+  mayLeave: true,
+  followsLevel: true,
+  nudge: 0,
+  urgency: 'normal',
 });
 
 const VAN: FilterCondition = { kind: 'identity_match', identities: ['van'] };
@@ -38,9 +58,22 @@ const filter = (
   ...extra,
 });
 
-function renderAction(filters: SavedFilter[] | 'broken' | 'slow', others: SavedFilter[] = []) {
+/** `followed`: the filters that notify me; 'broken' when that cannot be read. */
+function renderAction(
+  filters: SavedFilter[] | 'broken' | 'slow',
+  others: SavedFilter[] = [],
+  followed: readonly string[] | 'broken' = [],
+) {
+  asked.length = 0;
   const api = createApiClient({
     fetch: (input) => {
+      asked.push(input.replace(/^.*api\/v1\//, ''));
+      if (input.endsWith('subscriptions/mine'))
+        return Promise.resolve(
+          followed === 'broken'
+            ? Response.json({ type: 'about:blank', title: 'Broken', status: 500 }, { status: 500 })
+            : Response.json(followed.map(subscription)),
+        );
       if (filters === 'slow') return new Promise(() => undefined);
       if (filters === 'broken')
         return Promise.resolve(
@@ -72,16 +105,46 @@ test('New filter opens the editor with the thing and its name', async () => {
   ]);
   await user.click(await screen.findByRole('button', { name: 'New filter for Grey van' }));
   expect(window.location.hash).toBe('#/events?newFilterFor=van&newFilterName=Grey+van');
+  // None of them is the van's own, so what notifies me is not asked for each card.
+  expect(asked).not.toContain('subscriptions/mine');
 });
 
-test('a filter of mine that names only this thing is opened instead, and mine before a shared one', async () => {
-  const user = renderAction([
-    filter('shared', [VAN], { visibility: 'public', ownerUserId: 'someone' }),
-    filter('mine', [VAN, { kind: 'mode', include: ['away'] }]),
-  ]);
+test('a filter that names only this thing and notifies me is opened in its editor, mine before a shared one', async () => {
+  const user = renderAction(
+    [
+      filter('quiet', [VAN]),
+      filter('shared', [VAN], { visibility: 'public', ownerUserId: 'someone' }),
+      filter('mine-away', [VAN, { kind: 'mode', include: ['away'] }]),
+      filter('mine', [VAN]),
+    ],
+    [],
+    ['shared', 'mine-away', 'mine'],
+  );
   await user.click(await screen.findByRole('button', { name: 'Open filter for Grey van' }));
-  expect(window.location.hash).toBe('#/events?filter=mine');
+  expect(window.location.hash).toBe('#/events?filter=mine&edit=1');
   expect(screen.queryByRole('button', { name: /^New filter/ })).toBeNull();
+});
+
+test('a filter of the thing kept to a camera, hours or a mode leaves New filter, though it notifies me', async () => {
+  const limits: FilterCondition[] = [
+    { kind: 'camera', include: ['gate'], leaveOut: [] },
+    { kind: 'mode', include: ['away'] },
+  ];
+  for (const limit of limits) {
+    renderAction([filter('limited', [VAN, limit])], [], ['limited']);
+    expect(await screen.findByRole('button', { name: 'New filter for Grey van' })).toBeVisible();
+    cleanup();
+  }
+});
+
+test('one that does not notify me, or where that cannot be read, leaves New filter in its place', async () => {
+  const shared = filter('shared', [VAN], { visibility: 'public', ownerUserId: 'someone' });
+  for (const followed of [[], 'broken'] as const) {
+    renderAction([shared, filter('mine', [VAN])], [], followed);
+    expect(await screen.findByRole('button', { name: 'New filter for Grey van' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Open filter/ })).toBeNull();
+    cleanup();
+  }
 });
 
 test("another user's private filter is not mine to open", async () => {
