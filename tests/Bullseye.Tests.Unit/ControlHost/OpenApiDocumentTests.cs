@@ -161,6 +161,30 @@ public class OpenApiDocumentTests
         Assert.NotNull(document["paths"]!["/api/integration/v1/mode"]!["put"]!["requestBody"]);
     }
 
+    [Fact]
+    public async Task The_document_for_programs_requires_no_field_that_is_left_out()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        Assert.Equal(["id", "cameraId", "source", "kind", "start", "end", "label", "confidence", "foundLater"], Required(document["components"]!["schemas"]!["IntegrationEvent"]!));
+        Assert.Equal(["mode"], Required(document["paths"]!["/api/integration/v1/mode"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!));
+
+        static IEnumerable<string> Required(JsonNode schema) => schema["required"]!.AsArray().Select(name => (string)name!);
+    }
+
+    [Fact]
+    public async Task The_document_for_programs_says_what_is_answered_as_it_is()
+    {
+        JsonNode document = await DocumentForProgramsAsync();
+
+        Assert.Equal(["null", "number"], document["components"]!["schemas"]!["IntegrationEvent"]!["properties"]!["confidence"]!["type"]!.AsArray().Select(type => (string)type!));
+        Assert.All(["/api/integration/v1/events/{id}/image", "/api/integration/v1/cameras/{id}/image"], path =>
+            Assert.Equal("binary", (string?)document["paths"]![path]!["get"]!["responses"]!["200"]!["content"]?["image/jpeg"]?["schema"]?["format"]));
+
+        // No name of a class of ours stands in it as a heading.
+        Assert.Equal(["Integration"], document["tags"]!.AsArray().Select(tag => (string)tag!["name"]!));
+    }
+
     /// <summary>The document as an administrator downloads it, on a server that does not serve the app's own.</summary>
     private static async Task<JsonNode> DocumentForProgramsAsync()
     {
