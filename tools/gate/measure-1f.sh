@@ -35,8 +35,7 @@
 #   BULLSEYE_URL        the box, such as https://192.0.2.10 (no path)
 #   BULLSEYE_USER       an admin's user name
 #   BULLSEYE_PASSWORD   that admin's password: never printed, never on a command line (curl reads it from standard input)
-#   BULLSEYE_CACERT     the box's CA certificate as PEM, to check its certificate (GET /api/v1/network/ca.crt gives DER:
-#                       openssl x509 -inform der -in ca.crt -out ca.pem); or
+#   BULLSEYE_CACERT     the box's CA certificate as PEM, to check its certificate (GET /api/v1/network/ca.pem gives it so); or
 #   BULLSEYE_PINNEDPUBKEY  its key's pin for curl, sha256//<base64>
 #   BULLSEYE_CONTAINER  the box's container (default bullseye)
 #   BULLSEYE_DOCKER     how to reach its Docker (default "docker"; for another machine, such as "ssh admin@192.0.2.10 docker")

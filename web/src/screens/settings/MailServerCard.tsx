@@ -3,7 +3,7 @@ import { useApi } from '../../api/context';
 import { MAIL_SECURITIES, type MailServer } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { Button, useConfirmation } from '../../components/Button';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ConfirmAction } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../../components/SettingRow';
@@ -53,7 +53,6 @@ export function MailServerCard() {
   const [result, setResult] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const saving = useConfirmation();
-  const [removing, setRemoving] = useState(false);
 
   function take(server: MailServer) {
     setSaved(server);
@@ -183,16 +182,18 @@ export function MailServerCard() {
             Send a test e-mail
           </Button>
           {saved?.configured === true && (
-            <Button
-              variant="linkDanger"
+            <ConfirmAction
+              label="Remove"
+              title="Remove the mail server?"
+              confirmLabel="Remove"
+              destructive
               className={styles.action}
               disabled={busy}
-              onClick={() => {
-                setRemoving(true);
-              }}
+              onConfirm={remove}
             >
-              Remove
-            </Button>
+              The server stops sending e-mail, and e-mail notices and invites go no further until a
+              mail server is set again.
+            </ConfirmAction>
           )}
         </>
       }
@@ -339,24 +340,7 @@ export function MailServerCard() {
       </fieldset>
       <Status className={styles.result}>{result}</Status>
       <Status className="sr-only">{said}</Status>
-      <ErrorAlert>{error}</ErrorAlert>
-      {removing && (
-        <ConfirmDialog
-          title="Remove the mail server?"
-          confirmLabel="Remove"
-          destructive
-          onCancel={() => {
-            setRemoving(false);
-          }}
-          onConfirm={() => {
-            setRemoving(false);
-            void remove();
-          }}
-        >
-          The server stops sending e-mail, and e-mail notices and invites go no further until a mail
-          server is set again.
-        </ConfirmDialog>
-      )}
+      <ErrorAlert late>{error}</ErrorAlert>
     </SettingGroup>
   );
 }

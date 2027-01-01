@@ -193,6 +193,41 @@ public sealed class ListMatchNoticeTests
         Assert.Empty(Pushes(box));
     }
 
+    /// <summary>
+    /// The rule is the list's, whichever module the read is of: a read held quiet tells no one while old footage is read again over it, and once
+    /// when a live look holds it without the mark, its plate and its crop as they were.
+    /// </summary>
+    [Fact]
+    public async Task A_read_that_is_no_longer_quiet_rings_once_by_its_list()
+    {
+        await using Box box = await StartAsync();
+        OpenEvents log = box.Walk.Host.Services.GetRequiredService<OpenEvents>();
+        BoxEvent held = await ReadAsync(box, quiet: true);
+        async Task<BoxEvent> ReadAgainAsync(bool quiet, string? crop = null)
+        {
+            var data = held.Data.Where(fact => fact.Key != ListMatchCondition.QuietKey).ToDictionary(StringComparer.Ordinal);
+            data[EnrichmentIngest.EnrichmentData] = crop ?? data[EnrichmentIngest.EnrichmentData];
+            if (quiet)
+            {
+                data[ListMatchCondition.QuietKey] = "true";
+            }
+
+            box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(4));
+            BoxEvent revised = log.Revise(held, held with { Data = data }, past: quiet);
+            await box.Walk.WalkAsync();
+            return revised;
+        }
+
+        held = await ReadAgainAsync(quiet: true, "another-crop");
+        Assert.Empty(Pushes(box));
+
+        held = await ReadAgainAsync(quiet: false);
+        Assert.Equal(NotificationTriggers.ForListMatch(box.List), Assert.Single(Pushes(box)).Trigger);
+
+        held = await ReadAgainAsync(quiet: false, "a-better-crop");
+        Assert.Single(Pushes(box));
+    }
+
     [Fact]
     public async Task A_second_match_of_the_same_plate_on_the_same_camera_within_the_cooldown_is_held_and_counted()
     {

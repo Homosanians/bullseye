@@ -9,6 +9,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Faces;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
@@ -518,6 +519,109 @@ public sealed class FaceListNoticeTests
         Assert.Empty(box.Walk.Email!.Calls);
         Assert.False(EventRules.Reads(new EventChange(named, EventPhase.Updated) { NewFacts = [.. data.Keys], Quiet = true }));
     }
+
+    /// <summary>
+    /// A face a correction named without a word, as the log takes each look: whoever follows the person hears of them once, at the first live
+    /// look that says so again, whether its crop is a better one or not.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_corrected_name_a_later_look_says_again_rings_once_by_their_list(bool alsoByName)
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        Identity other = services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person B", "admin");
+        if (alsoByName)
+        {
+            (Filter? named, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Person A comes", new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+            Subscribe(services, box.Usera, named!.Id, box.Walk.Host.Time.GetUtcNow());
+        }
+
+        BoxEvent b = Seen(box, other.Id, "Person B");
+        services.GetRequiredService<OpenEvents>().Record(b);
+        await box.Walk.WalkAsync();
+        BoxEvent corrected = await LookAsync(box, b, Seen(box, box.Identity, "Person A", box.List), quiet: true);
+        // Old footage read again, a better crop this time: still no one's news.
+        corrected = await LookAsync(box, corrected, Seen(box, box.Identity, "Person A", box.List), past: true);
+        Assert.Empty(Pushes(box));
+
+        BoxEvent live = await LookAsync(box, corrected, corrected with { Data = Without(corrected.Data, EnrichmentIngest.ListsQuietData) });
+        Assert.StartsWith("Person A", Assert.Single(Pushes(box)).Title, StringComparison.Ordinal);
+
+        await LookAsync(box, live, Seen(box, box.Identity, "Person A", box.List));
+        Assert.Single(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_pass_told_live_rings_no_second_time_once_a_re_index_over_it_is_followed_by_another_live_look()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (Filter? named, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Person A comes", new FilterConditions([new IdentityMatchCondition([box.Identity])]));
+        Subscribe(services, box.Usera, named!.Id, box.Walk.Host.Time.GetUtcNow());
+
+        BoxEvent live = Seen(box, box.Identity, "Person A", box.List);
+        services.GetRequiredService<OpenEvents>().Record(live);
+        await box.Walk.WalkAsync();
+        Assert.Single(Pushes(box));
+
+        BoxEvent reread = await LookAsync(box, live, Seen(box, box.Identity, "Person A", box.List), past: true);
+        await LookAsync(box, reread, reread with { Data = Without(reread.Data, EnrichmentIngest.ListsQuietData) });
+
+        Assert.Single(Pushes(box));
+    }
+
+    /// <summary>A face event of a track, as <see cref="FaceIngest"/> writes it for a named person, on the list given.</summary>
+    private static BoxEvent Seen(Box box, string identity, string name, string? list = null)
+    {
+        IServiceProvider services = box.Walk.Host.Services;
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        string objectId = GlobalIds.New(now, Random);
+        LogsHarness.PutObject(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<ObjectStore>(),
+            new ObjectRow(objectId, "door", AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, now, null, null, 0.9, "t", null, null, now));
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ObjectData] = objectId,
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+            [EnrichmentIngest.ModelData] = "arcface",
+            [EnrichmentIngest.ModelVersionData] = "1",
+            [EnrichmentIngest.ListsData] = list is null ? "[]" : JsonSerializer.Serialize(new[] { list }),
+            [FaceIngest.IdentityData] = identity,
+            [FaceIngest.NameData] = name,
+            [FaceIngest.MethodData] = "face",
+            [EnrichmentIngest.ConfidenceData] = "0.820",
+            [FaceIngest.WordData] = "likely",
+        };
+        if (list is not null)
+        {
+            data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(new Dictionary<string, string> { [list] = identity });
+        }
+
+        return new BoxEvent(EnrichmentIngest.EventIdOf("faces", objectId), AnalysisSources.ServerAnalytics, "face", "door", EventSeverity.Info, now, null,
+            "Face recognition: face", data);
+    }
+
+    /// <summary>
+    /// The next look at the same face, written over the held event and told as the log tells it: a correction (<paramref name="quiet"/>) or old
+    /// footage read again (<paramref name="past"/>) marks its lists quiet.
+    /// </summary>
+    private static async Task<BoxEvent> LookAsync(Box box, BoxEvent held, BoxEvent says, bool quiet = false, bool past = false)
+    {
+        var data = new Dictionary<string, string>(says.Data, StringComparer.Ordinal) { [EnrichmentIngest.ObjectData] = held.Data[EnrichmentIngest.ObjectData] };
+        if (quiet || past)
+        {
+            data[EnrichmentIngest.ListsQuietData] = "true";
+        }
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(4));
+        BoxEvent now = box.Walk.Host.Services.GetRequiredService<OpenEvents>().Revise(held, held with { Data = data }, quiet, past: quiet || past);
+        await box.Walk.WalkAsync();
+        return now;
+    }
+
+    private static Dictionary<string, string> Without(IReadOnlyDictionary<string, string> data, string key) =>
+        data.Where(fact => fact.Key != key).ToDictionary(StringComparer.Ordinal);
 
     [Fact]
     public async Task A_camera_wide_break_never_holds_a_list_match()

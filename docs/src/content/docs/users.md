@@ -158,8 +158,14 @@ The actions in a user's panel:
 - **Set a password:** sets one for them.
 - **Disable / Enable:** a disabled user cannot sign in until enabled again. The
   [access tokens](./api.md#revoke) a disabled admin made stop too, and work again once the admin
-  is enabled.
+  is enabled. This happens at once; what you changed in the panel and have not saved yet stays there.
 - **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
+
+**Two admins at once:** Save sends only what you changed in the panel. A new name or e-mail address
+never touches what another admin changed meanwhile. Before it saves rights (the level, permissions,
+features or cameras), Bullseye reads the user again. If another admin changed their rights since you
+opened the list, nothing is saved: the panel says so and shows the rights as they are now. Your new
+name and address stay in the panel. Choose the rights again if you still want to, and press Save.
 
 **An admin's access tokens go with them.** Making an admin something less than an admin revokes every token they made, as
 deleting them does. The panel always asks before it takes an admin's level away, and names the tokens if there are any. A new password ends

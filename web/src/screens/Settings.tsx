@@ -41,7 +41,6 @@ import { NetworkSection } from './settings/NetworkSection';
 import { globalPaths, sectionPaths, settingPlaces } from './settings/sectionPaths';
 import { useModules } from '../modules/useModules';
 import { ownsPath, useSettingsScope } from './settings/useSettingsScope';
-import { UsersSection } from './settings/UsersSection';
 import { jumpCandidates, searchCardOf, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
@@ -65,6 +64,11 @@ export const STORAGE_TABS = [
 /** The access tokens, whose code is asked for when their section opens: the settings' own is near its budget. */
 const ApiSection = lazy(async () => ({
   default: (await import('./settings/ApiSection')).ApiSection,
+}));
+
+/** The users and their panel, later for the same reason. */
+const UsersSection = lazy(async () => ({
+  default: (await import('./settings/UsersSection')).UsersSection,
 }));
 
 type StorageTabId = 'storage' | 'retention';
@@ -524,7 +528,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           />
         );
       case 'users':
-        return <UsersSection onDirty={setUsersDirty} />;
+        return (
+          <Suspense fallback={<ScreenPending label={section.label} />}>
+            <UsersSection onDirty={setUsersDirty} />
+          </Suspense>
+        );
       case 'api':
         return (
           <>

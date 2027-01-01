@@ -295,7 +295,7 @@ test('a press beside the modal side panel closes it', async () => {
 
 test('a confirm action asks first; Cancel has the focus and Escape closes only the dialog over a panel', async () => {
   const user = userEvent.setup();
-  const onConfirm = vi.fn();
+  const onConfirm = vi.fn(() => Promise.resolve());
   const onClose = vi.fn();
   render(
     <SidePanel title="Gate" onClose={onClose}>

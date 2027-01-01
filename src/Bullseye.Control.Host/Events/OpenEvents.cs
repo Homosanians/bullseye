@@ -262,7 +262,7 @@ public sealed class OpenEvents
 
     /// <summary>
     /// Rewrites a recorded event that is not held as open (a plate read a later pass read better) and publishes it as updated,
-    /// with the facts that changed since <paramref name="before"/>.
+    /// with the facts that changed or went since <paramref name="before"/>.
     /// </summary>
     /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it, and it is no live change of
     /// the journal.</param>
@@ -283,6 +283,7 @@ public sealed class OpenEvents
             _bus.Publish(new EventChange(revised, EventPhase.Updated)
             {
                 NewFacts = [.. revised.Data.Where(fact => !before.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
+                GoneFacts = [.. before.Data.Keys.Where(fact => !revised.Data.ContainsKey(fact))],
                 Quiet = quiet,
             });
             return revised;

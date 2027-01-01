@@ -63,6 +63,26 @@ const HTML_SINK_BANS = [
   },
 ];
 
+/**
+ * A confirmed action keeps its question open until the server answers. `ConfirmAction` asks for the
+ * promise, so the compiler finds an action that gives none; these find one that is dropped with
+ * `void` on the way, and a `ConfirmDialog` that starts something and never shows that it runs.
+ */
+const DROPPED_ANSWER_BANS = [
+  {
+    selector:
+      "JSXOpeningElement[name.name='ConfirmAction'] > JSXAttribute[name.name='onConfirm'] UnaryExpression[operator='void']",
+    message:
+      'Return the promise: the question stays open, its button busy, until the server answers. (Not seen here: a promise dropped inside a function that is named elsewhere.)',
+  },
+  {
+    selector:
+      "JSXOpeningElement[name.name='ConfirmDialog']:not(:has(> JSXAttribute[name.name='busy'])) > JSXAttribute[name.name='onConfirm'] UnaryExpression[operator='void']",
+    message:
+      'Give the dialog `busy` while the action runs, and close it once the server has answered. (Not seen here: a dialog that has `busy` and is closed before the answer all the same.)',
+  },
+];
+
 const EVENT_NAMES = 'getFeed|listEvents|listEventsPage|searchEvents|eventsSocketUrl';
 
 /**
@@ -128,7 +148,12 @@ export default defineConfig(
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
     rules: {
-      'no-restricted-syntax': ['error', ...HTML_SINK_BANS, ...EVENT_BYPASS_BANS],
+      'no-restricted-syntax': [
+        'error',
+        ...HTML_SINK_BANS,
+        ...EVENT_BYPASS_BANS,
+        ...DROPPED_ANSWER_BANS,
+      ],
       'no-restricted-imports': ['error', { paths: [TRANS_BAN], patterns: [LIVE_EVENTS_BAN] }],
     },
   },

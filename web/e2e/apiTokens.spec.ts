@@ -217,7 +217,11 @@ test('an administrator who is disabled stops their tokens, and both screens say 
   await expect(lower).toContainText('Door panel, Hall display, Night report and 2 more');
   await expectNoSidewaysScroll(page);
   await lower.getByRole('button', { name: 'Cancel' }).click();
+  await expect(lower).toBeHidden();
 
+  // The level chosen is taken back: disabling keeps what is not saved, and leaving would ask about it.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: /^Cleo/ }).click();
   await page.getByRole('button', { name: 'Disable' }).click();
   const ask = page.getByRole('dialog', { name: 'Disable', exact: true });
   await expect(ask).toContainText('5 access tokens they made stop working until then');

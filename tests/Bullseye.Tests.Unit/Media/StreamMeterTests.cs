@@ -51,6 +51,29 @@ public class StreamMeterTests
         Assert.Equal(5, measured.Keyframes);
     }
 
+    /// <summary>
+    /// A camera that has just been woken hands over its first group of pictures at once (a second of it within 47 ms) or late. The rate is
+    /// read from the times its frames carry, so the first second already measures what the camera sends.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 47)]
+    [InlineData(0, 1000)]
+    [InlineData(1500, 47)]
+    public void The_first_second_measures_the_cameras_rate_however_it_arrives(int afterTheFirst, int spreadOver)
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var timeline = new StreamTimeline(new UnifiedClock(time));
+        var meter = new StreamMeter();
+        for (uint i = 0; i <= 25; i++)
+        {
+            meter.Add(new AccessUnit(timeline.Map(unchecked(4_294_960_000u + (i * 3600)), i % 25 == 0).Time, i % 25 == 0, new byte[100]));
+            time.Advance(TimeSpan.FromMilliseconds((i == 0 ? afterTheFirst : 0) + (spreadOver / 25.0)));
+        }
+
+        Assert.InRange(meter.Read().FramesPerSecond!.Value, 24.95, 25.05);
+    }
+
     [Fact]
     public void A_slow_camera_is_measured_too()
     {

@@ -1252,7 +1252,19 @@
     "offlineName": "{name}, offline",
     "deleted": "Deleted cameras"
   },
+  "ptzPresets": {
+    "inUse": "“{name}” is in use, so it stays as it was.",
+    "homeInUse": "Home is in use, so it stays as it was."
+  },
+  "usersList": {
+    "notAdded": "{name} was not added. {reason}",
+    "notChanged": "{name} was not changed. {reason}",
+    "passwordNotSet": "The password of {name} was not set. {reason}",
+    "rightsChanged": "Nothing was saved: the rights of {name} were changed meanwhile, and are shown here as they are now."
+  },
   "cases": {
+    "clipNotRemoved": "The clip from {camera} at {time} was not removed. {reason}",
+    "notDeleted": "The case was not deleted. {reason}",
     "viewLabel": "Show clips as",
     "viewGrid": "Grid",
     "viewList": "List",
@@ -1931,7 +1943,6 @@
     "lowerTitle": "Take administrator rights from {name}?",
     "lowerBody": "{name} is signed out and can no longer manage users or the settings of the server.",
     "lowerSave": "Save",
-    "editsDropped": "Unsaved edits in this panel are dropped.",
     "expiresIn": "{days, plural, =0 {Expires today} one {Expires in # day} other {Expires in # days}}",
     "all": "All",
     "camerasNotNeeded": "Not needed",

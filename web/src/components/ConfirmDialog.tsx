@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
 import { useOpeningPress } from './openingPress';
@@ -104,14 +104,17 @@ export interface ConfirmActionProps extends Omit<
    */
   disabledReason?: string;
   /**
-   * The confirmed action. One that returns a promise keeps the dialog open, its button busy, until
-   * the box answers (README rule 23); then the dialog closes either way, a refusal marked on the
-   * link (`saveFailure`) by the caller.
+   * The confirmed action, as the promise of the server's answer: the dialog stays open, its button
+   * busy, until it settles (README rule 23); then the dialog closes either way, and the caller says
+   * a refusal (`saveFailure` marks it on the link). A question whose answer asks nothing of the
+   * server is a `ConfirmDialog`, which its caller closes.
    */
-  onConfirm: () => unknown;
+  onConfirm: () => Promise<unknown>;
   /** The action's refusal, marked on the link (README rule 23). */
   saveFailure?: SaveFailure | null;
   className?: string;
+  /** The link, for a screen that moves the focus to it. */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -129,6 +132,7 @@ export function ConfirmAction({
   saveFailure = null,
   className,
   busy: running = false,
+  ref,
   ...dialog
 }: ConfirmActionProps) {
   const [open, setOpen] = useState(false);
@@ -136,6 +140,7 @@ export function ConfirmAction({
   const why = disabled ? disabledReason : undefined;
   const button = (
     <Button
+      ref={ref}
       variant={destructive ? 'linkDanger' : 'link'}
       aria-haspopup="dialog"
       aria-label={name}
@@ -159,17 +164,12 @@ export function ConfirmAction({
           destructive={destructive}
           busy={busy || running}
           onConfirm={() => {
-            const done = onConfirm();
-            if (!(done instanceof Promise)) {
-              setOpen(false);
-              return;
-            }
             setBusy(true);
             const close = () => {
               setBusy(false);
               setOpen(false);
             };
-            done.then(close, close);
+            onConfirm().then(close, close);
           }}
           onCancel={() => {
             setOpen(false);

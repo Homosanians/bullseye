@@ -5289,7 +5289,7 @@ function FiltersDoDontPattern() {
             destructive
             disabled
             disabledReason="In use by Smart search. Choose another model first."
-            onConfirm={() => undefined}
+            onConfirm={() => Promise.resolve()}
           >
             Its file is deleted from this server. You can install it again later.
           </ConfirmAction>
