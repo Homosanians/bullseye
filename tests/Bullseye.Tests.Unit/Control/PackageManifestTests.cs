@@ -56,6 +56,14 @@ public class PackageManifestTests
         ("an id with a colon", manifest => manifest["id"] = "module:1", "id"),
         ("no id", manifest => manifest.Remove("id"), "id"),
         ("a version that is none", manifest => manifest["version"] = "1", "version"),
+        ("a version of 33 characters", manifest => manifest["version"] = "1.0." + new string('1', 29), "version"),
+        ("a schema no number type holds", manifest => manifest["schema"] = JsonNode.Parse("1e99999999999"), "schema"),
+        ("a language tag of 36 characters", manifest => manifest["name"]!["de-aaaaaaaa-aaaaaaaa-aaaaaaaa-aaaaaa"] = "Kontakt", "name.de-aaaaaaaa-aaaaaaaa-aaaaaaaa-aaaaaa"),
+        ("41 languages", manifest => manifest["name"] = Languages(41), "name"),
+        ("41 languages of a kind, each with markup", manifest => manifest["events"]![0]!["name"] = Languages(41, "<b>"), "events[0].name"),
+        ("a language twice, by case", manifest => manifest["name"] = new JsonObject { ["en"] = "Door", ["de-AT"] = "Tür", ["de-at"] = "Tür" }, "name.de-at"),
+        ("a language of a kind twice, by case", manifest => manifest["events"]![0]!["name"] = new JsonObject { ["en"] = "Door", ["pt-BR"] = "a", ["pt-br"] = "b" }, "events[0].name.pt-br"),
+        ("a field with no name", manifest => manifest[string.Empty] = 1, "(empty)"),
         ("a later schema", manifest => manifest["schema"] = 2, "schema"),
         ("an icon nobody published", manifest => manifest["events"]![0]!["icon"] = "skull", "events[0].icon"),
         ("the right admin", manifest => manifest["rights"] = new JsonArray("send_events", "admin"), "rights[1]"),
@@ -82,6 +90,17 @@ public class PackageManifestTests
 
                 // A tag character, outside the first plane: two UTF-16 units, neither of which says what it is.
                 "a\U000E0041b",
+
+                // A space at either end, of any width.
+                " ab", "ab ", "ab\u00A0", "\u3000ab",
+
+                // Characters nobody sees, each of another sort: a soft hyphen, a joiner, private use, variation selectors, fillers, a blank pattern,
+                // one that no version of Unicode has given a meaning.
+                "a\u00ADb", "a\u200Db", "a\uE000b", "a\uFE0Fb", "a\U000E0100b", "a\u034Fb", "a\u115Fb", "a\u1160b", "a\u17B4b", "a\u180Bb", "a\u3164b",
+                "a\uFFA0b", "a\u2800b", "a\U000F0000b", "a\U0001D159b", "a\u0378b",
+
+                // A mark that sits on a letter, with no letter.
+                "\u0301",
             })
             {
                 // Written as escapes, so that the test's name can be printed.
@@ -119,6 +138,8 @@ public class PackageManifestTests
         manifest["id"] = new string('a', 32);
         manifest["name"]!["en"] = new string('a', 40);
         manifest["name"]!["pt-BR"] = "Contato da porta & janela";
+        manifest["name"]!["de-aaaaaaaa-aaaaaaaa-aaaaaaaa-aaaaa"] = "Kontakt";
+        manifest["version"] = "1.0." + new string('1', 28);
         manifest["author"] = new string('a', 64);
         manifest["rights"] = new JsonArray("read", "images", "names", "see_mode", "switch_mode", "send_events");
         manifest["events"] = Kinds(20);
@@ -128,6 +149,8 @@ public class PackageManifestTests
         Assert.Equal(ModuleRightRules.All, read.Rights);
         Assert.Equal(20, read.Events.Count);
         Assert.All(read.Events, each => Assert.Null(each.Icon));
+        manifest["name"] = Languages(40);
+        Assert.Equal(40, Good(manifest.ToJsonString()).Name.ByLanguage.Count);
 
         // A module may send nothing and ask for nothing.
         manifest["rights"] = new JsonArray();
@@ -185,6 +208,21 @@ public class PackageManifestTests
         Assert.Equal(field, Assert.Single(Refused(manifest.ToJsonString())).Path);
     }
 
+    [Theory]
+    [InlineData("Tür & Tor (2)")]
+    [InlineData("L'entrée\u00A0: porte")]
+    [InlineData("門")]
+    [InlineData("دروازه")]
+    [InlineData("e\u0301")]
+    [InlineData("\U0001F6AA 2")]
+    public void Words_people_write_are_read(string words)
+    {
+        JsonObject manifest = Parsed();
+        manifest["name"]!["en"] = words;
+
+        Assert.Equal(words, Good(manifest.ToJsonString()).Name.In("en"));
+    }
+
     [Fact]
     public void Several_mistakes_are_told_at_once()
     {
@@ -232,6 +270,159 @@ public class PackageManifestTests
         (PackageManifest? manifest, IReadOnlyList<FieldError> errors) = PackageManifestReader.Read(bytes, Builtin);
         Assert.Null(manifest);
         Assert.NotEmpty(errors);
+    }
+
+    [Fact]
+    public void Numbers_no_type_holds_are_compared_and_refused_by_field()
+    {
+        string json = Example.Replace("[\"send_events\"]", "[1e99999999999, 1e99999999999]", StringComparison.Ordinal);
+        Assert.Equal(["rights[0]", "rights[1]"], Refused(json).Select(error => error.Path).Distinct().Order(StringComparer.Ordinal));
+
+        // The same number in another spelling is the same number, and a near one is not.
+        foreach (string one in new[] { "1", "1.0", "1e0", "10e-1", "0.001E+3" })
+        {
+            Good(Example.Replace("\"schema\": 1", $"\"schema\": {one}", StringComparison.Ordinal));
+        }
+
+        foreach (string other in new[] { "-1", "10", "0.1", "1.00000000000000000000000000000000001", "1e-99999999999", "0", "-0", "1e1" })
+        {
+            Assert.Equal("schema", Assert.Single(Refused(Example.Replace("\"schema\": 1", $"\"schema\": {other}", StringComparison.Ordinal))).Path);
+        }
+    }
+
+    [Fact]
+    public void A_manifest_of_mistakes_gets_a_short_answer()
+    {
+        string key = new('k', 32_000);
+        string empties = string.Join(',', Enumerable.Repeat("\"\":0", 6_000));
+        string[] costly =
+        [
+            // One long name over thousands of fields written twice, thousands of unknown fields, and the same with a name that hides.
+            $"{{\"{key}\":{{{empties}}}}}",
+            $"{{{string.Join(',', Enumerable.Range(0, 6_000).Select(i => $"\"{i}\":0"))}}}",
+            $"{{\"{key}\":[{string.Join(',', Enumerable.Repeat("\"\\uD800\"", 3_000))}]}}",
+            Example.Replace("\"schema\"", $"\"{new string('<', 30_000)}\": 1, \"schema\"", StringComparison.Ordinal),
+        ];
+
+        foreach (string json in costly)
+        {
+            IReadOnlyList<FieldError> errors = Refused(json);
+
+            Assert.InRange(errors.Count, 1, 50);
+            Assert.All(errors, error => Assert.InRange(error.Path.Length, 1, 120));
+            Assert.InRange(errors.Sum(error => error.Path.Length + error.Message.Length), 1, 50 * 400);
+        }
+
+        Assert.Equal(50, Refused(costly[1]).Count);
+    }
+
+    [Fact]
+    public void A_name_in_an_answer_hides_and_marks_up_nothing()
+    {
+        JsonObject manifest = Parsed();
+        manifest["<img src=x>\u202Eab\n\u3164"] = 1;
+        string path = Assert.Single(Refused(manifest.ToJsonString())).Path;
+
+        Assert.Equal("\uFFFDimg src=x\uFFFD\uFFFDab\uFFFD\uFFFD", path);
+
+        // Cut between characters, never through one.
+        manifest = Parsed();
+        manifest[string.Concat(Enumerable.Repeat("\U0001F6AA", 100))] = 1;
+        path = Assert.Single(Refused(manifest.ToJsonString())).Path;
+        Assert.InRange(path.Length, 100, 120);
+        Assert.DoesNotContain(path.EnumerateRunes(), letter => letter == Rune.ReplacementChar);
+        Assert.EndsWith("…", path, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(13)]
+    public void Nothing_a_module_sends_makes_the_reader_throw(int seed)
+    {
+        string[] odd =
+        [
+            "1e99999999999", "-1e-99999999999", "1e400", "9999999999999999999999", "0.0", "null", "true", "{}", "[]", "\"\"", "\"\\uD800\"", "\"\\uDC00x\"",
+            "\"\\u0000\"", "\"send_events\"", "\"images\"", "[1e99999999999,1e99999999999]", "{\"\":1,\"\":2}", "{\"en\":1e99999999999}", "{\"\\uD800\":1}",
+            "[[[[[[]]]]]]", "{\"en\":{\"en\":{}}}", "\"" + new string('a', 40_000) + "\"", "\"" + string.Concat(Enumerable.Repeat("de-", 9_000)) + "\"",
+        ];
+        var random = new Random(seed);
+        int read = 0;
+        int refused = 0;
+        for (int i = 0; i < 1_500; i++)
+        {
+            string text = Example;
+            for (int change = random.Next(3); change >= 0; change--)
+            {
+                // Between two marks of JSON a value is put in the place of what was there, so that much of it still parses.
+                int from = text.IndexOfAny([':', ',', '[', '{'], random.Next(text.Length));
+                int to = from < 0 ? -1 : text.IndexOfAny([',', ']', '}'], from + 1);
+                if (to > 0)
+                {
+                    text = text[..(from + 1)] + odd[random.Next(odd.Length)] + (random.Next(8) == 0 ? ":" + odd[random.Next(odd.Length)] : string.Empty) + text[to..];
+                }
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            for (int flips = random.Next(4) == 0 ? random.Next(1, 4) : 0; flips > 0; flips--)
+            {
+                bytes[random.Next(bytes.Length)] = (byte)random.Next(256);
+            }
+
+            (PackageManifest? manifest, IReadOnlyList<FieldError> errors) = PackageManifestReader.Read(
+                random.Next(10) == 0 ? bytes.AsSpan(0, random.Next(bytes.Length)) : bytes, Builtin);
+
+            Assert.Equal(manifest is null, errors.Count > 0);
+            Assert.InRange(errors.Count, 0, 50);
+            Assert.All(errors, error => Assert.InRange(error.Path.Length, 1, 120));
+            read += manifest is null ? 0 : 1;
+            refused += errors.Any(error => error.Path != "$") ? 1 : 0;
+        }
+
+        // Guards the test itself: enough of it must get past the parser.
+        Assert.True(refused > 300, $"only {refused} were refused by a field, {read} read");
+    }
+
+    [Fact]
+    public void The_same_manifest_read_twice_is_equal_and_any_change_is_told()
+    {
+        JsonObject two = Parsed();
+        ((JsonArray)two["events"]!).Add((JsonNode)Kind("door_shut"));
+        PackageManifest manifest = Good(two.ToJsonString());
+
+        Assert.Equal(manifest, Good(two.ToJsonString()));
+        Assert.Equal(manifest.GetHashCode(), Good(two.ToJsonString()).GetHashCode());
+
+        // The order of languages says nothing.
+        JsonObject reordered = (JsonObject)two.DeepClone();
+        reordered["name"] = new JsonObject { ["de"] = "Türkontakt", ["en"] = "Door contact" };
+        Assert.Equal(manifest, Good(reordered.ToJsonString()));
+        Assert.Equal(manifest.GetHashCode(), Good(reordered.ToJsonString()).GetHashCode());
+
+        Action<JsonObject>[] changes =
+        [
+            changed => changed["id"] = "window_contact",
+            changed => changed["version"] = "0.1.1",
+            changed => changed["name"]!["de"] = "Tür",
+            changed => ((JsonObject)changed["name"]!).Remove("de"),
+            changed => changed["name"]!["fr"] = "Porte",
+            changed => changed["author"] = "John Example",
+            changed => changed["rights"] = new JsonArray("read"),
+            changed => changed["events"]![0]!["name"]!["en"] = "Opened",
+            changed => changed["events"]![0]!["icon"] = "gate",
+            changed => ((JsonObject)changed["events"]![0]!).Remove("icon"),
+            changed => ((JsonArray)changed["events"]!).RemoveAt(1),
+            changed => changed["events"] = new JsonArray(changed["events"]![1]!.DeepClone(), changed["events"]![0]!.DeepClone()),
+        ];
+        Assert.All(changes, change =>
+        {
+            JsonObject changed = (JsonObject)two.DeepClone();
+            change(changed);
+            Assert.NotEqual(manifest, Good(changed.ToJsonString()));
+        });
     }
 
     [Fact]
@@ -311,6 +502,7 @@ public class PackageManifestTests
             { "type": "object", "propertyNames": { "pattern": "^[a-z]+$" }, "properties": { "en": { "type": "string" } }, "additionalProperties": { "type": "string", "maxLength": 3 } }
             """);
 
+        Assert.Equal("$ must have at most 1 field(s).", Assert.Single(Check(new ManifestSchema("""{ "maxProperties": 1 }"""), """{ "a": 1, "b": 2 }""")));
         Assert.Empty(Check(schema, """{ "en": "long enough", "de": "abc" }"""));
         Assert.Equal("$.de must be at most 3 characters long.", Assert.Single(Check(schema, """{ "de": "abcd" }""")));
         Assert.Equal("$.DE has a name that must match ^[a-z]+$.", Assert.Single(Check(schema, """{ "DE": "abc" }""")));
@@ -348,6 +540,17 @@ public class PackageManifestTests
     private static JsonObject Parsed() => (JsonObject)JsonNode.Parse(Example)!;
 
     private static JsonArray Kinds(int count) => [.. Enumerable.Range(0, count).Select(i => Kind($"kind_{i}"))];
+
+    private static JsonObject Languages(int count, string words = "Door")
+    {
+        var languages = new JsonObject { ["en"] = "Door" };
+        for (int i = 1; i < count; i++)
+        {
+            languages[$"{(char)('a' + (i / 26))}{(char)('a' + (i % 26))}x"] = words;
+        }
+
+        return languages;
+    }
 
     private static JsonObject Kind(string kind) => new() { ["kind"] = kind, ["name"] = new JsonObject { ["en"] = "Door" } };
 
