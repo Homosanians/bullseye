@@ -3,6 +3,7 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Modal, ModalActions } from '../components/Modal';
 import { useOpeningPress } from '../components/openingPress';
+import styles from './filters.module.css';
 
 /**
  * "Leave the filter?": another page was asked for while the filter has changes. Save and continue is
@@ -42,7 +43,7 @@ export function LeaveFilter({
   }
   return (
     <Modal title={t('filters.leave.title')} onClose={onStay} compact>
-      <p style={{ marginBottom: 'var(--space-4)' }}>{words}</p>
+      <p className={styles.leaveWords}>{words}</p>
       <ModalActions>
         <Button block onClick={onStay}>
           {t('filters.leave.stay')}

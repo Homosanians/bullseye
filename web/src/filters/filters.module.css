@@ -251,6 +251,11 @@
   margin: var(--space-2) 0;
 }
 
+/* On a phone the dialog's buttons stand on a line of their own, clear of its words. */
+.leaveWords {
+  margin-bottom: var(--space-4);
+}
+
 /* No longer so while I looked: its room stays, or the rows would jump under the finger. */
 .filtersHintOver {
   visibility: hidden;
