@@ -6,7 +6,7 @@ import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import type { FilterConditions, SavedFilter } from '../api/types';
-import { AsAdmin } from '../test/asAdmin';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { FilterEditor, newFilterDraft, type FilterEditorHandle } from './FilterEditor';
 
 /*
@@ -66,8 +66,11 @@ function slowly(api: ApiClient) {
   };
 }
 
+/** Somebody who may make filters of their own, and change no public one. */
+const NO_ADMIN = { ...ADMIN_ME, isAdmin: false };
+
 /** The editor as its page shows it: the filter read again after a change. */
-function open(api: ApiClient, filter: SavedFilter) {
+function open(api: ApiClient, filter: SavedFilter, me = ADMIN_ME) {
   const handle = createRef<FilterEditorHandle>();
   const onSavedAs = vi.fn();
   let reread: () => Promise<void> = () => Promise.resolve();
@@ -92,7 +95,7 @@ function open(api: ApiClient, filter: SavedFilter) {
   }
   render(
     <ApiContext value={api}>
-      <AsAdmin>
+      <AsAdmin me={me}>
         <Page />
       </AsAdmin>
     </ApiContext>,
@@ -397,3 +400,39 @@ test('changed again after Save was pressed, the question about leaving stays', a
   });
   expect(gone).not.toHaveBeenCalled();
 });
+
+test.each(['a built-in filter', 'a public filter of an administrator'])(
+  'what I changed of %s is asked about when I close it while my notifications are being saved',
+  async (what) => {
+    const api = server();
+    const builtIn = (await api.listFilters()).filters.find((one) => one.builtIn === 'detections');
+    const filter =
+      what === 'a built-in filter'
+        ? (builtIn as SavedFilter)
+        : await api.createFilter({
+            name: 'At night',
+            visibility: 'public',
+            conditions: objects('person'),
+          });
+    const slow = slowly(api);
+    const { user, leave } = open(slow.api, filter, NO_ADMIN);
+    const notify = await settled();
+    await user.click(await chip('Vehicle'));
+    await user.click(notify);
+    await user.click(save());
+    const gone = leave();
+    await slow.settle();
+    await waitFor(() => {
+      expect(save()).not.toHaveAttribute('aria-busy', 'true');
+    });
+    expect(await api.getMyFilterSubscription(filter.id)).not.toBeNull();
+
+    // Save wrote my notifications alone: the conditions are still only here.
+    expect(gone).not.toHaveBeenCalled();
+    picked('Vehicle');
+    const ask = within(question() as HTMLElement);
+    expect(ask.queryByRole('button', { name: 'Save and continue' })).toBeNull();
+    await user.click(ask.getByRole('button', { name: 'Discard changes' }));
+    expect(gone).toHaveBeenCalledTimes(1);
+  },
+);
