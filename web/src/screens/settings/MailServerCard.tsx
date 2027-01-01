@@ -3,6 +3,7 @@ import { useApi } from '../../api/context';
 import { MAIL_SECURITIES, type MailServer } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { Button, useConfirmation } from '../../components/Button';
+import { changedSince } from '../../components/changedSince';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -138,7 +139,7 @@ export function MailServerCard() {
       });
       // What was typed meanwhile stays, and is still to be saved.
       setSaved(server);
-      setDraft((now) => (now === draft ? server : { ...now, passwordSet: server.passwordSet }));
+      setDraft((now) => changedSince(now, draft, server));
       setPortText((now) => (now === portText ? String(server.port) : now));
       if (passwordEdits.now() === typed) {
         setChangingPassword(false);

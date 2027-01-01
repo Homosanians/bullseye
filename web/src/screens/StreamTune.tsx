@@ -16,6 +16,7 @@ import type {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
+import { changedSince } from '../components/changedSince';
 import { Modal } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -489,8 +490,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
         ),
       };
       setBase(held);
-      // What was typed meanwhile is still to be applied.
-      setDraft((now) => (now === draft ? toDraft(held) : now));
+      // What was typed meanwhile is still to be applied; a value the camera changed by itself is not.
+      setDraft((now) => changedSince(now, draft, toDraft(held)));
       // What the camera holds now is the reading kept for next time. A camera that could not be
       // read back is read again next time, rather than kept as what was asked.
       const kept = readingsOf(api).get(cacheKey);

@@ -4,6 +4,7 @@ import { useApi } from '../../api/context';
 import { MODE_IDS, type ModeId, type ModeSettingValues } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { changedSince } from '../../components/changedSince';
 import { useSaveFailures } from '../../components/saveFailure';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
@@ -91,7 +92,7 @@ export function ModeAutotrackCard() {
     ).then(
       () => {
         // A choice made meanwhile is still to be saved.
-        setEdited((now) => (now === edited ? {} : now));
+        setEdited((now) => changedSince(now, edited, {}));
         setSaving(false);
         failures.succeed(FAILURE);
       },
