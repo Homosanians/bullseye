@@ -14,10 +14,10 @@ import { useSaveFailures } from '../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { filterHref } from '../screens/events/eventsAddress';
-import { pausedUntilWords } from './notifyDraft';
+import { notifyDraftOf, pausedUntilWords } from './notifyDraft';
 import { NoDeviceHint } from './NoDeviceHint';
 import { useFilterFollow } from './useFilterFollow';
-import { useNoDevice } from './useNoDevice';
+import { useNoDevice, type DeviceLack } from './useNoDevice';
 import styles from './ListCard.module.css';
 
 export interface ListCardMember {
@@ -63,11 +63,11 @@ const DELETE = 'delete';
 /** Notify me about the list, switched at once: my subscription to its filter. */
 function FollowSwitch({
   follow,
-  noDevice,
+  lack,
 }: {
   follow: ReturnType<typeof useFilterFollow>;
   /** Its notices go by push, and no device of mine is set up. */
-  noDevice: boolean;
+  lack: DeviceLack | null;
 }) {
   const { t } = useTranslation('core');
   const failures = useSaveFailures();
@@ -100,7 +100,7 @@ function FollowSwitch({
       )}
       {paused !== null && <p className={styles.said}>{paused}</p>}
       {locked && <p className={styles.said}>{t('filters.notify.mayNotLeave')}</p>}
-      {noDevice && <NoDeviceHint />}
+      <NoDeviceHint lack={lack} />
       {failures.announcer}
     </div>
   );
@@ -152,7 +152,10 @@ export function ListCard({
   const deletion = useSaveFailures();
   const follow = useFilterFollow(filterId);
   const hasFilter = filterId !== null && follow.state !== 'gone';
-  const push = useNoDevice(follow.subscription === null ? [] : [follow.subscription]);
+  const mine = follow.subscription;
+  const push = useNoDevice(
+    mine === null ? [] : [{ draft: notifyDraftOf(mine), urgency: mine.urgency }],
+  );
   // What the switch says under it is known: the members are drawn once, in their place.
   const settled = filterId === null || (follow.state !== 'reading' && push.known);
 
@@ -233,9 +236,7 @@ export function ListCard({
             {note !== null && <span>{note}</span>}
           </div>
         )}
-        {filterId !== null && (
-          <FollowSwitch follow={follow} noDevice={follow.on && push.noDevice} />
-        )}
+        {filterId !== null && <FollowSwitch follow={follow} lack={follow.on ? push.lack : null} />}
         {unread !== null ? (
           <LoadFailure {...unread} inline>
             <Unread words={t('listCard.unread')} onRetry={unread.onRetry} />

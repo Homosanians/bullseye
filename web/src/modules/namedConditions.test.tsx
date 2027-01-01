@@ -642,6 +642,7 @@ const DELIVERY = {
   boxTimeZone: 'UTC',
   pausedUntil: null as string | null,
   available: ['push', 'email'],
+  unreachable: [],
 };
 const followedBy = (
   subscription: Partial<typeof FOLLOWED>,

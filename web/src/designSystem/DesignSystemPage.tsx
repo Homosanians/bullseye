@@ -5087,7 +5087,7 @@ function FiltersDoDontPattern() {
         good={
           <div className={styles.doDontSpecimen}>
             <SwitchRow label="Notify me" checked onChange={() => undefined} />
-            <NoDeviceHint />
+            <NoDeviceHint lack={{ reaching: [], over: false }} />
           </div>
         }
         bad={

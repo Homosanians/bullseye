@@ -234,9 +234,11 @@ test('from a draft, Save and continue keeps the filter and goes on; refused, it 
     return screen.findByRole('dialog', { name: 'Leave the filter?' });
   };
   const ask = await leave();
-  expect(within(ask).getAllByRole('button').map((one) => one.textContent)).toEqual(
-    expect.arrayContaining(['Keep editing', 'Discard changes', 'Save and continue']),
-  );
+  expect(
+    within(ask)
+      .getAllByRole('button')
+      .map((one) => one.textContent),
+  ).toEqual(expect.arrayContaining(['Keep editing', 'Discard changes', 'Save and continue']));
   await user.click(within(ask).getByRole('button', { name: 'Save and continue' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -473,26 +475,27 @@ test('a row opened while it is off has the line already, so the switch pressed d
   expect(await within(panel).findByText(WORDS)).toBeInTheDocument();
 });
 
-test('a row that is off is judged by the level its filter goes at', async () => {
-  const { api } = server();
-  await api.putDelivery({
-    channels: { normal: ['email'], important: ['email'], critical: ['push'] },
-  });
-  const { id } = await api.createFilter({
-    name: 'Back gate',
-    visibility: 'public',
-    conditions: { version: 1, all: [] },
-  });
-  show(api, <NotificationsList devices={[]} />);
-  expect(await screen.findByRole('button', { name: /^Back gate/ })).toBeInTheDocument();
-  expect(screen.queryByText(WORDS)).toBeNull();
-  cleanup();
-
-  await api.addFilterRule(id, { kind: 'urgency', params: { level: 'critical' } });
-  show(api, <NotificationsList devices={[]} />);
-  expect(await screen.findByRole('button', { name: /^Back gate/ })).toBeInTheDocument();
-  expect(screen.getByText(WORDS)).toBeInTheDocument();
-});
+test.each([
+  ['normal', 0],
+  ['critical', 1],
+] as const)(
+  'a row that is off is judged by the level its filter goes at: %s',
+  async (level, lines) => {
+    const { api } = server();
+    await api.putDelivery({
+      channels: { normal: ['email'], important: ['email'], critical: ['push'] },
+    });
+    const { id } = await api.createFilter({
+      name: 'Back gate',
+      visibility: 'public',
+      conditions: { version: 1, all: [] },
+    });
+    await api.addFilterRule(id, { kind: 'urgency', params: { level } });
+    show(api, <NotificationsList devices={[]} />);
+    expect(await screen.findByRole('button', { name: /^Back gate/ })).toBeInTheDocument();
+    expect(screen.queryAllByText(WORDS)).toHaveLength(lines);
+  },
+);
 
 test("a camera's Notifications tab says it over its rows", async () => {
   const { api } = server();

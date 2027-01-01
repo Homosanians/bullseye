@@ -22,9 +22,17 @@ interface Store {
   value: MyDevices;
   listeners: Set<() => void>;
   reading: boolean;
+  /** How many lines on screen say that there is none, and what ends their reading again. */
+  watchers: number;
+  unwatch: () => void;
   /** Changed or asked again during a read: its answer may be older, so it is read once more. */
   again: boolean;
 }
+
+/** While a line says that there is none: a phone being set up is in the person's hand now. */
+const WATCH_MS = 30_000;
+
+const nothing = () => undefined;
 
 const UNREAD: MyDevices = { devices: null, failure: null };
 
@@ -39,6 +47,8 @@ function storeOf(api: ApiClient, user: string): Store {
     listeners: new Set<() => void>(),
     reading: false,
     again: false,
+    watchers: 0,
+    unwatch: nothing,
   };
   ofApi.set(user, store);
   return store;
@@ -69,22 +79,57 @@ function read(api: ApiClient, store: Store) {
       settle({ devices, failure: null });
     },
     (error: unknown) => {
-      // A list read before stands: only one never read has nothing to show.
+      // A list read before stands. None does not: one may have been set up since, so it is not known.
       const { devices } = store.value;
-      settle({ devices, failure: devices === null ? { error } : null });
+      settle(
+        devices === null || devices.length === 0
+          ? { devices: null, failure: { error } }
+          : { devices, failure: null },
+      );
     },
   );
 }
 
-const nothing = () => undefined;
+/** Read for a page that opens: none, or a refusal, from the page before is not shown as true meanwhile. */
+function readAfresh(api: ApiClient, store: Store) {
+  if (store.value.devices === null || store.value.devices.length === 0) store.value = UNREAD;
+  read(api, store);
+}
+
+/**
+ * Reads again when the page comes back into view and every `WATCH_MS`, while anything on screen says
+ * that I have no device: one set up on a phone meanwhile makes it untrue.
+ */
+function watch(api: ApiClient, store: Store): () => void {
+  store.watchers += 1;
+  if (store.watchers === 1) {
+    const readAgain = () => {
+      if (document.visibilityState !== 'hidden' && !store.reading) read(api, store);
+    };
+    const timer = setInterval(readAgain, WATCH_MS);
+    document.addEventListener('visibilitychange', readAgain);
+    window.addEventListener('focus', readAgain);
+    store.unwatch = () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', readAgain);
+      window.removeEventListener('focus', readAgain);
+    };
+  }
+  return () => {
+    store.watchers -= 1;
+    if (store.watchers === 0) store.unwatch();
+  };
+}
 
 /**
  * My devices, and the ways Preferences keeps them: `change` after a write took (a list not known is
- * read instead), `reload` after something the server may have changed.
+ * read instead), `reload` after something the server may have changed, `watchNone` while a line on
+ * screen says that there is none.
  */
 export function useMyDevices(): MyDevices & {
   change: (next: (devices: readonly PushDevice[]) => readonly PushDevice[]) => void;
   reload: () => void;
+  watchNone: () => () => void;
 } {
   const api = useContext(ApiContext);
   const user = usePermissions().me?.id ?? '';
@@ -93,7 +138,7 @@ export function useMyDevices(): MyDevices & {
     (onChange: () => void) => {
       if (api === null || store === null) return nothing;
       store.listeners.add(onChange);
-      if (store.listeners.size === 1 && !store.reading) read(api, store);
+      if (store.listeners.size === 1 && !store.reading) readAfresh(api, store);
       return () => {
         store.listeners.delete(onChange);
       };
@@ -113,5 +158,9 @@ export function useMyDevices(): MyDevices & {
     },
     [api, store],
   );
-  return { ...value, change, reload };
+  const watchNone = useCallback(
+    () => (api === null || store === null ? nothing : watch(api, store)),
+    [api, store],
+  );
+  return { ...value, change, reload, watchNone };
 }

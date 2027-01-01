@@ -11,11 +11,9 @@ import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
-import { useMyDevices } from '../push/myDevices';
 import { useNow } from '../screens/useNow';
 import { NoDeviceHint } from './NoDeviceHint';
 import {
-  channelsOf,
   NEW_NOTIFY,
   notifyDraftOf,
   sameNotify,
@@ -26,7 +24,7 @@ import {
 } from './notifyDraft';
 import { errorsByPath, fieldErrorsOf } from './problems';
 import { SubscriptionFields } from './SubscriptionFields';
-import { useDeliveryRead } from './useDelivery';
+import { useNoDevice } from './useNoDevice';
 import styles from './filters.module.css';
 
 /** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
@@ -161,10 +159,6 @@ export function useThen({
   const { me } = usePermissions();
   const mine = useMySubscription(filterId);
   const audience = useAudience(filterId, others);
-  const delivery = useDeliveryRead(true);
-  const myDevices = useMyDevices();
-  const noDevice = myDevices.devices?.length === 0;
-  const devicesRead = myDevices.devices !== null || myDevices.failure !== null;
   // A pause ends, and one chosen for some hours counts from the save: by the minute is enough.
   const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -180,6 +174,9 @@ export function useThen({
     : null;
   const [notifyHeld, setNotifyHeld] = useState(started);
   const notify = notifyHeld?.key === notifyKey ? notifyHeld : notifyBase;
+  const push = useNoDevice(notify.on ? [{ draft: notify.draft, urgency: mine.urgency }] : [], {
+    always: true,
+  });
   const notifyDirty =
     mine.loaded &&
     (notify.on !== notifyBase.on || (notify.on && !sameNotify(notify.draft, notifyBase.draft)));
@@ -261,15 +258,15 @@ export function useThen({
     ? null
     : !notify.on
       ? 'off'
-      : delivery.settings === null
+      : push.delivery === null
         ? null
         : tellingOf(
             {
               draft: notify.draft,
               pausedUntil: mine.subscription?.pausedUntil ?? null,
               urgency: mine.urgency,
-              delivery: delivery.settings,
-              noDevice,
+              delivery: push.delivery,
+              noDevice: push.none,
             },
             now,
           );
@@ -277,20 +274,16 @@ export function useThen({
   return {
     me,
     mine,
-    delivery: delivery.settings,
+    delivery: push.delivery,
     /** What comes to me of its matches, and whether that is read (or refused). */
     telling: {
       tells: telling,
-      read: mine.failed || (mine.loaded && (!notify.on || (delivery.read && devicesRead))),
+      read: mine.failed || (mine.loaded && (!notify.on || (push.deliveryRead && push.known))),
     },
     /** Notify me as it stands goes by push, and no device of mine is set up (`NoDeviceHint`). */
-    noDevice:
-      noDevice &&
-      notify.on &&
-      delivery.settings !== null &&
-      channelsOf(notify.draft, mine.urgency, delivery.settings).includes('push'),
+    lack: push.lack,
     /** All that Notify me's card shows is read or refused, so that it is drawn once and whole. */
-    settled: (mine.loaded || mine.failed) && delivery.read && devicesRead,
+    settled: (mine.loaded || mine.failed) && push.deliveryRead && push.known,
     notify,
     setNotify: (next: Omit<NotifyHeld, 'key'>) => {
       setNotifyHeld({ key: notifyKey, ...next });
@@ -356,11 +349,7 @@ export function NotifyMeGroup({
         />
       }
     >
-      {then.noDevice && (
-        <div className={styles.filtersHint}>
-          <NoDeviceHint onLeave={onLeave} />
-        </div>
-      )}
+      <NoDeviceHint lack={then.lack} onLeave={onLeave} className={styles.filtersHint} />
       {notify.on && (
         <SubscriptionFields
           draft={notify.draft}

@@ -27,6 +27,7 @@ import { useNoDevice } from '../../filters/useNoDevice';
 import { filterHref } from './eventsAddress';
 import {
   activityText,
+  goingOf,
   isPaused,
   LEVEL_NAMES,
   systemTriggerOf,
@@ -115,7 +116,7 @@ export function NotificationPanel({
   const editable = systemTriggerOf(filter) === null;
   const locked = subscription !== null && !subscription.mayLeave;
   // Said of a row that is off too: the line stands over the switch, which must not move when pressed.
-  const push = useNoDevice(subscription === null ? [] : [subscription], { orNew: true });
+  const push = useNoDevice([goingOf(row)]);
 
   useEffect(() => {
     let live = true;
@@ -198,7 +199,7 @@ export function NotificationPanel({
       <div className={tab.panel}>
         <p className={tab.panelActivity}>{activityText(row.activity, now)}</p>
         {/* Docked, the list beside it says so already. */}
-        {!docks && push.noDevice && <NoDeviceHint />}
+        {!docks && <NoDeviceHint lack={push.lack} />}
         <ul className={tab.list} aria-label="How it notifies me">
           <li className={tab.item}>
             <SwitchRow

@@ -30,6 +30,7 @@ import { NoDeviceHint } from '../../filters/NoDeviceHint';
 import { refusalWords } from '../../filters/problems';
 import { useNoDevice } from '../../filters/useNoDevice';
 import {
+  goingOf,
   lastFiredText,
   valueText,
   type BoxTrigger,
@@ -135,8 +136,8 @@ export function useMyNotices() {
  * notices' icon tile, the name in plain words, the urgency (and an override's channels) under it,
  * when it last fired and the switch. `more` adds to the line under the name ("2 others
  * subscribed"); a press on the name opens the row (`onOpen`). Over them, once, that no device of
- * mine is set up while a row that is on goes by push, or with none on one turned on would: so the
- * first switch pressed does not move. They are drawn once that is known, never pushed down by it.
+ * mine is set up while a row that is on goes by push, or with none on one turned on would, by its
+ * filter's urgency: so the first switch pressed does not move. They are drawn once that is known, never pushed down by it.
  */
 export function NoticeGroups({
   rows,
@@ -155,10 +156,8 @@ export function NoticeGroups({
   more?: (row: NoticeRow) => string | null;
 }) {
   const { t } = useTranslation('core');
-  const push = useNoDevice(
-    rows.flatMap((row) => row.subscription ?? []),
-    { orNew: true },
-  );
+  const on = rows.filter((row) => row.subscription !== null);
+  const push = useNoDevice((on.length > 0 ? on : rows).map(goingOf));
   if (rows.length === 0 || !push.known) return null;
   const drawn = groups.map((group) => (
     <div key={group.key} className={tab.group}>
@@ -200,7 +199,7 @@ export function NoticeGroups({
   ));
   return (
     <>
-      {push.noDevice && <NoDeviceHint />}
+      <NoDeviceHint lack={push.lack} />
       {drawn}
     </>
   );

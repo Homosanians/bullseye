@@ -60,7 +60,12 @@ function Section({
   return (
     <section aria-labelledby={id} className={styles.section}>
       <div className={styles.sectionHead}>
-        <h2 id={id} ref={heading} tabIndex={-1} className={styles.sectionTitle}>
+        <h2
+          id={id}
+          ref={heading}
+          tabIndex={heading == null ? undefined : -1}
+          className={styles.sectionTitle}
+        >
           <Icon icon={icon} size="sm" />
           {title}
         </h2>

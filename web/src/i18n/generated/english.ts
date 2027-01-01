@@ -176,8 +176,12 @@ export const english = {
     },
     filters: {
       leave: {
+        title: 'Leave the filter?',
         zones: "Drawing zones opens the camera's page. The changes to this filter are not saved.",
         page: 'This opens another page. The changes to this filter are not saved.',
+        stay: 'Keep editing',
+        discard: 'Discard changes',
+        save: 'Save and continue',
       },
       onList: {
         title: 'On a list',
@@ -211,6 +215,7 @@ export const english = {
         notNotifies: 'Does not notify me.',
         noChannel: 'Does not notify me: no channel is on.',
         noDevice: 'Does not notify me: no device is set up.',
+        notSetUp: 'Does not notify me. {channel} is not set up.',
         paused: 'Paused until {until}.',
         not: 'not {what}',
         or: '{first} or {last}',
@@ -322,18 +327,20 @@ export const english = {
     },
     noDevice: {
       words: 'None of your devices gets notifications.',
+      othersReach:
+        '{count, plural, one {{channels} reaches you.} other {{channels} reach you.}} None of your devices gets notifications.',
       link: 'Set up a device',
     },
     moduleCameras: {
-      none: '{module} is on for none of the cameras, so nothing new comes.',
-      some: '{module} is on for {cameras} only.',
-      allBut: '{module} is on for every camera but {cameras}.',
-      count: '{module} is on for {on, number} of {all, number} cameras.',
+      none: 'On for none of the cameras, so nothing new comes.',
+      some: 'On for {cameras} only.',
+      allBut: 'On for every camera but {cameras}.',
+      count: 'On for {on, number} of {all, number} cameras.',
       choose: 'Choose cameras',
-      see: 'You see what {module} finds on {cameras}.',
+      see: 'You see what it finds on {cameras}.',
       seeCount:
-        '{count, plural, one {You see what {module} finds on # camera.} other {You see what {module} finds on # cameras.}}',
-      seeNone: '{module} is on for none of the cameras whose recordings you may watch.',
+        '{count, plural, one {You see what it finds on # camera.} other {You see what it finds on # cameras.}}',
+      seeNone: 'On for none of the cameras whose recordings you may watch.',
       askAdministrator: 'An administrator chooses the cameras.',
     },
     listCard: {

@@ -247,7 +247,12 @@
 
 /* A hint among a card's rows, which bring their own room: as much over it as under it. */
 .filtersHint {
-  padding: var(--space-2) 0;
+  margin: var(--space-2) 0;
+}
+
+/* No longer so while I looked: its room stays, or the rows would jump under the finger. */
+.filtersHintOver {
+  visibility: hidden;
 }
 
 /* Last in its pane (a dialog, the middle column), its foot ends where the pane does. */

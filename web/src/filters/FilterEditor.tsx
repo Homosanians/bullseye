@@ -1,5 +1,13 @@
 import { Lock, Shapes, Users } from 'lucide-react';
-import { Suspense, useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -18,7 +26,7 @@ import {
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { CheckboxTree } from '../components/CheckboxTree';
-import { ConfirmAction, ConfirmDialog } from '../components/ConfirmDialog';
+import { ConfirmAction } from '../components/ConfirmDialog';
 import { DurationField, formatDuration } from '../components/DurationField';
 import { EmptyState } from '../components/EmptyState';
 import { Groups, Section } from '../components/Grouping';
@@ -93,6 +101,7 @@ import {
 } from './places';
 import { FilterSentence } from './FilterSentence';
 import { FilterRules } from './FilterRules';
+import { LeaveFilter } from './LeaveFilter';
 import { NotifyMeGroup, NotifyOthersGroup, ThenRefused, useThen } from './NotifyMe';
 import {
   SWITCH_OVER_DETAIL,
@@ -330,6 +339,8 @@ export function FilterEditor({
   // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
   // it opens, in words, and the way there.
   const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
+  // The question whose Save and continue is running; null once the person chose to stay meanwhile.
+  const goingOn = useRef<(() => void) | null>(null);
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -459,8 +470,11 @@ export function FilterEditor({
     } else refusals.fail('save', 'The filter', refusalWords(failure));
   };
 
-  /** The one Save: the filter first, then my notifications (and who else it notifies). */
-  const save = async () => {
+  /**
+   * The one Save: the filter first, then my notifications (and who else it notifies). Whether all of it
+   * was saved; `stays` says at the end whether the page then shows a filter just made.
+   */
+  const save = async (stays: () => boolean = () => true): Promise<boolean> => {
     setBusy(true);
     setErrors(new Map());
     setFieldErrors(new Map());
@@ -490,8 +504,8 @@ export function FilterEditor({
           onChanged();
         }
         await then.save(made.id);
-        onSavedAs(made);
-        return;
+        if (stays()) onSavedAs(made);
+        return true;
       }
       if (writable && filterDirty) {
         await api.updateFilter(filter.id, {
@@ -507,10 +521,12 @@ export function FilterEditor({
       }
       if (then.dirty) await then.save(filter.id);
       if (writable && filterDirty) onChanged();
+      return true;
     } catch (failure) {
       if (failure instanceof ThenRefused)
         refusals.fail('save', 'The filter', 'Some fields need a change.');
       else failed(failure);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -541,6 +557,16 @@ export function FilterEditor({
   const leave = (words: string, go: () => void) => {
     if (dirty) setLeaving({ words, go });
     else go();
+  };
+  // Conditions I may not write would be left behind by a Save of my notifications alone.
+  const savesAll = saveable && (writable || !filterDirty);
+  const saveAndGo = async (go: () => void) => {
+    goingOn.current = go;
+    const saved = await save(() => goingOn.current !== go);
+    if (goingOn.current !== go) return;
+    goingOn.current = null;
+    setLeaving(null);
+    if (saved) go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -1249,23 +1275,27 @@ export function FilterEditor({
         </Modal>
       )}
       {leaving !== null && (
-        <ConfirmDialog
-          title="Leave the filter?"
-          confirmLabel="Discard changes"
-          cancelLabel="Keep editing"
-          destructive
-          onCancel={() => {
-            setLeaving(null);
-          }}
-          onConfirm={() => {
+        <LeaveFilter
+          words={leaving.words}
+          saving={busy}
+          onSave={
+            savesAll
+              ? () => {
+                  void saveAndGo(leaving.go);
+                }
+              : null
+          }
+          onDiscard={() => {
             const { go } = leaving;
             setLeaving(null);
             discard();
             go();
           }}
-        >
-          {leaving.words}
-        </ConfirmDialog>
+          onStay={() => {
+            goingOn.current = null;
+            setLeaving(null);
+          }}
+        />
       )}
       {savingAs && copy !== null && (
         <SaveAsDialog

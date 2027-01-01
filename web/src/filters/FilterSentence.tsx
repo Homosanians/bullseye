@@ -6,6 +6,7 @@ import type { ModuleConditionWords } from '../modules/conditions';
 import { filterSummary, type SummaryNames } from './conditionWords';
 import { sourceName } from './FilterFields';
 import { untilWords, type Telling } from './notifyDraft';
+import { channelName } from './urgencyWords';
 import styles from './filters.module.css';
 
 export interface FilterSentenceProps {
@@ -231,6 +232,8 @@ export function FilterSentence(props: FilterSentenceProps) {
     if (all !== null && !unread && findsNoOne(all, thingName)) return null;
     if (notifies === 'on') return t('filters.sentence.notifies');
     if (notifies === 'noDevice') return t('filters.sentence.noDevice');
+    if (typeof notifies === 'object' && 'notSetUp' in notifies)
+      return t('filters.sentence.notSetUp', { channel: channelName(t, notifies.notSetUp) });
     return notifies === 'noChannel'
       ? t('filters.sentence.noChannel')
       : t('filters.sentence.paused', { until: untilWords(notifies.pausedUntil) });

@@ -1,35 +1,71 @@
-import type { FilterSubscription } from '../api/types';
+import { useEffect, useState } from 'react';
+import type { DeliverySettings, NoticeLevel } from '../api/types';
 import { useMyDevices } from '../push/myDevices';
-import { channelsOf, NEW_NOTIFY, notifyDraftOf } from './notifyDraft';
+import { reachOf, type NotifyDraft } from './notifyDraft';
 import { useDeliveryRead } from './useDelivery';
 
+/** Notices that come, or would: how I am told of a filter, and the filter's urgency. */
+export interface Going {
+  draft: NotifyDraft;
+  urgency: NoticeLevel;
+}
+
+/** What `NoDeviceHint` says: no device of mine gets push, and what reaches me all the same. */
+export interface DeviceLack {
+  /** The channels that do reach me; empty where a notice would reach me by nothing. */
+  reaching: readonly string[];
+  /** Said while I looked and no longer so: its room is kept, so that nothing under it jumps. */
+  over: boolean;
+}
+
 /**
- * Whether these subscriptions of mine go by push while no device of mine is set up, so that
- * `NoDeviceHint` is due. `known` is false only while it is being read; what could not be read is
- * known to have nothing to say. My channels are asked only once there is no device.
+ * Whether these notices of mine go by push while no device of mine is set up, so that `NoDeviceHint`
+ * is due. `known` is false only while it is being read; what could not be read is known to have
+ * nothing to say. While it is due my devices are read again, as one may be set up elsewhere.
  */
 export function useNoDevice(
-  subscriptions: readonly FilterSubscription[],
+  goings: readonly Going[],
   {
-    orNew = false,
+    always = false,
   }: {
-    /** With none of them on, whether one turned on here would go by push. */
-    orNew?: boolean;
+    /** Reads my channels for the caller too, not only once there is no device. */
+    always?: boolean;
   } = {},
-): { known: boolean; noDevice: boolean } {
-  const { devices, failure } = useMyDevices();
+): {
+  known: boolean;
+  lack: DeviceLack | null;
+  none: boolean;
+  delivery: DeliverySettings | null;
+  deliveryRead: boolean;
+} {
+  const { devices, failure, watchNone } = useMyDevices();
   const none = devices?.length === 0;
-  const delivery = useDeliveryRead(none);
-  const settings = delivery.settings;
+  const { settings, read } = useDeliveryRead(always || none);
   const byPush =
-    settings !== null &&
-    (subscriptions.length === 0
-      ? orNew && channelsOf(NEW_NOTIFY, 'normal', settings).includes('push')
-      : subscriptions.some((one) =>
-          channelsOf(notifyDraftOf(one), one.urgency, settings).includes('push'),
-        ));
+    settings === null
+      ? []
+      : goings
+          .map(({ draft, urgency }) => reachOf(draft, urgency, settings, none))
+          .filter(({ on }) => on.includes('push'));
+  const due = none && byPush.length > 0;
+  const [said, setSaid] = useState(false);
+  // What I change myself takes the line away with its room; what changed elsewhere leaves the room.
+  const keeps = due || (said && byPush.length > 0);
+  if (said !== keeps) setSaid(keeps);
+
+  useEffect(() => (due ? watchNone() : undefined), [due, watchNone]);
+
+  const others = byPush.map(({ reaching }) => reaching.filter((one) => one !== 'push'));
   return {
-    known: failure !== null || (devices !== null && (!none || delivery.read)),
-    noDevice: none && byPush,
+    known: failure !== null || (devices !== null && (!none || read)),
+    lack: keeps
+      ? {
+          reaching: others.some((one) => one.length === 0) ? [] : [...new Set(others.flat())],
+          over: !due,
+        }
+      : null,
+    none,
+    delivery: settings,
+    deliveryRead: read,
   };
 }

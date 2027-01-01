@@ -69,7 +69,9 @@ const names = async (api: ApiClient) =>
 
 test('on for some cameras, the page names them and leads to where they are chosen', async () => {
   open(await server(['gate', 'yard']));
-  expect(await screen.findByRole('note')).toHaveTextContent('On for Gate and Yard only. Choose cameras');
+  expect(await screen.findByRole('note')).toHaveTextContent(
+    'On for Gate and Yard only. Choose cameras',
+  );
   expect(screen.getByRole('link', { name: 'Choose cameras' })).toHaveAttribute(
     'href',
     '#/settings/intelligence/plates',
@@ -102,7 +104,7 @@ test('on for every camera, the page says nothing of them', async () => {
   cleanup();
 
   await api.updateCameraSettings('porch', { values: { [ON]: true } });
-  open(api);
+  open({ ...api });
   await pageDrawn();
   expect(note()).toBeNull();
 });
@@ -127,7 +129,10 @@ test('the line names only cameras of the list the user gets', async () => {
 
 test('names that would take more than two lines on a phone are a count', async () => {
   const api = await server(['gate', 'yard', 'hall']);
-  const long = (await names(api)).map((one) => ({ ...one, name: `${one.name} by the long north wall` }));
+  const long = (await names(api)).map((one) => ({
+    ...one,
+    name: `${one.name} by the long north wall`,
+  }));
   open({ ...api, listDevices: () => Promise.resolve(long) });
   expect(await screen.findByRole('note')).toHaveTextContent(
     `On for 3 of ${String(long.length)} cameras. Choose cameras`,

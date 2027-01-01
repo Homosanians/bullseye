@@ -2323,6 +2323,12 @@ export interface PreferencesRequest {
   language?: string;
 }
 
+/** A channel that cannot reach me now, and why in the server's plain words. */
+export interface UnreachableChannel {
+  channel: string;
+  reason: string;
+}
+
 export interface DeliverySettings {
   channels: DeliveryChannels;
   quietHours: WeekSchedule | null;
@@ -2331,6 +2337,8 @@ export interface DeliverySettings {
   pausedUntil: string | null;
   /** Every channel the box sends by, in the grid's order: push, email, then any added later. */
   available: string[];
+  /** Those of `available` that cannot reach me now: no device, no mail server, no address. */
+  unreachable: UnreachableChannel[];
 }
 export interface DeliverySettingsRequest {
   channels?: Partial<DeliveryChannels>;
@@ -4872,6 +4880,8 @@ export interface SavedFilter {
    * the module's, with the list it came with; what it lets through and whom it tells are set as on any filter.
    */
   module?: string | null;
+  /** Add-only, in the list only: the level its notices go at, which a new subscription follows. */
+  urgency?: NoticeLevel | null;
 }
 /** One group of the filter lists: drawn in `order`, then by `id`. */
 export interface FilterListGroup {

@@ -16,8 +16,18 @@ interface Camera {
   name: string;
 }
 
-/** More names than this are a count: the line stays one to read at a glance. */
-const NAMES_MAX = 6;
+/**
+ * What two lines of a note hold on a 375 px phone, in letters of Latin width, wide names allowed for.
+ * A line that would be longer says how many cameras, never their names.
+ */
+const TWO_LINES = 110;
+
+/** A Chinese, Japanese or Korean letter takes the room of two. */
+const roomOf = (words: string) =>
+  Array.from(words).reduce(
+    (room, letter) => room + ((letter.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1),
+    0,
+  );
 
 /** The cameras as last read, so that the next module page opened is drawn whole at once. */
 const lastRead = new WeakMap<ApiClient, readonly Camera[]>();
@@ -60,19 +70,24 @@ function CamerasNote({ module, cameras }: { module: ModuleInfo; cameras: readonl
     new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
       some.map(({ name }) => name),
     );
-  const name = module.name;
+  /** The names where the whole line, its end included, fits; else the count. */
+  const fitting = (names: string, count: string, end: string) =>
+    roomOf(`${names} ${end}`) <= TWO_LINES ? names : count;
 
   // Anyone else is told only of the cameras whose recordings they may play back, so what is left
   // out may be on all the same: it is said of what they see, never of the module.
   if (!isAdmin) {
+    const ask = t('moduleCameras.askAdministrator');
     return (
       <SettingNote>
         {on.length === 0
-          ? t('moduleCameras.seeNone', { module: name })
-          : on.length > NAMES_MAX
-            ? t('moduleCameras.seeCount', { module: name, count: on.length })
-            : t('moduleCameras.see', { module: name, cameras: named(on) })}{' '}
-        {t('moduleCameras.askAdministrator')}
+          ? t('moduleCameras.seeNone')
+          : fitting(
+              t('moduleCameras.see', { cameras: named(on) }),
+              t('moduleCameras.seeCount', { count: on.length }),
+              ask,
+            )}{' '}
+        {ask}
       </SettingNote>
     );
   }
@@ -84,18 +99,20 @@ function CamerasNote({ module, cameras }: { module: ModuleInfo; cameras: readonl
   if (on.length === 0) {
     return (
       <Callout tone="warning" action={choose}>
-        {t('moduleCameras.none', { module: name })}
+        {t('moduleCameras.none')}
       </Callout>
     );
   }
   const off = cameras.filter((camera) => !on.includes(camera));
   return (
     <SettingNote>
-      {Math.min(on.length, off.length) > NAMES_MAX
-        ? t('moduleCameras.count', { module: name, on: on.length, all: cameras.length })
-        : on.length <= off.length
-          ? t('moduleCameras.some', { module: name, cameras: named(on) })
-          : t('moduleCameras.allBut', { module: name, cameras: named(off) })}{' '}
+      {fitting(
+        on.length <= off.length
+          ? t('moduleCameras.some', { cameras: named(on) })
+          : t('moduleCameras.allBut', { cameras: named(off) }),
+        t('moduleCameras.count', { on: on.length, all: cameras.length }),
+        t('moduleCameras.choose'),
+      )}{' '}
       {choose}
     </SettingNote>
   );
@@ -124,7 +141,7 @@ export function ModulePage({
   return (
     <>
       {cameras !== null && cameras.some(({ id: one }) => !module.onCameras.includes(one)) && (
-        <div className={styles.note}>
+        <div role="note" className={styles.note}>
           <CamerasNote module={module} cameras={cameras} />
         </div>
       )}

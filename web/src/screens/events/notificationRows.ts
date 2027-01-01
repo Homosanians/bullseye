@@ -12,6 +12,8 @@ import {
 } from '../../api/types';
 import { cameraPartWords, CAMERA_SOURCES, kindLabel, plainWords } from '../../events/eventWords';
 import { CORE_GROUPS, filterSections, groupOf } from '../../filters/filterGroups';
+import { notifyDraftOf } from '../../filters/notifyDraft';
+import type { Going } from '../../filters/useNoDevice';
 import { english } from '../../i18n/generated/english';
 import { formatClock } from '../../time/boxTime';
 
@@ -174,6 +176,12 @@ export interface NoticeRow {
   subscription: FilterSubscription | null;
   activity: SubscriptionActivity | undefined;
 }
+
+/** How the row tells me, or would once it is turned on: as its filter's urgency says. */
+export const goingOf = ({ filter, subscription }: NoticeRow): Going => ({
+  draft: notifyDraftOf(subscription),
+  urgency: subscription?.urgency ?? filter.urgency ?? 'normal',
+});
 
 /** A group of rows under its heading. */
 export interface RowGroup {
