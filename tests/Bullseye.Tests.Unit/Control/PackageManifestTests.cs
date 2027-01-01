@@ -431,6 +431,21 @@ public class PackageManifestTests
         Assert.Equal(mixed, PackageManifestReader.ReadWritten(written));
     }
 
+    [Fact]
+    public void A_manifest_saved_with_a_byte_order_mark_is_read_like_any_other()
+    {
+        byte[] plain = Encoding.UTF8.GetBytes(Example);
+        byte[] marked = [.. Encoding.UTF8.Preamble, .. plain];
+
+        (PackageManifest? manifest, IReadOnlyList<FieldError> errors) = PackageManifestReader.Read(marked, new HashSet<string>());
+
+        Assert.Empty(errors);
+        Assert.Equal(Good(Example), manifest);
+
+        // One mark, and only at the beginning.
+        Assert.Null(PackageManifestReader.Read([.. Encoding.UTF8.Preamble, .. marked], new HashSet<string>()).Manifest);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]

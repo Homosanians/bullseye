@@ -41,7 +41,8 @@ public sealed class AddedModuleStoreTests : IDisposable
     {
         _database = ControlDatabase.Open(DatabasePath);
         _accounts = new AccountStore(_database, _time, _meter, 1_000);
-        _modules = new AddedModuleStore(_database, _time, _audit);
+        long last = 0;
+        _modules = new AddedModuleStore(_database, _time, _audit, numbers: () => ++last);
         _ann = Admin("Ann");
     }
 
@@ -117,10 +118,10 @@ public sealed class AddedModuleStoreTests : IDisposable
         string next = _modules.NewKey(made.Number, ben);
 
         Assert.Null(_modules.FindByKey(former, _time.GetUtcNow()));
-        AddedModule found = Used(next, _time.GetUtcNow())!;
+        var found = Used(next, _time.GetUtcNow())!;
         Assert.Equal((made.Number, TokenRights.Read, true), (found.Number, found.Rights, found.Allowed));
         Assert.Null(found.Cameras);
-        Assert.Equal("Ann", found.CreatedByName);
+        Assert.Equal("Ann", Assert.Single(_modules.List()).CreatedByName);
 
         // The former key was used seconds before, and this one's first use is still its own: it does not end as unused.
         Assert.Equal(new ModuleKeyFacts(ben.Id, "Ben", Start.AddSeconds(10), Start.AddSeconds(10), null), found.Key);
@@ -220,7 +221,7 @@ public sealed class AddedModuleStoreTests : IDisposable
             Assert.NotNull(Used(former, Start));
         }
 
-        AddedModule found = _modules.FindByKey(former, Start)!;
+        var found = _modules.FindByKey(former, Start)!;
         string next = _modules.NewKey(made.Number, ben);
 
         Assert.Null(_modules.Use(found, former, Start));
@@ -246,6 +247,105 @@ public sealed class AddedModuleStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_settings_database_put_back_from_before_a_module_does_not_give_its_number_again()
+    {
+        // The events of a module are kept in another database, which is not put back with this one: the next module would own them.
+        using var apart = new TempDirectory();
+        string path = Path.Combine(apart.Path, ControlDatabase.FileName);
+        long AddOne(string name)
+        {
+            using ControlDatabase database = ControlDatabase.Open(path);
+            var accounts = new AccountStore(database, _time, _meter, 1_000);
+            UserRecord by = accounts.CreateUser(new NewUser(name, null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));
+            return new AddedModuleStore(database, _time, _audit).Add(by).Module.Number;
+        }
+
+        using (ControlDatabase.Open(path))
+        {
+        }
+
+        SqliteConnection.ClearAllPools();
+        byte[] before = File.ReadAllBytes(path);
+        long first = AddOne("Ann");
+        SqliteConnection.ClearAllPools();
+        foreach (string file in Directory.GetFiles(apart.Path))
+        {
+            File.Delete(file);
+        }
+
+        File.WriteAllBytes(path, before);
+
+        Assert.NotEqual(first, AddOne("Ben"));
+    }
+
+    [Fact]
+    public void A_number_that_is_taken_is_drawn_again_and_the_list_goes_by_when_each_was_added()
+    {
+        var drawn = new Queue<long>([9, 9, 5, 9, 5, 7]);
+        var modules = new AddedModuleStore(_database, _time, _audit, numbers: drawn.Dequeue);
+
+        Assert.Equal(9, modules.Add(_ann).Module.Number);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(5, modules.Add(_ann).Module.Number);
+        modules.Change(5, module => module with { Stage = ModuleStage.Remains });
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(7, modules.Add(_ann).Module.Number);
+
+        Assert.Equal([9, 5, 7], modules.List().Select(module => module.Number));
+    }
+
+    [Fact]
+    public void A_number_is_one_the_web_app_can_read()
+    {
+        const long Largest = 9_007_199_254_740_991;
+        var modules = new AddedModuleStore(_database, _time, _audit);
+
+        long[] numbers = [.. Enumerable.Range(0, AddedModuleStore.Most).Select(_ => modules.Add(_ann).Module.Number)];
+
+        Assert.All(numbers, number => Assert.InRange(number, 1, Largest));
+        Assert.Contains(numbers, number => number > int.MaxValue);
+        Assert.Throws<SqliteException>(() => Run($"UPDATE added_modules SET number = {Largest + 1} WHERE number = {numbers[0]};"));
+    }
+
+    [Fact]
+    public void To_let_a_module_in_what_it_says_of_itself_is_not_read_but_for_its_name()
+    {
+        var logs = new CapturedLogs();
+        var modules = new AddedModuleStore(_database, _time, _audit, logs.CreateLogger("test"));
+        (AddedModule made, string key) = modules.Add(_ann);
+        modules.Change(made.Number, module => module with { Manifest = Manifest(), Ordinal = 2 });
+        Assert.Equal("Door contact 2", ProgramCaller.Of(modules.FindByKey(key, Start)!).Name);
+
+        // Each would be told of in the log by whoever reads it.
+        Run("UPDATE added_modules SET manifest = '{\"name\":{\"en\":\"Door contact\"}}', asked = 'not json', old_kinds = '[1]', counted_day = 'some day';");
+        var found = modules.Use(modules.FindByKey(key, Start)!, key, Start)!;
+        found = modules.Use(found, key, Start)!;
+
+        Assert.Equal("Door contact 2", ProgramCaller.Of(found).Name);
+        Assert.Empty(logs.Lines);
+        modules.List();
+        Assert.Equal(4, logs.Lines.Count);
+    }
+
+    [Fact]
+    public void A_key_known_to_have_ended_is_refused_without_a_write()
+    {
+        (_, string key) = _modules.Add(_ann);
+        _time.Advance(TimeSpan.FromDays(1));
+        DateTimeOffset now = _time.GetUtcNow();
+        Assert.Null(_modules.FindByKey(key, now));
+
+        // Nobody else can write while this one does, and whoever waits to write waits here.
+        bool answered = _database.Write((_, _) =>
+        {
+            var asking = Task.Run(() => _modules.FindByKey(key, now));
+            return Task.WaitAny([asking], TimeSpan.FromSeconds(5)) == 0;
+        });
+
+        Assert.True(answered, "the refusal waited for a write");
+    }
+
+    [Fact]
     public void Two_modules_of_one_id_live_side_by_side()
     {
         (AddedModule first, string one) = _modules.Add(_ann);
@@ -254,8 +354,9 @@ public sealed class AddedModuleStoreTests : IDisposable
         _modules.Change(first.Number, module => module with { Manifest = manifest, Ordinal = 1, Rights = TokenRights.SendEvents });
         _modules.Change(second.Number, module => module with { Manifest = manifest, Ordinal = 2 });
 
-        AddedModule a = _modules.FindByKey(one, Start)!;
-        AddedModule b = _modules.FindByKey(two, Start)!;
+        Assert.Equal((first.Number, second.Number), (_modules.FindByKey(one, Start)!.Number, _modules.FindByKey(two, Start)!.Number));
+        AddedModule a = _modules.List()[0];
+        AddedModule b = _modules.List()[1];
 
         Assert.Equal(manifest, a.Manifest);
         Assert.Equal(manifest, b.Manifest);
@@ -457,7 +558,10 @@ public sealed class AddedModuleStoreTests : IDisposable
         Assert.Equal([good.Number, bad.Number], listed.Select(module => module.Number));
         Assert.Equal(Manifest(), listed[0].Manifest);
         Assert.NotNull(_modules.FindByKey(goodKey, Start));
-        AddedModule found = _modules.FindByKey(badKey, Start)!;
+        var asking = _modules.FindByKey(badKey, Start)!;
+        AddedModule found = listed[1];
+        Assert.Equal(found.Rights, asking.Rights);
+        Assert.Equal(found.Cameras, asking.Cameras);
         Assert.Equal((column != "manifest", column != "asked", column != "counted_day"), (found.Manifest is not null, found.Asked is not null, found.CountedDay is not null));
         Assert.Equal(column == "old_kinds" ? 0 : 1, found.OldKinds.Count);
         Assert.Equal(column == "rights" ? TokenRights.None : TokenRights.Read, found.Rights);

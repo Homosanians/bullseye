@@ -22,10 +22,12 @@ public sealed class NotAnAdministratorException() : Exception("Only an active ad
 /// record's, so a new key changes nothing else. Nothing is cached: a key that ended is refused at the next request. What no longer reads in a
 /// row is as if it were not there and opens nothing; the rest of that module, and every other one, goes on.
 /// </summary>
-public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time, IAuditLog audit, ILogger? logger = null)
+public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time, IAuditLog audit, ILogger? logger = null, Func<long>? numbers = null)
 {
     /// <summary>The most modules there may be, counting those whose removal is not done, but not what remains of removed ones.</summary>
     public const int Most = 20;
+
+    internal Func<long>? Numbers => numbers;
 
     private const string DeveloperModeKey = "developer_mode";
     private const string SwitchedOn = "on";

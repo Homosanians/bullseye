@@ -1284,7 +1284,7 @@ public sealed class AccountStoreTests : IDisposable
             Assert.Null(modules.FindByKey(annsKey, _time.GetUtcNow()));
         }
 
-        AddedModule again = modules.FindByKey(modules.NewKey(anns.Number, root), _time.GetUtcNow())!;
+        var again = modules.FindByKey(modules.NewKey(anns.Number, root), _time.GetUtcNow())!;
         Assert.Equal((anns.Number, TokenRights.Read, null), (again.Number, again.Rights, again.Key.EndedWhy));
         Assert.Equal(3, modules.List().Count);
         Assert.Contains(modules.List(), module => module.Number == roots.Number);
