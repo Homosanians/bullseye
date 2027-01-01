@@ -454,7 +454,10 @@ public sealed class AddedModulesTests : IDisposable
         Restart();
 
         Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Error && line.Values.Contains($"Number={number}"));
-        Assert.Equal((false, TokenRights.None), (Now(number).Allowed, Now(number).Rights));
+
+        // Shown as it is to be, though it is not stored so yet.
+        AddedModule shown = _modules.Find(module.Source)!;
+        Assert.Equal((false, TokenRights.None), (shown.Allowed, shown.Rights));
         Assert.False(_modules.IsOn(module.Source));
         Assert.True(_modules.IsOn(ModuleSource.Of(other)));
 
@@ -463,7 +466,13 @@ public sealed class AddedModulesTests : IDisposable
 
         // With room again the person allows what they are shown.
         Run("DROP TRIGGER no_room;");
-        Assert.Equal(AllowOutcome.Done, _modules.Allow(number, Now(number).Revision, null, _ann));
+        if (shown.Asked is null)
+        {
+            Send(number, Text());
+            shown = Now(number);
+        }
+
+        Assert.Equal(AllowOutcome.Done, _modules.Allow(number, shown.Revision, null, _ann));
         Assert.Equal((true, true), (_modules.IsOn(module.Source), _store.FindByKey(key, _time.GetUtcNow())!.Allowed));
     }
 

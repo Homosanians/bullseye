@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
@@ -76,7 +77,19 @@ public sealed class AddedModules
         // Once, at the start: a row is damaged, or written by another version, while the server is down.
         foreach (AddedModule module in store.List().Where(module => module.Stage == ModuleStage.Live && ManifestChange.AskAgain(module) != module))
         {
-            store.Change(module.Number, ManifestChange.AskAgain);
+            try
+            {
+                store.Change(module.Number, ManifestChange.AskAgain);
+            }
+            catch (SqliteException error)
+            {
+                // The disk is full, say. The server does not stay down for one module: that one may do nothing, as if it were written.
+                store.HoldBack(module.Number);
+                if (logger is not null)
+                {
+                    ControlLog.ModuleAskAgainNotWritten(logger, module.Number, error.GetType().Name);
+                }
+            }
         }
 
         _now = Read();
@@ -173,6 +186,7 @@ public sealed class AddedModules
         _ = _store.Allow(number, by, (held, others) =>
         {
             RequireLive(held);
+            held = ManifestChange.AskAgain(held);
             outcome = held.Asked is null ? AllowOutcome.NothingAsked : held.Revision != revision ? AllowOutcome.Changed : AllowOutcome.Done;
             return outcome == AllowOutcome.Done ? ManifestChange.Allow(held, others, cameras) : held;
         }) ?? throw NoSuchModule();
@@ -239,7 +253,7 @@ public sealed class AddedModules
         held =>
         {
             RequireLive(held);
-            return change(held);
+            return change(ManifestChange.AskAgain(held));
         },
         mayWrite: mayWrite) ?? throw NoSuchModule();
 
@@ -262,7 +276,8 @@ public sealed class AddedModules
 
     private Snapshot Read()
     {
-        IReadOnlyList<AddedModule> all = _store.List();
+        // As it is to be written and could not be at the start: what is changed of it next writes that too.
+        IReadOnlyList<AddedModule> all = [.. _store.List().Select(module => module.Stage == ModuleStage.Live ? ManifestChange.AskAgain(module) : module)];
         return new Snapshot(_store.DeveloperMode, all, all.ToFrozenDictionary(module => module.Source, StringComparer.Ordinal));
     }
 

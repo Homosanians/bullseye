@@ -56,6 +56,9 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// <summary>The columns already told of in the log, so that a row that no longer reads is told once and not at each request.</summary>
     private readonly ConcurrentDictionary<(long Number, string Column), bool> _toldUnreadable = new();
 
+    /// <summary>The modules that count as not allowed, though their row still says they are (<see cref="HoldBack"/>).</summary>
+    private readonly ConcurrentDictionary<long, bool> _heldBack = new();
+
     /// <summary>
     /// Raised after a change of a module, of a key or of developer mode is committed; on the server after a change of the cameras too, as one
     /// may have left a module's list. The use of a key is no change, though it is stored.
@@ -280,6 +283,12 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         return module;
     }
 
+    /// <summary>
+    /// Lets a module in as one that is not allowed, whatever its row says, until that is written: for one that has to be allowed again
+    /// when that could not be written.
+    /// </summary>
+    internal void HoldBack(long number) => _heldBack[number] = true;
+
     private (AddedModule? Module, bool Written) Write(
         long number, Func<SqliteConnection, SqliteTransaction, AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null,
         Func<bool>? mayWrite = null)
@@ -317,6 +326,11 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         });
         if (written)
         {
+            if (module is not null && ManifestChange.AskAgain(module) == module)
+            {
+                _heldBack.TryRemove(number, out _);
+            }
+
             Tell();
         }
 
@@ -579,7 +593,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             ("$number", number),
             ("$hash", hash));
         using SqliteDataReader reader = command.ExecuteReader();
-        return reader.Read() ? ReadCaller(reader, now) : null;
+        ModuleCaller? found = reader.Read() ? ReadCaller(reader, now) : null;
+        return found is not null && _heldBack.ContainsKey(number) ? found with { Allowed = false } : found;
     }
 
     private List<AddedModule> ReadAll(SqliteCommand command, DateTimeOffset now)

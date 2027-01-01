@@ -1345,6 +1345,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the access tokens failed ({ErrorType}); the change is made all the same")]
     public static partial void TokenListenerFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The added module {Number} has to be allowed again, and that could not be written ({ErrorType}); it may do nothing until it is")]
+    public static partial void ModuleAskAgainNotWritten(ILogger logger, long number, string errorType);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the added modules failed ({ErrorType}); the change is made all the same")]
     public static partial void ModuleListenerFailed(ILogger logger, string errorType);
 
