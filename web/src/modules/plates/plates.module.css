@@ -186,6 +186,13 @@
   padding: var(--space-1) 0;
 }
 
+/* Touch: links that went to a line of their own stand a finger from the next format's. */
+@media (pointer: coarse) {
+  .ownItem {
+    padding-block: var(--space-2);
+  }
+}
+
 .ownItem + .ownItem {
   border-top: var(--border-width) solid var(--color-border);
 }
@@ -250,7 +257,7 @@
 }
 
 /* A format's Edit and Remove stay at the line's end, also when its badge wraps. */
-.ownItem .actions {
+.ownLinks.ownLinks {
   margin-left: auto;
 }
 

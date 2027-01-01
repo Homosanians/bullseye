@@ -366,7 +366,7 @@ export function OwnFormatsRow({
                           {t('plates.own.needsReader', { script: scriptKey(format.script) })}
                         </Badge>
                       )}
-                      <ActionLinks label={format.name}>
+                      <ActionLinks label={format.name} className={styles.ownLinks}>
                         <Button
                           variant="link"
                           aria-label={t('plates.own.editNamed', { name: format.name })}

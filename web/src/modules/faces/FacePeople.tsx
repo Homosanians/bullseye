@@ -1012,17 +1012,19 @@ function PersonCard({
               >
                 {t('faces.cancel')}
               </Button>
-              <ConfirmAction
-                label={t('faces.removeCount', { count: picked.size })}
-                title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
-                confirmLabel={t('faces.removeSample')}
-                destructive
-                disabled={picked.size === 0 || removing === 'several'}
-                saveFailure={failures.of('several')}
-                onConfirm={removePicked}
-              >
-                {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
-              </ConfirmAction>
+              <ActionLinks>
+                <ConfirmAction
+                  label={t('faces.removeCount', { count: picked.size })}
+                  title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
+                  confirmLabel={t('faces.removeSample')}
+                  destructive
+                  disabled={picked.size === 0 || removing === 'several'}
+                  saveFailure={failures.of('several')}
+                  onConfirm={removePicked}
+                >
+                  {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
+                </ConfirmAction>
+              </ActionLinks>
             </div>
           )}
         </div>
