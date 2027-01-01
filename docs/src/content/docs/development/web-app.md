@@ -44,7 +44,9 @@ A screen's code can fail to come for two reasons. A tab may have been left open 
 2. If the page names another entry script than the one running, a newer build is there, and the page reloads once. The try is remembered for the running build in the tab's session storage, so it never loops.
 3. Otherwise the page does not reload by itself: Bullseye is out of reach, or it is the same build. The shell stays, and the screen says it could not be loaded and offers Reload. This also happens if a reload is asked for but does not happen, for example when a leave question is answered Stay.
 
-A part of a screen that loads later (`lazyPart` in `web/src/screens/lazyPart.tsx`, such as the users and the access tokens in Settings) never reloads the page, because what is not saved beside it would be lost. It says in its own place that it could not be loaded and offers Try again. When the server has a newer build, it offers Reload instead.
+A part of a screen that loads later (`lazyPart` in `web/src/screens/lazyPart.tsx`, such as the users and the access tokens in Settings) never reloads the page, because what is not saved beside it would be lost. It says in its own place that it could not be loaded and offers Try again. If that fails too, Reload stands beside it, because a browser may keep a failed file for as long as the page is open. When the server has a newer build, nothing failed: a notice says that Bullseye was updated and offers Reload.
+
+Trying again also asks for the part's style sheets again, but only for those that failed (`loadSheetsAgain` in `web/src/staleBuild.ts`). One that is still on its way belongs to another part that waits for it.
 
 Live's camera settings and replay panels have boundaries of their own, so a failed panel leaves the one-camera view in place.
 
@@ -53,6 +55,22 @@ Live's camera settings and replay panels have boundaries of their own, so a fail
 The address after `#` is the router. `web/src/navigation.ts` is the one place that changes it: `navigate` takes a step or, with `replace`, puts an address in place of the one shown, and `replaceAddress` writes one without the shell hearing of it. The linter refuses `location.hash =`, `location.replace`, `pushState` and `replaceState` anywhere else.
 
 A screen with unsaved changes registers a guard (`setNavigationGuard`), which is asked before the address changes. A link and `navigate` ask first, so a refusal leaves nothing behind. Back and Forward change the address before anyone can be asked. Each entry of the history therefore carries its place in `history.state`, and a refused Back is taken back by the same number of steps. When the person then discards the changes, the page takes the step that was refused. An entry without a place, such as an address typed by hand, is not counted: a refusal there puts the kept address onto that entry.
+
+The browser takes the steps back on its own time, and somebody may press Back again meanwhile. A step that is being taken back ends by the place that is reached, and after a short wait at the latest, so that no press can leave the app waiting for a step that never comes.
+
+A push notice opens its event in a tab that is already open. The service worker (`web/public/sw.js`) hands the address to that page, and the page takes the step itself: it is asked about unsaved changes like any other step, and it has a place in the history.
+
+## Forms that save
+
+A change made while a save is on its way must not be lost without a word. There are two ways, each with one shared part:
+
+| The form | What it does meanwhile | Shared part |
+| --- | --- | --- |
+| Closes or moves on once the save is answered, such as a dialog | Its fields take nothing. Cancel and Escape keep working, and after a refusal the field has the focus again | `SavingFields` in `web/src/components` |
+| Stays on screen, such as a settings card | It takes changes and keeps them: only what was sent is replaced by the answer | `changedSince` in `web/src/components` |
+| Is one text that saves itself | The next save waits for the one before it | `useSelfSavingText` in `web/src/screens` |
+
+The lint rule `bullseye/saving-fields` (`web/scripts/savingFieldsRule.js`) finds a form whose button shows a save on its way while its fields do neither. It looks at one component at a time, so it cannot see a field whose button stands in another component.
 
 ## Design tokens
 
