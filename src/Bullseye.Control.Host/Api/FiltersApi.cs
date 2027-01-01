@@ -27,6 +27,7 @@ namespace Bullseye.Control.Host.Api;
 /// <paramref name="Group"/> (add-only, 2026-11-08): the <see cref="FilterListGroup"/> it is listed under for the reader (<c>system</c>, <c>mine</c>,
 /// <c>shared</c>, <c>other</c>, or a group a module added). <paramref name="Module"/> (add-only): the module whose list the filter was made with,
 /// by its id; null for a person's filter and for Bullseye's own. Such a filter is renamed and deleted through its list only.
+/// <paramref name="Urgency"/> (add-only): the level its notices go at before a user's own nudge, in the list of filters only; null elsewhere.
 /// </summary>
 public sealed record FilterModel(
     string Id,
@@ -42,7 +43,8 @@ public sealed record FilterModel(
     int HiddenCameras,
     string? Note = null,
     string? Group = null,
-    string? Module = null);
+    string? Module = null,
+    string? Urgency = null);
 
 /// <summary>
 /// One group of the filter lists: its id, the label a drop-down shows over it, its place and, for a module's group, the page its lists are on
@@ -565,9 +567,11 @@ public static class FiltersApi
         IEnumerable<Filter> usable = filters.Usable(viewer.User.Id).Shown(context.RequestServices)
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
             .ThenBy(filter => placed.TryGetValue(filter.Id, out int position) ? position : 0);
-        IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(filter => Model(filter, reader))] : null;
+        IReadOnlyList<FilterRule> rules = context.RequestServices.GetRequiredService<FilterRuleStore>().All();
+        FilterModel Listed(Filter filter) => Model(filter, reader) with { Urgency = NoticeLevels.Name(FilterRuleReader.UrgencyOf(rules, filter.Id)) };
+        IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(Listed)] : null;
         return Results.Ok(new FilterListModel(
-            [.. usable.Select(filter => Model(filter, reader))],
+            [.. usable.Select(Listed)],
             others,
             [.. groups.Shown(context.RequestServices).Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order, group.Route))]));
     }

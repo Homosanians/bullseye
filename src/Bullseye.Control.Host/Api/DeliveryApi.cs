@@ -13,6 +13,9 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>The channels each level uses: <c>push</c>, <c>email</c>.</summary>
 public sealed record DeliveryChannelsModel(IReadOnlyList<string> Normal, IReadOnlyList<string> Important, IReadOnlyList<string> Critical);
 
+/// <summary>A channel that cannot reach the user now, and why in plain words (no device, no mail server, no address).</summary>
+public sealed record UnreachableChannelModel(string Channel, string Reason);
+
 /// <summary>
 /// A user's delivery settings: how notices reach them. <paramref name="QuietHours"/> is seven strings of 24 <c>0</c>/<c>1</c>, Monday first (an
 /// hour <c>1</c> is quiet), on the wall clock of <paramref name="TimeZone"/> (null: the box's, <paramref name="BoxTimeZone"/>); null for none. In
@@ -20,8 +23,10 @@ public sealed record DeliveryChannelsModel(IReadOnlyList<string> Normal, IReadOn
 /// only critical notices go.
 /// </summary>
 /// <param name="Available">Every channel the box can send by, in the grid's order (<c>push</c>, <c>email</c>, then any added later): the grid's columns.</param>
+/// <param name="Unreachable">Those of <paramref name="Available"/> that cannot reach this user now, whatever the levels say; a notice by these alone never comes.</param>
 public sealed record DeliverySettingsModel(
-    DeliveryChannelsModel Channels, IReadOnlyList<string>? QuietHours, string? TimeZone, string BoxTimeZone, DateTimeOffset? PausedUntil, IReadOnlyList<string> Available);
+    DeliveryChannelsModel Channels, IReadOnlyList<string>? QuietHours, string? TimeZone, string BoxTimeZone, DateTimeOffset? PausedUntil, IReadOnlyList<string> Available,
+    IReadOnlyList<UnreachableChannelModel> Unreachable);
 
 /// <summary>The channels each level uses, as sent. A level left out keeps what is stored.</summary>
 public sealed record DeliveryChannelsRequest
@@ -159,12 +164,16 @@ public static class DeliveryApi
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    /// <summary>The settings as the API gives them.</summary>
-    public static DeliverySettingsModel Describe(DeliverySettings settings, IReadOnlyList<string> channels, TimeZoneInfo boxZone, DateTimeOffset now)
+    /// <summary>The settings as the API gives them, with which of the channels cannot reach the user.</summary>
+    public static DeliverySettingsModel Describe(
+        DeliverySettings settings, UserRecord user, IEnumerable<INotificationChannel> registered, TimeZoneInfo boxZone, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentNullException.ThrowIfNull(registered);
+        ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(boxZone);
+        INotificationChannel[] known = [.. registered];
+        IReadOnlyList<string> channels = ChannelsOf(known);
         string[] On(NoticeLevel level) => [.. channels.Where(channel => settings.Delivers(level, channel))];
         return new DeliverySettingsModel(
             new DeliveryChannelsModel(On(NoticeLevel.Normal), On(NoticeLevel.Important), On(NoticeLevel.Critical)),
@@ -172,11 +181,15 @@ public static class DeliveryApi
             settings.TimeZone,
             SettingTimeZones.NameOf(boxZone),
             settings.Paused(now) ? settings.PausedUntil : null,
-            channels);
+            channels,
+            [.. from name in channels
+                let reason = known.First(channel => channel.Name == name).UnavailableReason(user)
+                where reason is not null
+                select new UnreachableChannelModel(name, reason)]);
     }
 
     private static IResult GetMine(HttpContext context, DeliverySettingsStore store, SettingsStore settings, IEnumerable<INotificationChannel> channels, TimeProvider time) =>
-        Results.Ok(Describe(store.Of(context.SignedInUser()!.Id), ChannelsOf(channels), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()));
+        Results.Ok(Describe(store.Of(context.SignedInUser()!.Id), context.SignedInUser()!, channels, settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()));
 
     private static IResult GetOf(string userId, AccountStore accounts, DeliverySettingsStore store, PushSubscriptionStore devices, SettingsStore settings,
         IEnumerable<INotificationChannel> channels, TimeProvider time)
@@ -187,7 +200,7 @@ public static class DeliveryApi
         }
 
         return Results.Ok(new UserDeliveryModel(
-            Describe(store.Of(user.Id), ChannelsOf(channels), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
+            Describe(store.Of(user.Id), user, channels, settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
             [.. devices.ForUser(user.Id).Select(PushDeviceModel.Of)],
             user.Email));
     }
@@ -295,7 +308,7 @@ public static class DeliveryApi
             context.Record(context.Audit(AuditActions.DeliveryChanged, $"{user.Name} changed how notices reach them: {what}.", target: user.Name));
         }
 
-        return Results.Ok(Describe(saved, channels, settings.ResolveGlobal().Settings.TimeZone, now));
+        return Results.Ok(Describe(saved, user, registered, settings.ResolveGlobal().Settings.TimeZone, now));
     }
 
     private static async Task<IResult> PutEmailAsync(HttpContext context, AccountStore accounts)
