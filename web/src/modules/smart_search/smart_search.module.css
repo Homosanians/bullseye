@@ -69,6 +69,11 @@
   list-style: none;
 }
 
+/* On touch the switch beside the chip is the taller of the two. */
+.similarChips {
+  align-items: center;
+}
+
 /* A long name gives way in its chip: the line never runs past the results. */
 .rankedChips > li {
   display: flex;

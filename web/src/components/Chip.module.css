@@ -40,7 +40,7 @@
   cursor: pointer;
 }
 
-/* Inside the 24 px chip the shared ring would be clipped by neighbours; it hugs the icon instead. */
+/* The shared ring stands off its control: here it would run over the chip's words and past its edge. */
 .remove:focus-visible {
   outline-offset: 0;
 }

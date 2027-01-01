@@ -780,6 +780,13 @@
   color: var(--color-text-tertiary-small);
 }
 
+/* Touch: the heading's (i) passes its line by 6 px and a link's target reaches 12 px over its words. */
+@media (pointer: coarse) {
+  .modeLinks {
+    margin-top: var(--space-5);
+  }
+}
+
 /* Its dialog: what it makes, a name in bold over its line each, then the perimeter's pick. */
 .modeSuggested {
   display: grid;

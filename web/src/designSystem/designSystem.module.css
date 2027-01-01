@@ -214,6 +214,27 @@
   content: '';
 }
 
+/* The Don'ts show small chips at every pointer: what Chip does by itself on touch is taken back. */
+.chipScattered,
+.chipStretched {
+  --size-chip-control: var(--size-chip);
+}
+
+/* Two classes, to beat the chip's own. */
+.chipScattered.chipScattered > *,
+.chipStretched.chipStretched > * {
+  gap: var(--space-1);
+  padding-right: var(--space-1);
+}
+
+.chipScattered button,
+.chipStretched button {
+  align-items: normal;
+  justify-content: normal;
+  width: auto;
+  height: auto;
+}
+
 /* The other Don't: the room of a target left empty around a small chip. */
 .chipScattered {
   display: inline-flex;

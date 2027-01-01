@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { SmartSearchSimilar } from '../../api/types';
 import { Chip } from '../../components/Chip';
+import { cx } from '../../components/cx';
 import { ToggleChip } from '../../components/ToggleChip';
 import { kindWords } from '../../screens/search/searchWords';
 import { formatClock, formatDateWords } from '../../time/boxTime';
@@ -39,7 +40,7 @@ export function SimilarChip({
           when: `${formatDateWords(at, { year: false })}, ${formatClock(at)}`,
         });
   return (
-    <ul className={styles.rankedChips} aria-label={t('similar.chips')}>
+    <ul className={cx(styles.rankedChips, styles.similarChips)} aria-label={t('similar.chips')}>
       <li>
         <Chip label={label} onRemove={onRemove} />
       </li>

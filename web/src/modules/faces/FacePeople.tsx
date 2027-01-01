@@ -15,6 +15,7 @@ import {
   type FaceSighting,
   type FaceSightingsQuery,
 } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { CheckboxTree } from '../../components/CheckboxTree';
@@ -912,16 +913,18 @@ function PersonCard({
           <div className={styles.blockHead}>
             <h3 className={styles.title}>{t('faces.samples', { count: person.sampleCount })}</h3>
             {canManage && person.sampleCount > 0 && (
-              <Button
-                variant="link"
-                aria-pressed={selecting}
-                onClick={() => {
-                  setSelecting((was) => !was);
-                  setPicked(new Set());
-                }}
-              >
-                {t('faces.select')}
-              </Button>
+              <ActionLinks>
+                <Button
+                  variant="link"
+                  aria-pressed={selecting}
+                  onClick={() => {
+                    setSelecting((was) => !was);
+                    setPicked(new Set());
+                  }}
+                >
+                  {t('faces.select')}
+                </Button>
+              </ActionLinks>
             )}
           </div>
           {person.sampleCount === 0 && <p className={styles.hint}>{t('faces.noSamplesHint')}</p>}
@@ -1032,15 +1035,17 @@ function PersonCard({
                 : t('faces.inLists', { lists: listNames.join(', ') })}
             </span>
             {canManage && lists !== null && lists.length > 0 && (
-              <Button
-                variant="link"
-                aria-expanded={changingLists}
-                onClick={() => {
-                  setChangingLists((was) => !was);
-                }}
-              >
-                {t('faces.change')}
-              </Button>
+              <ActionLinks>
+                <Button
+                  variant="link"
+                  aria-expanded={changingLists}
+                  onClick={() => {
+                    setChangingLists((was) => !was);
+                  }}
+                >
+                  {t('faces.change')}
+                </Button>
+              </ActionLinks>
             )}
           </div>
           {changingLists && lists !== null && (
@@ -1056,25 +1061,27 @@ function PersonCard({
       {failures.announcer}
       {canManage && (
         <div className={styles.footer}>
-          <ConfirmAction
-            label={t('faces.delete')}
-            title={t('faces.deleteNamed', { name: person.name })}
-            confirmLabel={t('faces.delete')}
-            destructive
-            saveFailure={failures.of('delete')}
-            onConfirm={async () => {
-              failures.succeed('delete');
-              try {
-                await api.deleteFaceIdentity(person.id);
-                onGone();
-              } catch (refused) {
-                failures.fail('delete', t('faces.delete'), reasonOf(refused));
-              }
-            }}
-          >
-            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
-            {t('filters.namedStay', { name: person.name })}
-          </ConfirmAction>
+          <ActionLinks>
+            <ConfirmAction
+              label={t('faces.delete')}
+              title={t('faces.deleteNamed', { name: person.name })}
+              confirmLabel={t('faces.delete')}
+              destructive
+              saveFailure={failures.of('delete')}
+              onConfirm={async () => {
+                failures.succeed('delete');
+                try {
+                  await api.deleteFaceIdentity(person.id);
+                  onGone();
+                } catch (refused) {
+                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
+                }
+              }}
+            >
+              {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
+              {t('filters.namedStay', { name: person.name })}
+            </ConfirmAction>
+          </ActionLinks>
           <span className={styles.spacer} />
           <Button
             onClick={() => {

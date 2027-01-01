@@ -307,6 +307,18 @@ test('the links on a vehicle’s, a person’s and a list’s card are each as t
   await tall([/^New filter for /, /^Select$/, /^Change$/, /^Delete$/]);
 });
 
+test('a vehicle with a long name keeps Edit and Delete on one line', async ({ page }) => {
+  await page.goto('./?modules=plates#/plates/vehicles');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill(LONG.slice(0, 60));
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: LONG.slice(0, 60).trim() })).toBeVisible();
+  const edit = await boxOf(page.getByRole('button', { name: 'Edit', exact: true }));
+  const remove = await boxOf(page.getByRole('button', { name: 'Delete', exact: true }));
+  expect(edit.y).toBeCloseTo(remove.y, 0);
+  await expectNoSidewaysScroll(page, 'a vehicle with a long name');
+});
+
 test('a chip stands in the middle of its line beside a taller one', async ({ page }) => {
   await page.goto('./?modules=smart_search#/events?show=detections&similar=ss-object-1');
   const list = page.getByRole('list', { name: 'Searching by example' });

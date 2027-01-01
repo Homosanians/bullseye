@@ -121,10 +121,9 @@
   gap: var(--space-3);
 }
 
-.actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+/* In a card's head a long name takes more lines; its links stay on one. */
+.headLinks.headLinks {
+  flex-wrap: nowrap;
 }
 
 .facts {
