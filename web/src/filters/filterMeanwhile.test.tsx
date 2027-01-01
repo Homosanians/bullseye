@@ -525,9 +525,9 @@ test.each(['read', 'met by Save'])(
     expect(save()).toBeDisabled();
     picked('Vehicle');
 
-    // The way out stands beside the words, and takes the name along.
-    const said = line.closest<HTMLElement>('[role="status"]') as HTMLElement;
-    await user.click(within(said).getByRole('button', { name: 'Save as copy' }));
+    // The way out is the one button under the words, a phone's too, and takes the name along.
+    expect(screen.getByRole('group', { name: 'Save' })).not.toHaveAttribute('data-saving');
+    await user.click(screen.getByRole('button', { name: 'Save as copy' }));
     const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
     expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('At night, mine');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -567,7 +567,7 @@ test.each(['read', 'met by Save'])(
     if (how === 'read') await readAgain();
     else await user.click(save());
 
-    const line = await screen.findByText(DELETED);
+    await screen.findByText(DELETED);
     picked('Vehicle');
     expect(save()).toBeDisabled();
     // Nothing is left to delete.
@@ -578,8 +578,8 @@ test.each(['read', 'met by Save'])(
       within(question() as HTMLElement).getByRole('button', { name: 'Keep editing' }),
     );
 
-    const said = line.closest<HTMLElement>('[role="status"]') as HTMLElement;
-    await user.click(within(said).getByRole('button', { name: 'Save as copy' }));
+    expect(screen.getByRole('group', { name: 'Save' })).not.toHaveAttribute('data-saving');
+    await user.click(screen.getByRole('button', { name: 'Save as copy' }));
     const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
     expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('At night');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
