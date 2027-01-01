@@ -77,7 +77,8 @@ for (const part of [
 test('asking again for one part leaves the style sheet of another, still on its way, alone', async ({
   page,
 }) => {
-  await page.route(/\/UsersSection-.*\.js/, (route) => route.abort(), { times: 1 });
+  let away = true;
+  await page.route(/\/UsersSection-.*\.css/, (route) => (away ? route.abort() : route.continue()));
   const came: (() => void)[] = [];
   await page.route(/\/ApiSection-.*\.css/, async (route) => {
     await new Promise<void>((resolve) => {
@@ -91,8 +92,9 @@ test('asking again for one part leaves the style sheet of another, still on its 
 
   await openSection(page, 'API');
   await expect.poll(() => came.length).toBe(1);
-  // Opened again, it is asked for again, the other part's style sheet not there yet.
+  away = false;
   await openSection(page, 'Users & Access');
+  await failureOn(page).getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('table', { name: 'Users' })).toBeVisible();
 
   for (const go of came.splice(0)) go();
