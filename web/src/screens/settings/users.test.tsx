@@ -416,6 +416,39 @@ test('disabling waits for the server, and keeps what is not saved yet in the ope
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
+test('a choice made while the server enables somebody stays in the panel too', async () => {
+  let answer = () => {};
+  let held = Promise.resolve();
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  let form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  answer();
+
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('table', { name: 'Users' })).queryByText('Disabled'),
+    ).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
 test('leaving after disabling asks about a choice that is not saved yet', async () => {
   const user = userEvent.setup();
   renderSettings(ADMIN_ME);
