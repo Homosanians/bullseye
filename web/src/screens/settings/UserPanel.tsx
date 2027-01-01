@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
@@ -219,6 +219,11 @@ export function UserPanel({
   const [settingPassword, setSettingPassword] = useState(false);
   // Changing a field marks the panel; the initial values are the user's own.
   const [touched, setTouched] = useState(false);
+  // As it is now, for an answer that comes after another choice was made.
+  const unsaved = useRef(touched);
+  useEffect(() => {
+    unsaved.current = touched;
+  });
   // Permissions layer 1: the features the box offers, the levels picked in this panel, and whether
   // a new level was picked, so every feature shows (and is saved as) that level's default.
   const features = useUserFeatures();
@@ -270,7 +275,7 @@ export function UserPanel({
   function setDisabled(id: string, next: boolean) {
     return act(async () => {
       onChanged(await api.updateUser(id, { disabled: next }));
-      if (!touched) onClose();
+      if (!unsaved.current) onClose();
     });
   }
 
