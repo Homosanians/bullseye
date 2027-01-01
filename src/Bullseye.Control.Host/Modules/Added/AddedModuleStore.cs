@@ -243,14 +243,17 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// module as it is in that write. Only what it made different is written, so what no longer reads is not lost by a change of something else, but for rights that are none.
     /// A module that is no longer live has no key. <paramref name="with"/> writes what goes with the change, in the same transaction.
     /// </summary>
+    /// <param name="mayWrite">
+    /// Asked in the write, when there is something to write and before it is. False leaves the module as it was, and it is answered so.
+    /// </param>
     /// <exception cref="ArgumentException">
     /// The number, the key's facts or who added it and when were changed; the rights are not closed or a camera id is not canonical; or a manifest
     /// is none the reader takes. Nothing was written.
     /// </exception>
-    public AddedModule? Change(long number, Func<AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null)
+    public AddedModule? Change(long number, Func<AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null, Func<bool>? mayWrite = null)
     {
         ArgumentNullException.ThrowIfNull(change);
-        return Write(number, (_, _, module) => change(module), with).Module;
+        return Write(number, (_, _, module) => change(module), with, mayWrite).Module;
     }
 
     /// <summary>
@@ -278,7 +281,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     }
 
     private (AddedModule? Module, bool Written) Write(
-        long number, Func<SqliteConnection, SqliteTransaction, AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null)
+        long number, Func<SqliteConnection, SqliteTransaction, AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null,
+        Func<bool>? mayWrite = null)
     {
         DateTimeOffset now = time.GetUtcNow();
         (AddedModule? module, bool written) = database.Write<(AddedModule?, bool)>((connection, transaction) =>
@@ -292,6 +296,11 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             List<(string Column, object? Value)> changes = Differences(before, after, StoredRights(connection, transaction, number));
             if (changes.Count > 0)
             {
+                if (mayWrite?.Invoke() == false)
+                {
+                    return (before, false);
+                }
+
                 string sets = string.Join(", ", changes.Select(each => $"{each.Column} = ${each.Column}"));
                 using SqliteCommand command = Command(connection, transaction, $"UPDATE added_modules SET {sets} WHERE number = $number;", ("$number", number));
                 foreach ((string column, object? value) in changes)

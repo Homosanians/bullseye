@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.WebSockets;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Integration;
@@ -19,7 +20,7 @@ public static class ModuleAddresses
         ArgumentNullException.ThrowIfNull(app);
         RouteGroupBuilder api = IntegrationApi.MapForPrograms(app, "api/integration/preview/module", DocumentName).WithTags("Module");
         api.MapPut("manifest", SendManifestAsync)
-            .WithDescription("Says what the module is and what it asks for. Send it at every start: the same again changes nothing. A new right, name or author waits for an administrator, the rest acts at once.")
+            .WithDescription("Says what the module is and what it asks for. Send it at every start: the same again changes nothing and costs nothing. One that differs is taken 10 times at once, then once a minute, and answered with 429 above that. A new right, name or author waits for an administrator, the rest acts at once.")
             .TakesJson<ModuleManifestModel>()
             .Produces<ModuleState>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -63,6 +64,10 @@ public static class ModuleAddresses
 
         return answer switch
         {
+            { Wait: { } wait } => ModuleRefusals.Of(
+                ModuleRefusals.OverLimit,
+                $"A module may change its manifest {ManifestAllowance.AtOnce.ToString(CultureInfo.InvariantCulture)} times at once, then once a minute. Nothing was changed. Wait as long as Retry-After says, then send it again.",
+                wait),
             { Refusal: { } refusal } => Problems.Of(
                 StatusCodes.Status409Conflict, Problems.Validation, "This is another module's manifest", refusal, errors: [AddedModules.MistakeOf(refusal)]),
             { Problems.Count: > 0 } => Problems.Of(

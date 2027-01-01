@@ -361,6 +361,7 @@ public sealed class AddedModulesTests : IDisposable
                 Start(() => Send(number, Text(version: version))),
                 Start(() => _modules.SetCameras(number, [$"cam-{round}"])));
 
+            _time.Advance(ManifestAllowance.Every);
             AddedModule module = Now(number);
             Assert.Equal((on, version, $"cam-{round}"), (module.On, module.Manifest!.Version, Assert.Single(module.Cameras!)));
         }
@@ -622,6 +623,7 @@ public sealed class AddedModulesTests : IDisposable
             }
 
             Send(number, Text(kind: $"kind_{i}"));
+            _time.Advance(ManifestAllowance.Every);
         }
 
         Assert.Equal(Enumerable.Range(20, 40).Select(i => $"kind_{i}"), Now(number).OldKinds.Keys);

@@ -115,7 +115,10 @@ public sealed class AddedModules
         return now.DeveloperMode && now.BySource.GetValueOrDefault(source) is { Stage: ModuleStage.Live, Allowed: true, On: true, Manifest: not null };
     }
 
-    /// <summary>Takes the manifest a module sends. What of it waits for a person is <see cref="ManifestChange.Apply"/>'s to say.</summary>
+    /// <summary>
+    /// Takes the manifest a module sends. What of it waits for a person is <see cref="ManifestChange.Apply"/>'s to say. One that changes something
+    /// is taken only as often as <see cref="ManifestAllowance"/> lets it; the same again costs nothing.
+    /// </summary>
     /// <exception cref="KeyNotFoundException">There is no such module, or it is being removed.</exception>
     public ModuleAnswer Receive(long number, ReadOnlySpan<byte> manifest)
     {
@@ -128,17 +131,27 @@ public sealed class AddedModules
             PackageManifestReader.Read(manifest, own is null ? _builtinIds : _builtinIds.Where(id => id != own).ToHashSet(StringComparer.Ordinal));
         if (sent is null)
         {
-            Remember(number, problems);
+            Remember(number, problems, isCounted: false);
             return new ModuleAnswer(module, null, problems);
         }
 
         string? refusal = null;
-        AddedModule after = Change(number, held =>
+        TimeSpan? wait = null;
+        bool isCounted = false;
+        AddedModule after = Change(
+            number,
+            held =>
+            {
+                (AddedModule changed, refusal) = ManifestChange.Apply(held, sent);
+                return changed;
+            },
+            mayWrite: () => isCounted = (wait = _allowance.Take(number)) is null);
+        if (wait is not null)
         {
-            (AddedModule changed, refusal) = ManifestChange.Apply(held, sent);
-            return changed;
-        });
-        Remember(number, refusal is null ? [] : [MistakeOf(refusal)]);
+            return new ModuleAnswer(after, null, [], wait);
+        }
+
+        Remember(number, refusal is null ? [] : [MistakeOf(refusal)], isCounted);
         return new ModuleAnswer(after, refusal, []);
     }
 
@@ -181,8 +194,12 @@ public sealed class AddedModules
     /// <exception cref="KeyNotFoundException">There is no such module, or it is being removed.</exception>
     public void SetCameras(long number, IReadOnlyList<string>? cameras) => Change(number, held => held with { Cameras = cameras });
 
-    /// <summary>Keeps the mistakes of a module's last manifest, and tells of it only when they are others than before.</summary>
-    private void Remember(long number, IReadOnlyList<FieldError> mistakes)
+    /// <summary>
+    /// Keeps the mistakes of a module's last manifest, and tells of it only when they are others than before. A module that has changed too much
+    /// wakes no one by it: whoever asks where it stands is told of them all the same.
+    /// </summary>
+    /// <param name="isCounted">Whether this manifest was counted as a change already.</param>
+    private void Remember(long number, IReadOnlyList<FieldError> mistakes, bool isCounted)
     {
         lock (_mistakes)
         {
@@ -201,7 +218,10 @@ public sealed class AddedModules
             }
         }
 
-        AddedModuleStore.Tell(Changed, listener => listener(number), _logger);
+        if (isCounted || _allowance.Take(number) is null)
+        {
+            AddedModuleStore.Tell(Changed, listener => listener(number), _logger);
+        }
     }
 
     private static KeyNotFoundException NoSuchModule() => new("There is no such module.");
@@ -214,11 +234,14 @@ public sealed class AddedModules
         }
     }
 
-    private AddedModule Change(long number, Func<AddedModule, AddedModule> change) => _store.Change(number, held =>
-    {
-        RequireLive(held);
-        return change(held);
-    }) ?? throw NoSuchModule();
+    private AddedModule Change(long number, Func<AddedModule, AddedModule> change, Func<bool>? mayWrite = null) => _store.Change(
+        number,
+        held =>
+        {
+            RequireLive(held);
+            return change(held);
+        },
+        mayWrite: mayWrite) ?? throw NoSuchModule();
 
     private Snapshot Now()
     {
