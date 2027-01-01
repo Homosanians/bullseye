@@ -156,6 +156,10 @@ test('a module whose switch is for the whole server says nothing of cameras', as
 
 test('cameras that could not be read leave the page as it is', async () => {
   const api = await server(['gate']);
+  open(api);
+  expect(await screen.findByRole('note')).toBeVisible();
+  cleanup();
+
   open({ ...api, listDevices: () => Promise.reject(new Error('away')) });
   await pageDrawn();
   await waitFor(() => {
