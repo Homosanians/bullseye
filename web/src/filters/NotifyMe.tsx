@@ -12,6 +12,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { useNow } from '../screens/useNow';
+import { NoDeviceHint } from './NoDeviceHint';
 import {
   NEW_NOTIFY,
   notifyDraftOf,
@@ -23,7 +24,7 @@ import {
 } from './notifyDraft';
 import { errorsByPath, fieldErrorsOf } from './problems';
 import { SubscriptionFields } from './SubscriptionFields';
-import { useDeliveryRead } from './SubscriptionForm';
+import { useNoDevice } from './useNoDevice';
 import styles from './filters.module.css';
 
 /** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
@@ -158,7 +159,6 @@ export function useThen({
   const { me } = usePermissions();
   const mine = useMySubscription(filterId);
   const audience = useAudience(filterId, others);
-  const delivery = useDeliveryRead(true);
   // A pause ends, and one chosen for some hours counts from the save: by the minute is enough.
   const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -174,9 +174,16 @@ export function useThen({
     : null;
   const [notifyHeld, setNotifyHeld] = useState(started);
   const notify = notifyHeld?.key === notifyKey ? notifyHeld : notifyBase;
+  const push = useNoDevice(notify.on ? [{ draft: notify.draft, urgency: mine.urgency }] : [], {
+    always: true,
+  });
   const notifyDirty =
     mine.loaded &&
     (notify.on !== notifyBase.on || (notify.on && !sameNotify(notify.draft, notifyBase.draft)));
+
+  // A new filter that starts with Notify me on: only what the person changed since is a change.
+  const notifyTouched =
+    started === null ? notifyDirty : !notify.on || !sameNotify(notify.draft, started.draft);
 
   const subscribed = audience.theirs.map((one) => one.userId).sort();
   const othersKey = audience.loaded
@@ -250,32 +257,39 @@ export function useThen({
     }
   };
 
-  // What Save would make of it; null while that is read, or where it could not be.
-  const telling: Telling | null = mine.failed
+  const told: Telling | null = mine.failed
     ? null
     : !notify.on
       ? 'off'
-      : delivery.settings === null
+      : push.delivery === null
         ? null
         : tellingOf(
             {
               draft: notify.draft,
               pausedUntil: mine.subscription?.pausedUntil ?? null,
               urgency: mine.urgency,
-              delivery: delivery.settings,
+              delivery: push.delivery,
+              noDevice: push.none || push.refused,
             },
             now,
           );
+  // What Save would make of it; null while that is read, or where it could not be: by push alone,
+  // with my devices refused, nobody knows.
+  const telling = push.refused && told === 'noDevice' ? null : told;
 
   return {
     me,
     mine,
-    delivery: delivery.settings,
+    delivery: push.delivery,
     /** What comes to me of its matches, and whether that is read (or refused). */
     telling: {
       tells: telling,
-      read: mine.failed || (mine.loaded && (!notify.on || delivery.read)),
+      read: mine.failed || (mine.loaded && (!notify.on || (push.deliveryRead && push.known))),
     },
+    /** Notify me as it stands goes by push, and no device of mine is set up (`NoDeviceHint`). */
+    lack: push.lack,
+    /** All that Notify me's card shows is read or refused, so that it is drawn once and whole. */
+    settled: (mine.loaded || mine.failed) && push.deliveryRead && push.known,
     notify,
     setNotify: (next: Omit<NotifyHeld, 'key'>) => {
       setNotifyHeld({ key: notifyKey, ...next });
@@ -287,6 +301,8 @@ export function useThen({
     },
     errors,
     dirty: notifyDirty || othersDirty,
+    /** The same, without what a new filter starts with. */
+    touched: notifyTouched || othersDirty,
     discard,
     save,
   };
@@ -302,16 +318,19 @@ export function NotifyMeGroup({
   then,
   lists,
   names,
+  onLeave,
 }: {
   then: ThenState;
   /** The filter asks for lists, whose matches keep their list's break. */
   lists: boolean;
   /** The filter asks for names, each with a break of its own. */
   names: boolean;
+  /** Opens another page, after a question while the filter has changes. */
+  onLeave: (go: () => void) => void;
 }) {
   const { t } = useTranslation('core');
   const { mine, notify } = then;
-  if (!mine.loaded && !mine.failed) return null;
+  if (!then.settled) return null;
   const subscription = mine.subscription;
   const locked = subscription !== null && !subscription.mayLeave;
   return (
@@ -338,6 +357,7 @@ export function NotifyMeGroup({
         />
       }
     >
+      <NoDeviceHint lack={then.lack} onLeave={onLeave} className={styles.filtersHint} />
       {notify.on && (
         <SubscriptionFields
           draft={notify.draft}

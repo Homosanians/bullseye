@@ -31288,7 +31288,8 @@
           "timeZone",
           "boxTimeZone",
           "pausedUntil",
-          "available"
+          "available",
+          "unreachable"
         ],
         "type": "object",
         "properties": {
@@ -31324,6 +31325,12 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "unreachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreachableChannelModel"
             }
           }
         }
@@ -33462,6 +33469,12 @@
             ]
           },
           "module": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "urgency": {
             "type": [
               "null",
               "string"
@@ -40941,6 +40954,21 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "UnreachableChannelModel": {
+        "required": [
+          "channel",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },

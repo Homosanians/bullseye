@@ -834,6 +834,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       // The box's groups (2026-11-08): built-ins System, public Shared, mine Mine, others' Other.
       const grouped = (filter: SavedFilter): SavedFilter => ({
         ...seen(filter),
+        urgency: urgencyOf(filter.id),
         group:
           filter.builtIn !== null
             ? 'system'

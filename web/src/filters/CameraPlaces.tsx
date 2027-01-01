@@ -14,6 +14,7 @@ import { SearchField } from '../components/SearchField';
 import { Select } from '../components/Select';
 import { Truncate } from '../components/Truncate';
 import type { Zone } from '../api/types';
+import { navigate } from '../navigation';
 import type { Places } from './places';
 import styles from './filters.module.css';
 
@@ -45,7 +46,7 @@ const zoneValue = (id: string) => `zone:${id}`;
 
 /** The camera's page, where its zones are drawn. */
 export function drawZonesOn(cameraId: string) {
-  window.location.hash = `#/devices/${encodeURIComponent(cameraId)}`;
+  navigate(`/devices/${encodeURIComponent(cameraId)}`, { force: true });
 }
 
 /**

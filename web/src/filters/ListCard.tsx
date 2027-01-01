@@ -14,8 +14,10 @@ import { useSaveFailures } from '../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { filterHref } from '../screens/events/eventsAddress';
-import { pausedUntilWords } from './notifyDraft';
+import { notifyDraftOf, pausedUntilWords } from './notifyDraft';
+import { NoDeviceHint } from './NoDeviceHint';
 import { useFilterFollow } from './useFilterFollow';
+import { useNoDevice, type DeviceLack } from './useNoDevice';
 import styles from './ListCard.module.css';
 
 export interface ListCardMember {
@@ -59,7 +61,14 @@ const FILTER = 'filter';
 const DELETE = 'delete';
 
 /** Notify me about the list, switched at once: my subscription to its filter. */
-function FollowSwitch({ follow }: { follow: ReturnType<typeof useFilterFollow> }) {
+function FollowSwitch({
+  follow,
+  lack,
+}: {
+  follow: ReturnType<typeof useFilterFollow>;
+  /** Its notices go by push, and no device of mine is set up. */
+  lack: DeviceLack | null;
+}) {
   const { t } = useTranslation('core');
   const failures = useSaveFailures();
   // The moment it was opened: the pause's words do not flicker as time passes.
@@ -91,6 +100,7 @@ function FollowSwitch({ follow }: { follow: ReturnType<typeof useFilterFollow> }
       )}
       {paused !== null && <p className={styles.said}>{paused}</p>}
       {locked && <p className={styles.said}>{t('filters.notify.mayNotLeave')}</p>}
+      <NoDeviceHint lack={lack} />
       {failures.announcer}
     </div>
   );
@@ -142,6 +152,12 @@ export function ListCard({
   const deletion = useSaveFailures();
   const follow = useFilterFollow(filterId);
   const hasFilter = filterId !== null && follow.state !== 'gone';
+  const mine = follow.subscription;
+  const push = useNoDevice(
+    mine === null ? [] : [{ draft: notifyDraftOf(mine), urgency: mine.urgency }],
+  );
+  // What the switch says under it is known: the members are drawn once, in their place.
+  const settled = filterId === null || (follow.state !== 'reading' && push.known);
 
   const options: ListMenuOption[] = [
     ...(hasFilter ? [{ value: FILTER, label: t('listCard.openFilter') }] : []),
@@ -220,12 +236,12 @@ export function ListCard({
             {note !== null && <span>{note}</span>}
           </div>
         )}
-        {filterId !== null && <FollowSwitch follow={follow} />}
+        {filterId !== null && <FollowSwitch follow={follow} lack={follow.on ? push.lack : null} />}
         {unread !== null ? (
           <LoadFailure {...unread} inline>
             <Unread words={t('listCard.unread')} onRetry={unread.onRetry} />
           </LoadFailure>
-        ) : members === null ? (
+        ) : members === null || !settled ? (
           <SkeletonGroup label={name}>
             <Skeleton width="60%" />
           </SkeletonGroup>

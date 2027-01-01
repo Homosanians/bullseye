@@ -510,3 +510,30 @@ test('notifications sent name a system filter plainly, and one gone as no longer
   expect(loggedFilterName(filter({ name: 'Front door' }))).toBe('Front door');
   expect(loggedFilterName(undefined)).toBe('A filter no longer listed');
 });
+
+test('a tab with nothing in it says what a filter would do and begins one, Notify me on', async () => {
+  const harness = setup();
+  vi.spyOn(harness.api, 'listFilters').mockResolvedValue({ filters: [], groups: [] });
+  const user = userEvent.setup();
+  show(<NotificationsList devices={[]} />, harness);
+  expect(await screen.findByText('Nothing can notify you yet')).toBeVisible();
+  expect(
+    screen.getByText(
+      'A filter picks the events you are told about, such as a person at one camera.',
+    ),
+  ).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'New filter' }));
+  expect(window.location.hash).toBe('#/events?newFilter=notify');
+  window.location.hash = '';
+});
+
+test('filters that could not be read are not taken for none: no New filter in their place', async () => {
+  const harness = setup();
+  vi.spyOn(harness.api, 'listFilters').mockRejectedValue(new Error('away'));
+  show(<NotificationsList devices={[]} />, harness);
+  expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'New filter' })).toBeNull();
+  });
+});

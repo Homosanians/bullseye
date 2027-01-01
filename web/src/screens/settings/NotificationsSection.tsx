@@ -22,6 +22,7 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
+import { useMyDevices } from '../../push/myDevices';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { deviceFacts, docsLink, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
@@ -238,7 +239,7 @@ function DeviceRow({
 export function usePushDevices() {
   const api = useApi();
   const [state, setState] = useState<PushState | null>(null);
-  const [devices, setDevices] = useState<PushDevice[] | null>(null);
+  const { devices, failure: unread, change: changeDevices, reload: reloadDevices } = useMyDevices();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -257,17 +258,6 @@ export function usePushDevices() {
         if (current) setContactSet(set);
       },
       () => undefined,
-    );
-    api.listPushDevices().then(
-      (list) => {
-        if (current) setDevices(list);
-      },
-      (failure: unknown) => {
-        if (current) {
-          setDevices([]);
-          setError(messageOf(failure));
-        }
-      },
     );
     return () => {
       current = false;
@@ -294,7 +284,7 @@ export function usePushDevices() {
   const turnOn = () =>
     run(async () => {
       const device = await turnOnPush(api, deviceLabel(navigator.userAgent));
-      setDevices((list) => [...(list ?? []).filter((one) => one.id !== device.id), device]);
+      changeDevices((list) => [...list.filter((one) => one.id !== device.id), device]);
       setState('on');
     });
 
@@ -306,7 +296,7 @@ export function usePushDevices() {
       } else {
         await removeDevice(api, device.id);
       }
-      setDevices((list) => (list ?? []).filter((one) => one.id !== device.id));
+      changeDevices((list) => list.filter((one) => one.id !== device.id));
     });
 
   const sendTest = () =>
@@ -319,10 +309,7 @@ export function usePushDevices() {
             : `The test was sent to ${answer.sent.toString()} ${answer.sent === 1 ? 'device' : 'devices'}.`),
       );
       // The box removes a device the push service keeps refusing; the list shows what is left.
-      if (answer.failed > 0) {
-        // Only a refresh: when it fails, the old list stays and the test's answer is still told.
-        await api.listPushDevices().then(setDevices, () => undefined);
-      }
+      if (answer.failed > 0) reloadDevices();
     });
 
   const retry = () => {
@@ -335,11 +322,11 @@ export function usePushDevices() {
     devices,
     mine,
     busy,
-    error,
+    error: error ?? (unread === null ? null : messageOf(unread.error)),
     result,
     contactSet,
     removed,
-    setDevices,
+    changeDevices,
     setRemoved,
     turnOn,
     turnOff,
@@ -417,7 +404,7 @@ export function PushThisDeviceCard({ push }: { push: PushDevices }) {
 /** Every device the person gets push on, each named by them: Your devices' card, or its sheet on a phone. */
 export function YourDevicesList({ push }: { push: PushDevices }) {
   const { t } = useTranslation('core');
-  const { devices, busy, removed, setDevices, setRemoved, turnOff } = push;
+  const { devices, busy, removed, changeDevices, setRemoved, turnOff } = push;
   return (
     <>
       {devices !== null && devices.length === 0 && (
@@ -434,19 +421,17 @@ export function YourDevicesList({ push }: { push: PushDevices }) {
                 void turnOff(device);
               }}
               onRenamed={(named) => {
-                setDevices((list) =>
-                  (list ?? []).map((one) => (one.id === named.id ? named : one)),
-                );
+                changeDevices((list) => list.map((one) => (one.id === named.id ? named : one)));
               }}
               onTested={(after) => {
                 // As the box has it now: the warning cleared when it got through, gone when removed.
                 setRemoved(
                   after === null ? t('pushDevices.removed', { device: device.label }) : null,
                 );
-                setDevices((list) =>
+                changeDevices((list) =>
                   after === null
-                    ? (list ?? []).filter((one) => one.id !== device.id)
-                    : (list ?? []).map((one) => (one.id === after.id ? after : one)),
+                    ? list.filter((one) => one.id !== device.id)
+                    : list.map((one) => (one.id === after.id ? after : one)),
                 );
               }}
             />

@@ -1599,7 +1599,12 @@ export function isDeliverySettings(value: unknown): value is DeliverySettings {
     (value.timeZone === null || isString(value.timeZone)) &&
     isString(value.boxTimeZone) &&
     isNullableIso(value.pausedUntil) &&
-    isStringArray(value.available)
+    isStringArray(value.available) &&
+    (value.unreachable === undefined ||
+      (Array.isArray(value.unreachable) &&
+        value.unreachable.every(
+          (one) => isRecord(one) && isString(one.channel) && isString(one.reason),
+        )))
   );
 }
 

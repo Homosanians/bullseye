@@ -1208,9 +1208,21 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       boxTimeZone: 'Europe/Berlin',
       pausedUntil: null,
       available: ['push', 'email'],
+      unreachable: [],
     };
+    const noMail = !mail.configured
+      ? NOTICE_MAIL
+      : users.find((one) => one.id === userId)?.email
+        ? null
+        : NOTICE_NO_ADDRESS;
     return {
       ...base,
+      unreachable: [
+        ...((pushDevices.get(userId) ?? []).length > 0
+          ? []
+          : [{ channel: 'push', reason: NOTICE_PUSH }]),
+        ...(noMail === null ? [] : [{ channel: 'email', reason: noMail }]),
+      ],
       pausedUntil: paused !== null && Date.parse(paused) > env.now ? paused : null,
     };
   };
@@ -1972,6 +1984,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         boxTimeZone: before.boxTimeZone,
         pausedUntil: request.pausedUntil ?? null,
         available: before.available,
+        unreachable: [],
       });
       return ok(200, deliveryOf(currentId));
     },

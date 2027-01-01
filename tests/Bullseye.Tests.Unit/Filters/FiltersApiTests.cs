@@ -336,6 +336,21 @@ public sealed class FiltersApiTests
     }
 
     [Fact]
+    public async Task The_list_says_each_filters_urgency_which_a_new_subscription_follows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string door = await MakeAsync(host.Client, "Door", "public");
+        string gate = await MakeAsync(host.Client, "Gate", "public");
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync($"{Filters}/{door}/rules", new { kind = "urgency", @params = new { level = "critical" } });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+
+        JsonElement listed = (await JsonOf(await host.Client.GetAsync(Filters))).GetProperty("filters");
+
+        string? UrgencyOf(string id) => listed.EnumerateArray().Single(filter => filter.GetProperty("id").GetString() == id).GetProperty("urgency").GetString();
+        Assert.Equal(("critical", "normal"), (UrgencyOf(door), UrgencyOf(gate)));
+    }
+
+    [Fact]
     public async Task Rules_are_an_admins_one_of_a_kind_per_filter_and_audited()
     {
         await using ControlHostFixture host = await HostAsync();

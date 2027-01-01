@@ -27,7 +27,7 @@
   "feed/FeedList.tsx": 7,
   "filters/CameraPlaces.tsx": 7,
   "filters/FilterColumn.tsx": 32,
-  "filters/FilterEditor.tsx": 52,
+  "filters/FilterEditor.tsx": 49,
   "filters/FilterRules.tsx": 4,
   "filters/PreviewStrip.tsx": 3,
   "filters/ResultFilterActions.tsx": 6,

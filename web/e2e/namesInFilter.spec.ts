@@ -16,6 +16,18 @@ async function shoot(page: Page, name: string) {
 
 test.use({ colorScheme: process.env.SHOTS_DARK ? 'dark' : 'light' });
 
+/** The demo starts as a new server, which nothing reaches anyone from: here its e-mail does. */
+const emailReachesMe = () => {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its response below
+  const read = Response.prototype.json;
+  Response.prototype.json = async function (this: Response) {
+    const answer = (await read.call(this)) as { unreachable?: { channel: string }[] } | null;
+    return Array.isArray(answer?.unreachable)
+      ? { ...answer, unreachable: answer.unreachable.filter(({ channel }) => channel !== 'email') }
+      : answer;
+  };
+};
+
 for (const [width, height] of [
   [375, 812],
   [768, 1024],
@@ -25,6 +37,7 @@ for (const [width, height] of [
     page,
   }) => {
     await page.setViewportSize({ width, height });
+    await page.addInitScript(emailReachesMe);
     await page.goto('./?modules=faces,plates#/plates/vehicles');
     const card = page.getByRole('region', { name: 'Grey van' });
     await expect(card.getByRole('button', { name: 'New filter for Grey van' })).toBeVisible();
@@ -191,7 +204,9 @@ for (const [width, height] of [
     // Turning Notify me changes the words, not where the page stands.
     const tall = (await sentence.boundingBox())?.height;
     await stored.getByRole('switch', { name: 'Notify me' }).click();
-    await expect(sentence).toHaveText('On Staff, on any camera. Notifies me.');
+    await expect(sentence).toHaveText(
+      'On Staff, on any camera. Does not notify me: no device is set up.',
+    );
     expect((await sentence.boundingBox())?.height).toBe(tall);
   });
 }

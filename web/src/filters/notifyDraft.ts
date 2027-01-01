@@ -88,13 +88,45 @@ export function pausedUntilWords(
 export const untilWords = (moment: string) =>
   new Date(moment).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** What comes to me of a filter's matches: `off` when Notify me is, nothing without a channel or in a pause. */
-export type Telling = 'on' | 'off' | 'noChannel' | { pausedUntil: string };
+/** The channels its notices go by: its own or its level's in my Settings, of those Bullseye sends by. */
+export const channelsOf = (
+  draft: NotifyDraft,
+  urgency: NoticeLevel,
+  delivery: DeliverySettings,
+): string[] =>
+  (draft.custom ? draft.channels : delivery.channels[nudged(urgency, draft.nudge)]).filter((one) =>
+    delivery.available.includes(one),
+  );
+
+/**
+ * The channels its notices go by (`on`), and those of them that reach me now: push only with a device
+ * of mine, known from my devices themselves (`noDevice`), any other unless the server says it cannot
+ * (no mail server, no address). The one place that knows it, for the hint and for the sentence.
+ */
+export function reachOf(
+  draft: NotifyDraft,
+  urgency: NoticeLevel,
+  delivery: DeliverySettings,
+  noDevice: boolean,
+): { on: string[]; reaching: string[] } {
+  const on = channelsOf(draft, urgency, delivery);
+  const reaching = on.filter((one) =>
+    one === 'push' ? !noDevice : !delivery.unreachable?.some(({ channel }) => channel === one),
+  );
+  return { on, reaching };
+}
+
+/**
+ * What comes to me of a filter's matches: `off` when Notify me is, nothing without a channel, with
+ * none that reaches me (push without a device, else the first channel that is not set up), or in a pause.
+ */
+export type Telling =
+  'on' | 'off' | 'noChannel' | 'noDevice' | { notSetUp: string } | { pausedUntil: string };
 
 /**
  * What would come to me once `draft` is saved, by my channels and my pause in Settings too, as the
  * server decides it: a critical notice goes through the pause of all, never through the filter's own,
- * and like any other it needs a channel.
+ * and like any other it needs a channel that reaches me.
  */
 export function tellingOf(
   {
@@ -102,21 +134,23 @@ export function tellingOf(
     pausedUntil,
     urgency,
     delivery,
+    noDevice,
   }: {
     draft: NotifyDraft;
     /** The filter's own pause as stored. */
     pausedUntil: string | null;
     urgency: NoticeLevel;
     delivery: DeliverySettings;
+    /** No device of mine gets push; false also while that is not known. */
+    noDevice: boolean;
   },
   now: number,
 ): Telling {
   const level = nudged(urgency, draft.nudge);
   const critical = level === 'critical' || (urgency === 'critical' && !draft.kept);
-  const channels = (draft.custom ? draft.channels : delivery.channels[level]).filter((one) =>
-    delivery.available.includes(one),
-  );
-  if (channels.length === 0) return 'noChannel';
+  const { on, reaching } = reachOf(draft, urgency, delivery, noDevice);
+  if (on[0] === undefined) return 'noChannel';
+  if (reaching.length === 0) return on.includes('push') ? 'noDevice' : { notSetUp: on[0] };
   const pauses = [
     subscriptionDraftOf(draft, pausedUntil, now).pausedUntil ?? null,
     critical ? null : delivery.pausedUntil,

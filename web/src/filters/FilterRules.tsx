@@ -23,7 +23,7 @@ import {
   refusalWords,
 } from './problems';
 import { forgetFollowRule } from '../screens/ptz/followRules';
-import { useMyDelivery } from './SubscriptionForm';
+import { useMyDelivery } from './useDelivery';
 import styles from './filters.module.css';
 import { levelLine, levelName } from './urgencyWords';
 

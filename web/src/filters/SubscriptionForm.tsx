@@ -1,9 +1,7 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiContext } from '../api/context';
 import {
   SUBSCRIPTION_BREAK_MAX_S,
-  type DeliverySettings,
   type FilterSubscription,
   type FilterSubscriptionDraft,
   type NoticeLevel,
@@ -16,6 +14,7 @@ import { Select } from '../components/Select';
 import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf, refusalWords } from './problems';
 import { levelLine, nudged, nudgeOptions } from './urgencyWords';
+import { useMyDelivery } from './useDelivery';
 import styles from './filters.module.css';
 
 export const LEVEL_WORDS: Record<NoticeLevel, string> = {
@@ -76,39 +75,6 @@ export interface SubscriptionFormProps {
   /** The save button's words for a new one. */
   newLabel?: string;
   onCancel?: () => void;
-}
-
-/** My channels for each level and every channel the box has, once read; null before or without a box. */
-export function useMyDelivery(enabled: boolean): DeliverySettings | null {
-  return useDeliveryRead(enabled).settings;
-}
-
-/** The same, with whether it was read or refused: `settings` null once `read` is not known. */
-export function useDeliveryRead(enabled: boolean): {
-  settings: DeliverySettings | null;
-  read: boolean;
-} {
-  const api = useContext(ApiContext);
-  const [delivery, setDelivery] = useState<{ settings: DeliverySettings | null; read: boolean }>({
-    settings: null,
-    read: false,
-  });
-  useEffect(() => {
-    if (!enabled || api === null) return;
-    let current = true;
-    api.getDelivery().then(
-      (settings) => {
-        if (current) setDelivery({ settings, read: true });
-      },
-      () => {
-        if (current) setDelivery({ settings: null, read: true });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [api, enabled]);
-  return delivery;
 }
 
 /**

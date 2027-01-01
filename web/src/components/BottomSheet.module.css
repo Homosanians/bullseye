@@ -12,7 +12,10 @@
   width: 100%;
   max-height: var(--size-sheet-max);
   overflow-y: auto;
-  padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  /* As a dialog's (Modal): what a foot kept in sight needs to reach the sheet's end. */
+  --pane-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  --pane-surface: var(--color-surface-raised);
+  padding: var(--space-2) var(--space-4) var(--pane-end);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-modal);

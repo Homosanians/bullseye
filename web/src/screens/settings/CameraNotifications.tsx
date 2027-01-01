@@ -100,6 +100,7 @@ export function CameraNotificationRows({ device }: { device: Device }) {
         </EmptyState>
       )}
       <NoticeGroups
+        rows={rows}
         groups={groupsByKind(rows, filters.lists.groups)}
         now={now}
         notices={notices}

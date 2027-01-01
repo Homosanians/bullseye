@@ -505,6 +505,7 @@ test('the grid draws a column for every channel the box has, one added later inc
   harness.api.getDelivery = async () => ({
     ...(await original()),
     available: ['push', 'email', 'app'],
+    unreachable: [],
     channels: {
       normal: ['push', 'email', 'app'],
       important: ['push', 'email', 'app'],

@@ -245,6 +245,36 @@ The server sends push through the browser makers' push services: Google, Mozilla
 Microsoft. It must reach them over HTTPS. **Check connections** under **Settings › Network ›
 Connectivity** tests this.
 
+### When no device is set up
+
+Turning **Notify me** on is not enough by itself: push needs at least one device of yours. While you have
+none, a line says "None of your devices gets notifications.", with **Set up a device**. The link opens
+**Preferences** at **This device**, where you turn push on, or read why this browser cannot have it. You see
+the line:
+
+- in a filter's editor, and on the card of a face or plate list, while its **Notify me** is on;
+- in **Events › Notifications** and in a camera's **Notifications** tab, over the rows.
+
+It is shown only when the filter would use push, and only when none of your devices is set up: if your phone
+is, a computer that is not says nothing. The sentence under the filter's name then reads "Does not notify
+me: no device is set up."
+
+If the filter also goes by e-mail, what counts is whether e-mail can reach you: the server has a
+[mail server](#e-mail), and you have an e-mail address in **Preferences**. Then the sentence says "Notifies me.",
+and the line is information, not a warning: "E-mail reaches you. None of your devices gets notifications." A
+filter that goes by e-mail alone, where e-mail cannot reach you, says "Does not notify me. E-mail is not set up."
+
+While the line is shown, Bullseye looks for a new device every 30 seconds and when you come back to the page, so
+it goes by itself once you have set up your phone.
+
+Before you leave a filter with changes, Bullseye asks. It does so when you follow the link, close the editor, pick
+another filter, start a new one, or go to another page, also with the browser's **Back**. **Save and continue** saves
+the filter and then goes on; if the filter cannot be saved, you stay in the editor and **Save** says why. A new filter
+that you have not changed yet closes without a question.
+
+If nothing can notify you at all, the Notifications tab offers **New filter**: it opens the editor of a new
+filter with **Notify me** on. Nothing is made until you save it.
+
 ## E-mail
 
 E-mail notices and [invites](./users.md#adding-a-user-invites) go through a mail server that
