@@ -92,7 +92,15 @@ for (const [width, height] of WIDTHS) {
     // The list read again after the save does not take the page back.
     await page.waitForTimeout(500);
     await expectLanded(page);
-    await page.goto('./#/events/notifications');
+    // Without a reload, every list of filters has it.
+    await page.evaluate(() => {
+      window.location.hash = '#/events/notifications';
+    });
     await expect(page.getByRole('button', { name: /^Back gate/ })).toBeVisible();
+    await page.evaluate(() => {
+      window.location.hash = '#/events';
+    });
+    if (width < 1230) await page.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(page.getByText('Back gate', { exact: true }).first()).toBeVisible();
   });
 }

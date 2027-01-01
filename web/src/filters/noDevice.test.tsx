@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UserRound } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -378,6 +378,26 @@ test('a refused refresh hides the line: none a while ago is not known to be none
   });
 });
 
+test('devices that can no longer be read leave the sentence without a word of notices: nobody knows', async () => {
+  let refuse = false;
+  const { api } = server();
+  const list = api.listPushDevices.bind(api);
+  show(
+    { ...api, listPushDevices: () => (refuse ? Promise.reject(new Error('away')) : list()) },
+    editor(),
+  );
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent(
+      'Every event, on any camera. Does not notify me: no device is set up.',
+    );
+  });
+  refuse = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent(/^Every event, on any camera\.$/);
+  });
+});
+
 test('the sentence does not say that a filter by push alone notifies me while I have no device', async () => {
   const { api } = server();
   await api.putDelivery({
@@ -520,6 +540,42 @@ test("a filter's urgency set in its editor is asked for again by the lists that 
   await waitFor(() => {
     expect(onChanged).toHaveBeenCalled();
   });
+});
+
+test("an urgency set at once keeps the editor's other changes as the filter is read again", async () => {
+  const { api } = server();
+  const gate = await api.createFilter({
+    name: 'Back gate',
+    visibility: 'public',
+    conditions: { version: 1, all: [] },
+  });
+  const readAgain = vi.fn();
+  function Page() {
+    const [filter, setFilter] = useState(gate);
+    return (
+      <FilterEditor
+        filter={filter}
+        cameras={[{ id: 'gate', name: 'Gate' }]}
+        search={{ cameras: [], sources: [], types: [] }}
+        onSavedAs={vi.fn()}
+        onChanged={() => {
+          void api.listFilters().then(({ filters }) => {
+            const again = filters.find(({ id }) => id === gate.id);
+            if (again) setFilter(again);
+            readAgain(again?.urgency);
+          });
+        }}
+        onDeleted={vi.fn()}
+      />
+    );
+  }
+  const user = show(api, <Page />);
+  await user.type(await screen.findByRole('textbox', { name: 'Name' }), ' at night');
+  await user.click(await screen.findByRole('radio', { name: 'Critical' }));
+  await waitFor(() => {
+    expect(readAgain).toHaveBeenCalledWith('critical');
+  });
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Back gate at night');
 });
 
 test("a camera's Notifications tab says it over its rows", async () => {
