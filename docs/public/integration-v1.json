@@ -1256,7 +1256,7 @@
           },
           "right": {
             "type": "string",
-            "description": "With 403: the right the token lacks."
+            "description": "With 403: the right the token or the added module lacks."
           },
           "reason": {
             "enum": [

@@ -17,7 +17,7 @@ public sealed record ActiveModeModel(string Mode, string Reason, DateTimeOffset?
 /// <summary>A mode there is to switch to: <c>home</c> and <c>away</c>, both built in.</summary>
 public sealed record ModeInfoModel(string Id, bool BuiltIn);
 
-/// <summary>Who switched: <paramref name="Kind"/> is <c>user</c> or <c>token</c>.</summary>
+/// <summary>Who switched: <paramref name="Kind"/> is <c>user</c>, <c>token</c> or <c>module</c>.</summary>
 public sealed record ModeActorModel(string Kind, string Id, string Name);
 
 /// <summary>The manual switch in effect or stored: its mode, when the server made it, and <paramref name="Hold"/> <c>schedule</c> or <c>indefinite</c>. <paramref name="By"/> is null for a token, which is not told who.</summary>

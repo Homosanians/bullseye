@@ -49,8 +49,9 @@ public static class ModuleRefusals
     /// The refusal: 409 for an event that has ended, 429 for what is too much, else 403. With <paramref name="retryAfter"/> it says when to ask
     /// again.
     /// </summary>
+    /// <param name="right">The right that is missing, by its name in the API, in a field of its own as a token is told.</param>
     /// <exception cref="ArgumentException"><paramref name="reason"/> is none of this class's.</exception>
-    public static IResult Of(string reason, string detail, TimeSpan? retryAfter = null)
+    public static IResult Of(string reason, string detail, TimeSpan? retryAfter = null, string? right = null)
     {
         int status = reason switch
         {
@@ -59,8 +60,13 @@ public static class ModuleRefusals
             NotAllowedYet or Off or DeveloperModeOff or RightMissing or UnknownKind => StatusCodes.Status403Forbidden,
             _ => throw new ArgumentException("There is no such reason.", nameof(reason)),
         };
-        IResult problem = Problems.Of(
-            status, Problems.ModuleRefused, "This module may not do this", detail, extensions: new Dictionary<string, object?> { ["reason"] = reason });
+        var extensions = new Dictionary<string, object?> { ["reason"] = reason };
+        if (right is not null)
+        {
+            extensions["right"] = right;
+        }
+
+        IResult problem = Problems.Of(status, Problems.ModuleRefused, "This module may not do this", detail, extensions: extensions);
         return retryAfter is { } wait ? new Later(problem, wait) : problem;
     }
 

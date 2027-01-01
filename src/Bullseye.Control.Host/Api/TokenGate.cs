@@ -276,10 +276,11 @@ public static class TokenGate
         if (who.Program.Token is not { } token)
         {
             AddedModule module = who.Program.Module!;
-            return decision.Allowed ? null
-                : ModuleRefusal(context, module, action, always: true)
-                    ?? RefuseModule(context, module, "it may not do this there", cameraId, Problems.Of(
-                        StatusCodes.Status403Forbidden, Problems.Forbidden, "This module may not do this", decision.Reason.ToString()));
+
+            // Where the module stands is asked here too, and not left to the route: the decision knows its rights and cameras alone.
+            return ModuleRefusal(context, module, action, always: false)
+                ?? (decision.Allowed ? null : RefuseModule(context, module, "it may not do this there", cameraId, Problems.Of(
+                    StatusCodes.Status403Forbidden, Problems.Forbidden, "This module may not do this", decision.Reason.ToString())));
         }
 
         if (decision.Allowed)
@@ -337,12 +338,13 @@ public static class TokenGate
         }
 
         TokenRights right = ModuleRightRules.NeededFor(needed);
+        string name = ModuleRightRules.NamesOf(right)[0];
         return RefuseModule(
             context,
             module,
             $"it may not {(right == TokenRights.SendEvents ? "send events" : RightWords.Of(right))}",
             cameraId: null,
-            ModuleRefusals.Of(ModuleRefusals.RightMissing, $"The module was not given the right {ModuleRightRules.NamesOf(right)[0]}. An administrator can give it."));
+            ModuleRefusals.Of(ModuleRefusals.RightMissing, $"The module was not given the right {name}. An administrator can give it.", right: name));
     }
 
     /// <summary>
