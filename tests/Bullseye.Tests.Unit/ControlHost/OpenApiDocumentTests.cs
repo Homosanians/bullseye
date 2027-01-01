@@ -289,6 +289,11 @@ public class OpenApiDocumentTests
             Assert.Null(operation.Operation["responses"]!["403"]);
         });
 
+        // A problem is described by what these addresses answer, and not by what v1 does.
+        JsonObject problem = preview["components"]!["schemas"]!["ProblemDetails"]!["properties"]!.AsObject();
+        Assert.False(problem.ContainsKey("right") || problem.ContainsKey("cursor"));
+        Assert.Equal(["over_limit"], problem["reason"]!["enum"]!.AsArray().Select(reason => (string)reason!));
+
         // Their own document has them and no other does.
         Assert.DoesNotContain("preview", (await DocumentForProgramsAsync()).ToJsonString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("module's key", (string?)Assert.Single(preview["components"]!["securitySchemes"]!.AsObject()).Value!["description"], StringComparison.Ordinal);

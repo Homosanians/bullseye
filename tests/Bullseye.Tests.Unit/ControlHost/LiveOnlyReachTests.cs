@@ -132,6 +132,7 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
 
             // A program's token states what it needs in the same words.
             needsPlayback |= route.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is { } forToken && Footage.PlaybackActions.Contains(forToken);
+            needsPlayback |= route.Metadata.GetMetadata<TokenGate.ModuleRouteMetadata>()?.Action is { } forModule && Footage.PlaybackActions.Contains(forModule);
 
             // A shared route is open on purpose and says so with SharedRouteMetadata: its proof is the share token, not a session.
             bool sharedAndOpen = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null && route.Metadata.GetMetadata<Footage.SharedRouteMetadata>() is not null;

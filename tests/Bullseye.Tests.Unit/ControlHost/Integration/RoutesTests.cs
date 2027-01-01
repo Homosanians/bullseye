@@ -104,8 +104,9 @@ public sealed class RoutesTests
             clients.Add((user.Name, client));
         }
 
-        RouteEndpoint[] routes = Mapped(world.Host);
-        Assert.NotEmpty(routes);
+        // Those for modules alone too.
+        RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(world.Host).Where(route => RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal))];
+        Assert.True(routes.Length > Mapped(world.Host).Length);
         foreach ((string who, HttpClient client) in clients)
         {
             foreach (RouteEndpoint route in routes.Where(route => RouteRequests.MethodOf(route) != "CONNECT"))

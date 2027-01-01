@@ -222,7 +222,7 @@ public sealed class AddedModules
         {
             try
             {
-                Refresh();
+                Refresh(onlyIfStale: true);
             }
             catch (SqliteException)
             {
@@ -239,13 +239,21 @@ public sealed class AddedModules
         return new Snapshot(_store.DeveloperMode, all, all.ToFrozenDictionary(module => module.Source, StringComparer.Ordinal));
     }
 
-    private void Refresh()
+    private void Refresh() => Refresh(onlyIfStale: false);
+
+    /// <param name="onlyIfStale">True for a reader of the list: another one may have read it anew while this one waited, and once is enough.</param>
+    private void Refresh(bool onlyIfStale)
     {
         Snapshot before, now;
 
         // Read and put in place as one: of two changes at once, the list that was read first must not come last.
         lock (_reading)
         {
+            if (onlyIfStale && !_isStale)
+            {
+                return;
+            }
+
             before = _now;
             try
             {

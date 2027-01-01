@@ -448,24 +448,12 @@
               "string"
             ]
           },
-          "right": {
-            "type": "string",
-            "description": "With 403: the right the token or the added module lacks."
-          },
           "reason": {
             "enum": [
-              "not_allowed_yet",
-              "module_off",
-              "developer_mode_off",
-              "right_missing",
               "over_limit"
             ],
             "type": "string",
-            "description": "With 403 and 429, for an added module alone: why it may not do this."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "With 410: a cursor to go on from, once the list was read again."
+            "description": "With 429: why it may not do this."
           },
           "errors": {
             "type": "array",

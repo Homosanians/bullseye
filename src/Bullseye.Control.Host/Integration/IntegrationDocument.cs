@@ -34,7 +34,13 @@ internal static class IntegrationDocument
 
     public static void Describe(OpenApiOptions openApi)
     {
-        DescribeRoutes(openApi, IntegrationApi.DocumentName, "With 422: what is wrong, field by field.");
+        DescribeRoutes(openApi, IntegrationApi.DocumentName, problem =>
+        {
+            problem["right"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 403: the right the token or the added module lacks." };
+            problem["reason"] = ReasonOf("With 403 and 429, for an added module alone: why it may not do this.", ModuleReasons);
+            problem["cursor"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 410: a cursor to go on from, once the list was read again." };
+            problem["errors"] = ErrorsOf("With 422: what is wrong, field by field.");
+        });
         openApi.AddDocumentTransformer(async (document, context, cancellation) =>
         {
             document.Info.Title = "Bullseye API for programs";
@@ -52,7 +58,11 @@ internal static class IntegrationDocument
     /// <summary>The document of the addresses for modules alone.</summary>
     public static void DescribePreview(OpenApiOptions openApi)
     {
-        DescribeRoutes(openApi, ModuleAddresses.DocumentName, "With 400 and 409: what is wrong with the manifest, field by field.");
+        DescribeRoutes(openApi, ModuleAddresses.DocumentName, problem =>
+        {
+            problem["reason"] = ReasonOf("With 429: why it may not do this.", ModuleRefusals.OverLimit);
+            problem["errors"] = ErrorsOf("With 400 and 409: what is wrong with the manifest, field by field.");
+        });
         openApi.AddDocumentTransformer(async (document, context, cancellation) =>
         {
             document.Info.Title = "Bullseye API for modules";
@@ -78,8 +88,8 @@ internal static class IntegrationDocument
         document.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(scheme, document)] = [] }];
     }
 
-    /// <param name="errors">What the field errors of a problem says, as it differs by the status that has it.</param>
-    private static void DescribeRoutes(OpenApiOptions openApi, string name, string errors)
+    /// <param name="describeProblem">Adds what a problem at these routes can hold beside the fields every problem has.</param>
+    private static void DescribeRoutes(OpenApiOptions openApi, string name, Action<IDictionary<string, IOpenApiSchema>> describeProblem)
     {
         // Without this a document also takes every route that names none, and those are the app's.
         openApi.ShouldInclude = route => string.Equals(route.GroupName, name, StringComparison.Ordinal);
@@ -103,7 +113,7 @@ internal static class IntegrationDocument
 
             if (context.JsonTypeInfo.Type == typeof(ProblemDetails) && context.JsonPropertyInfo is null)
             {
-                DescribeProblem(schema, errors);
+                describeProblem(schema.Properties ??= new Dictionary<string, IOpenApiSchema>());
             }
             else if (context.JsonTypeInfo.Type == typeof(IntegrationModeSwitch))
             {
@@ -160,37 +170,32 @@ internal static class IntegrationDocument
         return [.. words, action is { } needed ? $"Needs the right `{TokenRightRules.WireName(TokenRightRules.NeededFor(needed))}`." : "Any token may ask."];
     }
 
-    /// <summary>Why a module may be refused at these addresses.</summary>
+    /// <summary>Why a module may be refused at the addresses for every program.</summary>
     private static readonly string[] ModuleReasons =
         [ModuleRefusals.NotAllowedYet, ModuleRefusals.Off, ModuleRefusals.DeveloperModeOff, ModuleRefusals.RightMissing, ModuleRefusals.OverLimit];
 
-    /// <summary>What a problem of this API can hold beside the fields every problem has.</summary>
-    private static void DescribeProblem(OpenApiSchema schema, string errors)
+    private static OpenApiSchema ReasonOf(string description, params string[] reasons) => new()
     {
-        schema.Properties ??= new Dictionary<string, IOpenApiSchema>();
-        schema.Properties["right"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 403: the right the token or the added module lacks." };
-        schema.Properties["reason"] = new OpenApiSchema
+        Type = JsonSchemaType.String,
+        Description = description,
+        Enum = [.. reasons.Select(reason => (JsonNode)reason)],
+    };
+
+    /// <summary>The field errors of a problem, which differ by the status that has them.</summary>
+    private static OpenApiSchema ErrorsOf(string description) => new()
+    {
+        Type = JsonSchemaType.Array,
+        Description = description,
+        Items = new OpenApiSchema
         {
-            Type = JsonSchemaType.String,
-            Description = "With 403 and 429, for an added module alone: why it may not do this.",
-            Enum = [.. ModuleReasons.Select(reason => (JsonNode)reason)],
-        };
-        schema.Properties["cursor"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 410: a cursor to go on from, once the list was read again." };
-        schema.Properties["errors"] = new OpenApiSchema
-        {
-            Type = JsonSchemaType.Array,
-            Description = errors,
-            Items = new OpenApiSchema
+            Type = JsonSchemaType.Object,
+            Properties = new Dictionary<string, IOpenApiSchema>
             {
-                Type = JsonSchemaType.Object,
-                Properties = new Dictionary<string, IOpenApiSchema>
-                {
-                    ["path"] = new OpenApiSchema { Type = JsonSchemaType.String },
-                    ["message"] = new OpenApiSchema { Type = JsonSchemaType.String },
-                },
+                ["path"] = new OpenApiSchema { Type = JsonSchemaType.String },
+                ["message"] = new OpenApiSchema { Type = JsonSchemaType.String },
             },
-        };
-    }
+        },
+    };
 
     /// <summary>The document, in the version of OpenAPI the app's own is served in.</summary>
     public static async Task<IResult> AnswerAsync(
