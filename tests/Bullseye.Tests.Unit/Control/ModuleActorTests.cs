@@ -151,6 +151,21 @@ public class ModuleActorTests
     }
 
     [Fact]
+    public void Every_camera_but_some_leaves_those_out_and_takes_a_later_one_in()
+    {
+        Principal who = Module(ModuleRightRules.All, CameraScope.AllExcept(Pantry));
+
+        foreach (string camera in new[] { Dune, "added-later" })
+        {
+            Assert.Equal(Allow(AccessReason.InViewScope), AccessControl.Decide(who, AccessAction.SendEvents, camera));
+            Assert.Equal(Allow(AccessReason.InViewScope), AccessControl.DecideName(who, Features[0], camera));
+        }
+
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.Decide(who, AccessAction.SendEvents, Pantry));
+        Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.DecideName(who, Features[0], Pantry));
+    }
+
+    [Fact]
     public void An_empty_list_is_no_camera()
     {
         Principal who = Module(ModuleRightRules.All, CameraScope.NoneExcept());
