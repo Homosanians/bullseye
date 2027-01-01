@@ -258,6 +258,17 @@ test.each([
   }
 });
 
+test('a row opened while it is off has the line already, so the switch pressed does not move', async () => {
+  stubViewportWidth(375);
+  const { api } = server();
+  await made(api);
+  const user = show(api, <NotificationsList devices={[]} />);
+  await user.click(await screen.findByRole('button', { name: /^Gate cars/ }));
+  const panel = await screen.findByRole('dialog', { name: 'Gate cars' });
+  expect(within(panel).getByRole('switch', { name: 'Notify me' })).not.toBeChecked();
+  expect(within(panel).getByText(WORDS)).toBeInTheDocument();
+});
+
 test("a camera's Notifications tab says it over its rows", async () => {
   const { api } = server();
   const gate = (await api.listDevices()).find((one) => one.id === 'gate');
