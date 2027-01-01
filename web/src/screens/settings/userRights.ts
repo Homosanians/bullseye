@@ -5,6 +5,12 @@ import type {
   Permission,
   UserSummary,
 } from '../../api/types';
+import { PRESETS } from './PermissionTree';
+
+/** The permissions a level holds; `custom` holds the ones chosen. */
+export function heldBy(level: AccessLevel, chosen: readonly Permission[]): readonly Permission[] {
+  return level === 'custom' ? chosen : PRESETS[level];
+}
 
 /** What a user's panel shows before anything is changed. */
 export interface PanelFields {
@@ -58,10 +64,21 @@ export function withoutPutBack(own: PanelFields, changes: PanelChanges): PanelCh
     if (changes.level !== undefined) left.level = level;
     if (changes.permissions !== undefined) left.permissions = permissions;
   }
-  if (changes.viewScope && !sameScope(changes.viewScope, own.viewScope)) {
+  // With the rights put back, cameras chosen on the way mean nothing where those rights ask for none:
+  // an administrator has every camera, and who may not edit changes none.
+  const rightsBack = left.level === undefined && left.permissions === undefined;
+  const everyCamera = rightsBack && own.level === 'full';
+  const editsNone =
+    rightsBack && !heldBy(own.level, own.permissions).includes('editDeviceSettings');
+  if (!everyCamera && changes.viewScope && !sameScope(changes.viewScope, own.viewScope)) {
     left.viewScope = changes.viewScope;
   }
-  if (changes.editScope && !sameScope(changes.editScope, own.editScope)) {
+  if (
+    !everyCamera &&
+    !editsNone &&
+    changes.editScope &&
+    !sameScope(changes.editScope, own.editScope)
+  ) {
     left.editScope = changes.editScope;
   }
   // A level picked here sets every feature to its default: one picked after it counts as it is.

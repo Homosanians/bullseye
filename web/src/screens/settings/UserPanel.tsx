@@ -11,7 +11,6 @@ import {
   type FeatureLevel,
   type Invite,
   type NewUserRequest,
-  type Permission,
   type UpdateUserRequest,
   type UserSummary,
 } from '../../api/types';
@@ -31,6 +30,7 @@ import { useMadeTokens } from './madeTokens';
 import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
 import { ScopeField } from './ScopeField';
 import {
+  heldBy,
   sameRights,
   touchRights,
   withoutPutBack,
@@ -81,11 +81,6 @@ function failuresOf(error: unknown): Failures {
   }
   const message = describeError(error);
   return { general: [message.title, message.detail].filter(Boolean).join('. ') };
-}
-
-/** The permissions a level holds; `custom` holds the ones chosen. */
-function heldBy(level: AccessLevel, chosen: readonly Permission[]): readonly Permission[] {
-  return level === 'custom' ? chosen : PRESETS[level];
 }
 
 export interface UserPanelProps {
