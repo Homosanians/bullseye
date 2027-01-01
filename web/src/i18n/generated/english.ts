@@ -175,6 +175,12 @@ export const english = {
         'Too many attempts. Try again in about {minutes, plural, one {# minute} other {# minutes}}.',
     },
     filters: {
+      elsewhere: {
+        words:
+          'This filter was changed elsewhere in the meantime. Save puts your changes in its place.',
+        keep: 'Keep my changes',
+        take: 'Take the new version',
+      },
       leave: {
         title: 'Leave the filter?',
         zones: "Drawing zones opens the camera's page. The changes to this filter are not saved.",

@@ -25,6 +25,7 @@ import {
   type SavedFilter,
   type Zone,
 } from '../api/types';
+import { ActionLinks } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -212,6 +213,25 @@ export interface FilterEditorHandle {
   leave: (way: 'close' | 'page', go: () => void) => void;
 }
 
+/** What the person changed of a filter and has not saved; null for a part they left as it is. */
+interface Held {
+  conditions: FilterConditions | null;
+  name: string | null;
+  visibility: FilterVisibility | null;
+}
+const NOTHING_HELD: Held = { conditions: null, name: null, visibility: null };
+
+/** Tells one version of a filter from another: a rename alone does not raise the revision. */
+const versionOf = ({ id, revision, name, visibility }: SavedFilter) =>
+  JSON.stringify([id, revision, name, visibility]);
+
+/** Whether what the person changed differs from a version of the filter. */
+const changes = (held: Held, filter: SavedFilter) =>
+  (held.conditions !== null &&
+    !sameConditions(held.conditions, filter.conditions ?? NO_CONDITIONS)) ||
+  (held.name !== null && held.name !== filter.name) ||
+  (held.visibility !== null && held.visibility !== filter.visibility);
+
 export type EditorPlaceName = 'column' | 'dialog' | 'fold';
 
 export interface FilterEditorProps {
@@ -267,6 +287,7 @@ const MODULE_KIND = 'module:';
 
 /** The list conditions "Add condition" can show as their own cards. */
 type ListKind = 'source' | 'kind';
+const NO_LISTS: ReadonlySet<ListKind> = new Set();
 
 /**
  * The filter editor, one page: the name as
@@ -279,7 +300,7 @@ type ListKind = 'source' | 'kind';
  */
 export function FilterEditor({
   ref,
-  filter,
+  filter: listed,
   notifyMe = false,
   cameras,
   search,
@@ -294,22 +315,37 @@ export function FilterEditor({
   const api = useApi();
   const detecting = useDetectionShown();
   const { me, isAdmin } = usePermissions();
+  // What the server said of the filter last: the answer to a Save, or the version read just before
+  // one. It stands until the page's list brings another.
+  const [answered, setAnswered] = useState<SavedFilter | null>(null);
+  const [seen, setSeen] = useState(listed);
+  const [held, setHeld] = useState(NOTHING_HELD);
+  // Another version came while the person was changing the filter: theirs stays, and it is said.
+  const [elsewhere, setElsewhere] = useState(false);
+  // Sources and Event types added with nothing ticked yet: shown until removed or put back.
+  const [listsShown, setListsShown] = useState<ReadonlySet<ListKind>>(NO_LISTS);
+  // Bumped when the draft is put back: the cards that keep a state of their own are drawn afresh.
+  const [round, setRound] = useState(0);
+  if (seen !== listed) {
+    const was = answered ?? seen;
+    setSeen(listed);
+    if (versionOf(listed) !== versionOf(seen)) setAnswered(null);
+    if (versionOf(listed) !== versionOf(seen) && versionOf(listed) !== versionOf(was)) {
+      const keeps = listed.id === was.id && changes(held, was);
+      setElsewhere(keeps);
+      if (!keeps) {
+        setHeld(NOTHING_HELD);
+        setListsShown(NO_LISTS);
+        setRound(round + 1);
+      }
+    }
+  }
+  const filter = answered ?? listed;
   const isNew = filter.id === NEW_FILTER_ID;
   const writable = isNew || mayWrite(filter, me, isAdmin);
   // A module's filter comes with a list: the list gives it its name and its end.
   const ofModule = filter.module ?? null;
   const saved = filter.conditions ?? NO_CONDITIONS;
-  // What is saved: a new revision, name or visibility read back puts the editor on it again.
-  const savedKey = `${filter.id}|${String(filter.revision)}|${filter.name}|${filter.visibility}`;
-  // `conditions` null: not edited yet, the filter as opened (its older zones moved, below).
-  const [held, setHeld] = useState<{
-    key: string;
-    conditions: FilterConditions | null;
-    name: string;
-    visibility: FilterVisibility;
-  }>({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
-  if (held.key !== savedKey)
-    setHeld({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
   const { byId: zonesById, byCamera: zonesByCamera, complete: zonesRead } = useZones(cameras);
   // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
   const unreadable = filter.conditions === null;
@@ -325,23 +361,11 @@ export function FilterEditor({
     const moved = unreadable || cut || !zonesRead ? null : convertLegacy(saved.all, zonesById);
     return moved === null ? saved : { ...saved, all: moved };
   }, [saved, zonesById, zonesRead, unreadable, cut]);
-  // What the box confirmed last (a save), until the filter read back takes its place.
-  const [stored, setStored] = useState<{
-    key: string;
-    conditions: FilterConditions;
-    name: string;
-    visibility: FilterVisibility;
-  } | null>(null);
-  const base =
-    stored?.key === savedKey
-      ? stored
-      : { conditions: opened, name: filter.name, visibility: filter.visibility };
   // The conditions as stored differ from what the editor opened them as: a Save writes them.
-  const moved = stored?.key !== savedKey && opened !== saved;
-  const current = held.key === savedKey ? held : null;
-  const draft = current?.conditions ?? opened;
-  const name = current?.name ?? filter.name;
-  const visibility = current?.visibility ?? filter.visibility;
+  const moved = opened !== saved;
+  const draft = held.conditions ?? opened;
+  const name = held.name ?? filter.name;
+  const visibility = held.visibility ?? filter.visibility;
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
   // The same 422s with their field inside each condition: a module's card says each at its row.
   const [fieldErrors, setFieldErrors] = useState<ReturnType<typeof conditionFieldErrors>>(
@@ -355,8 +379,6 @@ export function FilterEditor({
   const [busy, setBusy] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  // Bumped by Discard: the cards that keep a state of their own are drawn afresh.
-  const [round, setRound] = useState(0);
   // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
   const [created, setCreated] = useState<SavedFilter | null>(null);
   // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
@@ -375,11 +397,6 @@ export function FilterEditor({
     };
   }, []);
   const edits = useEditCount();
-  // Sources and Event types added with nothing ticked yet: shown until removed or put back.
-  const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
-    key: savedKey,
-    kinds: new Set(),
-  });
   // The Cameras card's own state while it is what wrote the conditions: a camera put on "Some
   // zones…" with none picked yet is not stored, and must not fold back (`places.ts`).
   const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
@@ -391,8 +408,8 @@ export function FilterEditor({
     onEdit: edits.add,
   });
 
-  const changed = !sameConditions(draft, base.conditions);
-  const renamed = name !== base.name || visibility !== base.visibility;
+  const changed = !sameConditions(draft, opened);
+  const renamed = name !== filter.name || visibility !== filter.visibility;
   const filterDirty = isNew || changed || renamed;
   // Anything to put back (Discard), and what Save may write: a filter I may not change is never
   // written (its edited conditions go only by Save as copy); my notifications always may be.
@@ -405,12 +422,7 @@ export function FilterEditor({
   const set = (next: FilterCondition[]) => {
     edits.add();
     // The object condition each camera's group carries follows the Objects card (`places.ts`).
-    setHeld({
-      key: savedKey,
-      conditions: { ...draft, all: withPlacesSynced(next) },
-      name,
-      visibility,
-    });
+    setHeld({ ...held, conditions: { ...draft, all: withPlacesSynced(next) } });
   };
   const picks = useMemo(() => picksOf(all), [all]);
   const objectsOnly = all.some((condition) => condition.kind === 'label');
@@ -479,15 +491,14 @@ export function FilterEditor({
     ).values(),
   ].sort((one, other) => one.localeCompare(other));
   const kindOptions = useKindOptions(picks.kinds ?? NO_PICK);
-  const shownLists = listsShown.key === savedKey ? listsShown.kinds : new Set<ListKind>();
   const listShown = (kind: ListKind) =>
-    shownLists.has(kind) ||
+    listsShown.has(kind) ||
     (kind === 'source' ? picks.sources !== undefined : picks.kinds !== undefined);
   const showList = (kind: ListKind, on: boolean) => {
-    const next = new Set(shownLists);
+    const next = new Set(listsShown);
     if (on) next.add(kind);
     else next.delete(kind);
-    setListsShown({ key: savedKey, kinds: next });
+    setListsShown(next);
   };
 
   const failed = (failure: unknown, control: 'save' | 'delete' = 'save') => {
@@ -544,16 +555,27 @@ export function FilterEditor({
         return true;
       }
       if (writable && filterDirty) {
-        await api.updateFilter(filter.id, {
+        // Read first, as the server takes the last Save whatever was saved before it. Unread, the
+        // Save itself says why.
+        const now = await api.getFilter(filter.id).catch(() => null);
+        if (now !== null && versionOf(now) !== versionOf(filter) && changes(held, now)) {
+          setAnswered(now);
+          setElsewhere(true);
+          onChanged();
+          return false;
+        }
+        const answer = await api.updateFilter(filter.id, {
           name,
-          ...(visibility !== base.visibility ? { visibility } : {}),
+          ...(visibility !== filter.visibility ? { visibility } : {}),
           // Left out unless changed: the server keeps the stored ones, so a rename never
           // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
           // filter's zones moved into the cameras when it opened go with any Save of the filter.
           ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
         });
-        // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
-        setStored({ key: savedKey, conditions: draft, name, visibility });
+        // The editor is on what was saved (Save off, no Discard), but for a change made meanwhile.
+        setAnswered(answer);
+        setHeld((latest) => (latest === held ? NOTHING_HELD : latest));
+        setElsewhere(false);
       }
       if (then.dirty) await then.save(filter.id);
       if (writable && filterDirty) onChanged();
@@ -573,20 +595,20 @@ export function FilterEditor({
       failed(failure, 'delete');
     });
 
-  const discard = () => {
-    setHeld({
-      key: savedKey,
-      conditions: base.conditions,
-      name: base.name,
-      visibility: base.visibility,
-    });
-    setListsShown({ key: savedKey, kinds: new Set() });
+  /** The filter as it is saved, in place of what the person changed of it. */
+  const putBack = () => {
+    setHeld(NOTHING_HELD);
+    setElsewhere(false);
+    setListsShown(NO_LISTS);
     setPlacesHeld(null);
     setErrors(new Map());
     setFieldErrors(new Map());
-    then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
+  };
+  const discard = () => {
+    putBack();
+    then.discard();
   };
 
   /**
@@ -871,7 +893,7 @@ export function FilterEditor({
         }
       >
         <CameraPlaces
-          key={`places-${savedKey}-${String(round)}`}
+          key={`places-${filter.id}-${String(round)}`}
           onDrawZones={(cameraId) => {
             leave(t('filters.leave.zones'), () => {
               drawZonesOn(cameraId);
@@ -903,7 +925,7 @@ export function FilterEditor({
           </SettingRow>
         )}
         {/* Groups saved without the object condition get it with an edit of Where: said once. */}
-        {placesWithoutLabel(base.conditions.all) && placesCarryLabel(all) && (
+        {placesWithoutLabel(opened.all) && placesCarryLabel(all) && (
           <SettingNote>{t('filterWhere.sameObjectAdded')}</SettingNote>
         )}
         {hiddenNotes
@@ -937,7 +959,7 @@ export function FilterEditor({
   const what = (
     <Section title="What">
       <ObjectsGroup
-        key={`objects-${savedKey}-${String(round)}`}
+        key={`objects-${filter.id}-${String(round)}`}
         pick={picks.labels ?? NO_PICK}
         objectsOnly={objectsOnly}
         leastScore={leastScore}
@@ -961,7 +983,7 @@ export function FilterEditor({
       />
       {listShown('source') && (
         <PickGroup
-          key={`sources-${savedKey}-${String(round)}`}
+          key={`sources-${filter.id}-${String(round)}`}
           title="Sources"
           allWords="All sources"
           pick={picks.sources ?? NO_PICK}
@@ -990,7 +1012,7 @@ export function FilterEditor({
       )}
       {listShown('kind') && (
         <PickGroup
-          key={`kinds-${savedKey}-${String(round)}`}
+          key={`kinds-${filter.id}-${String(round)}`}
           title="Event types"
           allWords="All event types"
           pick={picks.kinds ?? NO_PICK}
@@ -1148,12 +1170,7 @@ export function FilterEditor({
             error={errors.get('name')}
             onChange={(event) => {
               edits.add();
-              setHeld({
-                key: savedKey,
-                conditions: current?.conditions ?? null,
-                name: event.target.value,
-                visibility,
-              });
+              setHeld({ ...held, name: event.target.value });
             }}
           />
         ) : (
@@ -1178,12 +1195,7 @@ export function FilterEditor({
               const next = event.target.value as FilterVisibility;
               if (filter.visibility === 'public' && next === 'private') return;
               edits.add();
-              setHeld({
-                key: savedKey,
-                conditions: current?.conditions ?? null,
-                name,
-                visibility: next,
-              });
+              setHeld({ ...held, visibility: next });
             }}
           />
         ) : (
@@ -1273,6 +1285,32 @@ export function FilterEditor({
           </p>
         )}
         {refusals.announcer}
+        {/* In the foot, which is always in sight: Save beside it is what it is about. */}
+        <div role="status" className={styles.filtersElsewhere}>
+          {elsewhere && !isNew && filterDirty && (
+            <Callout
+              tone="warning"
+              action={
+                <ActionLinks>
+                  <Button
+                    variant="link"
+                    disabled={busy}
+                    onClick={() => {
+                      setElsewhere(false);
+                    }}
+                  >
+                    {t('filters.elsewhere.keep')}
+                  </Button>
+                  <Button variant="link" disabled={busy} onClick={putBack}>
+                    {t('filters.elsewhere.take')}
+                  </Button>
+                </ActionLinks>
+              }
+            >
+              {t('filters.elsewhere.words')}
+            </Callout>
+          )}
+        </div>
         <div
           className={styles.filtersFooter}
           role="group"

@@ -166,7 +166,8 @@ export function useThen({
   const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const notifyKey = mine.loaded ? `${filterId ?? ''}|${JSON.stringify(mine.subscription)}` : '';
+  // What the person changed stays over what is read anew: only another filter starts afresh.
+  const notifyKey = filterId ?? '';
   const notifyBase: NotifyHeld = {
     key: notifyKey,
     on: mine.subscription !== null,
@@ -189,9 +190,7 @@ export function useThen({
     started === null ? notifyDirty : !notify.on || !sameNotify(notify.draft, started.draft);
 
   const subscribed = audience.theirs.map((one) => one.userId).sort();
-  const othersKey = audience.loaded
-    ? `${filterId ?? ''}|${String(audience.everyone)}|${subscribed.join(',')}`
-    : '';
+  const othersKey = filterId ?? '';
   const othersBase: OthersHeld = {
     key: othersKey,
     on: audience.everyone || subscribed.length > 0,
@@ -230,7 +229,8 @@ export function useThen({
           await api.leaveMyFilterSubscription(id);
           mine.set(id, null);
         }
-        setNotifyHeld(null);
+        // But for a change made meanwhile. A new filter's editor goes on with what it holds.
+        if (filterId !== null) setNotifyHeld((latest) => (latest === notifyHeld ? null : latest));
       } catch (failure) {
         const fields = fieldErrorsOf(failure);
         if (fields.length > 0) {
@@ -255,7 +255,7 @@ export function useThen({
           if (!chosen.has(user.id) && had?.setBy === 'admin') await api.deleteSubscription(had.id);
         }
       }
-      setOthersHeld(null);
+      if (filterId !== null) setOthersHeld((latest) => (latest === othersHeld ? null : latest));
       audience.reload();
     }
   };

@@ -246,6 +246,11 @@
   margin: var(--space-2) 0 max(var(--space-group), var(--pane-end, 0px));
 }
 
+/* Said in the foot when there is something to say: an empty region takes no row of it. */
+.filtersElsewhere {
+  display: contents;
+}
+
 /* Where the editor stands (`editorPlace.tsx`): no box of its own, the pane lays the editor out itself. */
 .filtersPlace {
   display: contents;

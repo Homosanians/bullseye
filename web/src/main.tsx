@@ -330,6 +330,11 @@ async function start() {
       // A camera a follow left where it was: its filter's rule waits for it to come back (`window.__mockWaitForReturn('yard')`).
       __mockWaitForReturn: mockFollow.mockWaitForReturn,
     });
+    // A request of another page, which this one is not told of (`window.__askElsewhere('GET', 'filters')`).
+    (
+      window as unknown as { __askElsewhere: (...of: [string, string, unknown?]) => unknown }
+    ).__askElsewhere = async (method, path, body) =>
+      (await box.fetch(`/api/v1/${path}`, { method, body: JSON.stringify(body) })).json();
     // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
     // said on the socket, unless its kind is switched off for the camera in the settings.
     (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (
