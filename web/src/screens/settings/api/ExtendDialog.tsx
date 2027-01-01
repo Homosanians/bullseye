@@ -6,6 +6,7 @@ import { Button } from '../../../components/Button';
 import { Group } from '../../../components/Grouping';
 import { Modal, ModalActions } from '../../../components/Modal';
 import { useSaveFailures } from '../../../components/saveFailure';
+import { SavingFields } from '../../../components/SavingFields';
 import { SettingNote } from '../../../components/SettingRow';
 import { formatDate } from '../../../time/boxTime';
 import { describeError } from '../../errors';
@@ -54,14 +55,16 @@ export function ExtendDialog({
           extend();
         }}
       >
-        <Group>
-          <ExpiryChoice value={days} onChange={setDays} />
-          <SettingNote>
-            {days === null
-              ? t('accessTokens.newExpiryNever')
-              : t('accessTokens.newExpiry', { date: formatDate(now + days * DAY_MS) })}
-          </SettingNote>
-        </Group>
+        <SavingFields busy={busy}>
+          <Group>
+            <ExpiryChoice value={days} onChange={setDays} />
+            <SettingNote>
+              {days === null
+                ? t('accessTokens.newExpiryNever')
+                : t('accessTokens.newExpiry', { date: formatDate(now + days * DAY_MS) })}
+            </SettingNote>
+          </Group>
+        </SavingFields>
         <ModalActions>
           <Button block onClick={onClose}>
             {t('accessTokens.cancel')}

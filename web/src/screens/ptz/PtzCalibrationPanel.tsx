@@ -170,6 +170,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
         {phase.kind === 'choose' && automatic && <MethodChoice calibration={calibration} />}
         <div className={styles.ptzPresetsActions}>
           {phase.kind === 'ready' && (
+            // eslint-disable-next-line bullseye/saving-fields -- The way is chosen before anything is sent.
             <Button variant="primary" disabled={pending} onClick={calibration.turn}>
               Turn the camera
             </Button>

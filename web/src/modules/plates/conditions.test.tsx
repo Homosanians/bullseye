@@ -23,6 +23,13 @@ async function renderEditor(filter: SavedFilter) {
   const fetch: Fetch = (input, init) => {
     if (/^(POST \S*filters|PUT \S*filters\/[^/]+)$/.test(`${init?.method ?? 'GET'} ${input}`))
       written.push(JSON.parse(init?.body as string) as (typeof written)[number]);
+    // The server has the filter the editor is opened on.
+    if (
+      filter.id !== '' &&
+      (init?.method ?? 'GET') === 'GET' &&
+      input.endsWith(`/filters/${filter.id}`)
+    )
+      return Promise.resolve(Response.json(filter));
     return box.fetch(input, init);
   };
   render(

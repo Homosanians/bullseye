@@ -40,9 +40,42 @@
   cursor: pointer;
 }
 
-/* Inside the 24 px chip the shared ring would be clipped by neighbours; it hugs the icon instead. */
+/* The shared ring stands off its control: here it would run over the chip's words and past its edge. */
 .remove:focus-visible {
   outline-offset: 0;
+}
+
+/*
+ * Touch: the chip itself is higher (--size-chip-control) and holds the remove button's whole width
+ * (--size-touch-target), from where the words end to the chip's end, the cross in its middle. Over
+ * and under the chip the target passes it by 4 px, half the --space-2 between the chips of a list,
+ * so no target lies over words or over another target, and no chip stands in empty room. A long name
+ * ends in its ellipsis before the button.
+ */
+.removable {
+  height: var(--size-chip-control);
+}
+
+@media (pointer: coarse) {
+  .removable {
+    gap: 0;
+    padding-right: 0;
+  }
+
+  .remove {
+    position: relative;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--size-touch-target);
+    height: 100%;
+  }
+
+  .remove::after {
+    position: absolute;
+    inset: calc((var(--size-chip-control) - var(--size-touch-target)) / 2) 0;
+    content: '';
+  }
 }
 
 .field {

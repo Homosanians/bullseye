@@ -9,6 +9,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
@@ -36,6 +37,7 @@ import { useEventKinds } from '../../events/useKindClasses';
 import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/feedChoice';
 import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
+import { EditorPlace, useEditorHost } from './editorPlace';
 import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterColumn';
 import {
   FilterEditor,
@@ -45,7 +47,13 @@ import {
   type FilterEditorHandle,
 } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
-import { navigate, parseRoute, replaceAddress, setNavigationGuard } from '../../navigation';
+import {
+  currentHash,
+  navigate,
+  parseRoute,
+  replaceAddress,
+  setNavigationGuard,
+} from '../../navigation';
 import { useNow } from '../useNow';
 import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
@@ -291,9 +299,9 @@ export function EventsBrowser({
   useEffect(() => {
     // After every change, and after the shell put an old address's redirect in place; never once
     // the address has left the page (a render that lands after a link to Live must not undo it).
-    if (window.location.hash === addressKey) return;
+    if (currentHash() === addressKey) return;
     // The list and its search only: never the Notifications tab, nor another page.
-    if (!/^#\/events(?:\?|$|\/rules)/.test(window.location.hash)) return;
+    if (!/^#\/events(?:\?|$|\/rules)/.test(currentHash())) return;
     replaceAddress(addressKey);
   });
 
@@ -394,6 +402,7 @@ export function EventsBrowser({
   // The one editor on screen, whichever place it stands in. What closes it or puts another in its
   // place goes through it, so that what a person changed is never dropped without a question.
   const editorOpen = useRef<FilterEditorHandle>(null);
+  const [editorTouched, setEditorTouched] = useState(false);
   const leaveEditor = (go: () => void) => {
     if (editorOpen.current === null) go();
     else editorOpen.current.leave('close', go);
@@ -575,24 +584,74 @@ export function EventsBrowser({
     putList('detections');
     void filters.reload();
   };
-  const editor = selected !== null && (
-    <FilterEditor
-      ref={editorOpen}
-      key={selected.id}
-      filter={selected}
-      cameras={sheetCameras}
-      search={conditions}
-      onSavedAs={(made) => {
-        void filters.reload().then(() => {
-          chooseSaved(filterChoice(made.id));
-        });
-      }}
-      onChanged={() => {
-        void filters.reload();
-      }}
-      onDeleted={onDeleted}
-    />
-  );
+  // Only the filter that was asked for: one that is gone has another list in its place.
+  const found = selected?.id === editingId ? selected : null;
+  // Deleted elsewhere while it holds changes: its editor goes on with them, as the filter was last read.
+  const [lastEdited, setLastEdited] = useState<SavedFilter | null>(null);
+  const lost =
+    editorTouched &&
+    drafting === null &&
+    lastEdited !== null &&
+    (editingId === null ? sheet : editingId === lastEdited.id) &&
+    filters.loaded &&
+    filters.find(lastEdited.id) === null
+      ? lastEdited
+      : null;
+  // One changed in the tablet's Filters sheet has no row there any more: it goes on in a dialog.
+  if (lost !== null && editingId === null) {
+    setEditingId(lost.id);
+    setSheet(false);
+  }
+  const editing = lost ?? found;
+  // The editor under the selected filter in a tablet's Filters sheet, where no other is open.
+  const folded =
+    sheet && drafting === null && editing === null && selected !== null
+      ? (sheetEditing ?? selected.builtIn === null)
+      : false;
+  const foldFits = layout !== 'wide' && !phone;
+  // A turned tablet has no such sheet: a filter changed in it goes on as the one being edited, and one
+  // nobody changed goes with the sheet.
+  const [foldFitted, setFoldFitted] = useState(foldFits);
+  if (foldFitted !== foldFits) {
+    setFoldFitted(foldFits);
+    if (folded && !foldFits && editorTouched) {
+      setEditingId(selected?.id ?? null);
+      setSheet(false);
+    }
+  }
+  const edited = drafting?.filter ?? editing ?? (folded && foldFits ? selected : null);
+  if (drafting === null && edited !== null && edited !== lastEdited) setLastEdited(edited);
+  const editorPlace =
+    drafting === null && editing === null ? 'fold' : layout === 'wide' ? 'column' : 'dialog';
+  const editorHost = useEditorHost();
+  const editor =
+    edited !== null &&
+    createPortal(
+      <FilterEditor
+        ref={editorOpen}
+        onTouched={setEditorTouched}
+        key={drafting === null ? edited.id : `new:${edited.created}`}
+        place={editorPlace}
+        filter={edited}
+        deleted={lost !== null}
+        notifyMe={drafting?.notifyMe ?? false}
+        cameras={sheetCameras}
+        search={conditions}
+        onSavedAs={(made) => {
+          setDrafting(null);
+          void filters.reload().then(() => {
+            chooseSaved(filterChoice(made.id));
+            // The copy is edited where its filter was; a new filter's dialog and the sheet show its results.
+            if (editorPlace === 'column' || editing !== null) setEditingId(made.id);
+          });
+        }}
+        onChanged={() => {
+          void filters.reload();
+        }}
+        onDeleted={onDeleted}
+      />,
+      editorHost,
+    );
 
   const draftNew = () => {
     leaveEditor(() => {
@@ -619,7 +678,6 @@ export function EventsBrowser({
       filters={filters}
       choice={list}
       onChoose={chooseList}
-      editor={editor}
       cameraName={(id) => cameraName(id)}
       arranging={arranging}
       {...(layout === 'wide'
@@ -639,10 +697,7 @@ export function EventsBrowser({
         : {})}
     />
   );
-  // Only the filter that was asked for: one that is gone has another list in its place.
-  const editing = selected?.id === editingId ? selected : null;
-  const edited = layout !== 'wide' ? null : (drafting?.filter ?? editing);
-  const editingHere = edited !== null;
+  const editingHere = layout === 'wide' && (drafting !== null || editing !== null);
 
   return (
     <SearchedModules.Provider value={moduleSearch}>
@@ -653,31 +708,12 @@ export function EventsBrowser({
         }}
         savedFilter={feedState.saved}
         editorPane={
-          edited !== null ? (
+          editingHere ? (
             <div className={styles.eventsEditorPane}>
               <Button variant="link" onClick={closeEditor}>
                 Back to the results
               </Button>
-              <FilterEditor
-                ref={editorOpen}
-                key={drafting === null ? edited.id : `new:${edited.created}`}
-                wide
-                filter={edited}
-                notifyMe={drafting?.notifyMe ?? false}
-                cameras={sheetCameras}
-                search={conditions}
-                onSavedAs={(made) => {
-                  setDrafting(null);
-                  void filters.reload().then(() => {
-                    chooseSaved(filterChoice(made.id));
-                    setEditingId(made.id);
-                  });
-                }}
-                onChanged={() => {
-                  void filters.reload();
-                }}
-                onDeleted={onDeleted}
-              />
+              <EditorPlace host={editorHost} />
             </div>
           ) : null
         }
@@ -712,7 +748,7 @@ export function EventsBrowser({
         noCameras={conditions.noCameras === true}
         view={view_}
         left={
-          layout === 'wide' && editingHere
+          editingHere
             ? // While a filter is edited, the search's own conditions are put away: one camera list
               // on screen at a time. The same column, so the same width and inset.
               conditionsColumn(false, <div className={styles.eventsColumnTop}>{lists}</div>, false)
@@ -809,7 +845,7 @@ export function EventsBrowser({
                       });
                     }}
                   >
-                    {editor}
+                    <EditorPlace host={editorHost} />
                   </EditorFold>
                 )),
             )}
@@ -823,51 +859,18 @@ export function EventsBrowser({
       )}
       {layout !== 'wide' && editing !== null && (
         <Modal title={editing.name} initialFocus="title" onClose={closeEditor}>
-          <FilterEditor
-            ref={editorOpen}
-            key={editing.id}
-            filter={editing}
-            cameras={sheetCameras}
-            search={conditions}
-            onSavedAs={(made) => {
-              void filters.reload().then(() => {
-                chooseSaved(filterChoice(made.id));
-                setEditingId(made.id);
-              });
-            }}
-            onChanged={() => {
-              void filters.reload();
-            }}
-            onDeleted={onDeleted}
-          />
+          <EditorPlace host={editorHost} />
         </Modal>
       )}
       {layout !== 'wide' && drafting !== null && (
         // A new filter, from the picker or asked for from elsewhere: a screen with no editor column
         // edits it in a dialog of its own, as a phone edits a filter.
         <Modal title={t('filters.newFilter')} initialFocus="title" onClose={closeEditor}>
-          <FilterEditor
-            ref={editorOpen}
-            key={`new:${drafting.filter.created}`}
-            filter={drafting.filter}
-            notifyMe={drafting.notifyMe}
-            cameras={sheetCameras}
-            search={conditions}
-            onSavedAs={(made) => {
-              setDrafting(null);
-              void filters.reload().then(() => {
-                chooseSaved(filterChoice(made.id));
-              });
-            }}
-            onChanged={() => {
-              void filters.reload();
-            }}
-            onDeleted={() => {
-              setDrafting(null);
-            }}
-          />
+          <EditorPlace host={editorHost} />
         </Modal>
       )}
+      {/* After the dialogs: a question the editor asks opens over the one it stands in. */}
+      {editor}
     </SearchedModules.Provider>
   );
 }

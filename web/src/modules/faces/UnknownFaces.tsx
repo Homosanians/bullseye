@@ -12,6 +12,7 @@ import type {
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { SavingFields } from '../../components/SavingFields';
 import { cx } from '../../components/cx';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
@@ -334,6 +335,7 @@ function GroupPanel({
           <span className={styles.meta}>{t('faces.splitHint')}</span>
           <Button
             variant="link"
+            disabled={splitting}
             onClick={() => {
               // Every sighting but the group's best face, which keeps the group: a split never takes all of it.
               setPicked(
@@ -363,36 +365,38 @@ function GroupPanel({
           <Skeleton shape="block" height={56} />
         </SkeletonGroup>
       )}
-      {[...byDay.entries()].map(([dayKey, day]) => (
-        <section key={dayKey} className={styles.openedDay} aria-label={day.heading}>
-          <h3 className={styles.openedDayHeading}>{day.heading}</h3>
-          <ul className={styles.openedSightings}>
-            {day.rows.map((sighting) => (
-              <SightingRow
-                key={sighting.id}
-                sighting={sighting}
-                camera={names.get(sighting.camera) ?? sighting.camera}
-                picked={picked.has(sighting.id)}
-                canSplit={canManage}
-                person={group.linkedPerson ?? null}
-                onMoved={() => {
-                  setShown((was) =>
-                    was === null
-                      ? was
-                      : { ...was, items: was.items.filter((one) => one.id !== sighting.id) },
-                  );
-                }}
-                onPick={(on) => {
-                  const after = new Set(picked);
-                  if (on) after.add(sighting.id);
-                  else after.delete(sighting.id);
-                  setPicked(after);
-                }}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <SavingFields busy={splitting}>
+        {[...byDay.entries()].map(([dayKey, day]) => (
+          <section key={dayKey} className={styles.openedDay} aria-label={day.heading}>
+            <h3 className={styles.openedDayHeading}>{day.heading}</h3>
+            <ul className={styles.openedSightings}>
+              {day.rows.map((sighting) => (
+                <SightingRow
+                  key={sighting.id}
+                  sighting={sighting}
+                  camera={names.get(sighting.camera) ?? sighting.camera}
+                  picked={picked.has(sighting.id)}
+                  canSplit={canManage}
+                  person={group.linkedPerson ?? null}
+                  onMoved={() => {
+                    setShown((was) =>
+                      was === null
+                        ? was
+                        : { ...was, items: was.items.filter((one) => one.id !== sighting.id) },
+                    );
+                  }}
+                  onPick={(on) => {
+                    const after = new Set(picked);
+                    if (on) after.add(sighting.id);
+                    else after.delete(sighting.id);
+                    setPicked(after);
+                  }}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </SavingFields>
       {next !== null && (
         <Button variant="text" className={pageStyles.more} onClick={() => void more()}>
           {t('faces.showMore')}

@@ -218,6 +218,7 @@ export function ReplayPanel({
       mode={sheet ? 'sheet' : 'docked'}
       onClose={onClose}
       footer={
+        // eslint-disable-next-line bullseye/saving-fields -- The values tried stay, for the next replay.
         <Button
           variant="primary"
           waiting={replay.busy}

@@ -178,6 +178,18 @@ test('ticking two sightings splits them off into a group of their own', async ()
   expect(await tileOf(2)).toBeInTheDocument();
 });
 
+test('no face is ticked while others are being split off: the ticks go with the answer', async () => {
+  const api = await box();
+  vi.spyOn(api, 'splitFaceGroup').mockReturnValue(new Promise(() => undefined));
+  const user = renderUnknown(api);
+  const panel = await open(user, 6);
+  const boxes = within(panel).getAllByRole('checkbox');
+  await user.click(boxes[1] as HTMLElement);
+  await user.click(within(panel).getByRole('button', { name: 'Split off 1' }));
+  for (const one of boxes) expect(one).toBeDisabled();
+  expect(within(panel).getByRole('button', { name: 'Select all' })).toBeDisabled();
+});
+
 test("the opened group's Identify opens the one picker for the whole group", async () => {
   const api = await box();
   const adding = vi.spyOn(api, 'addFaceGroupToPerson');

@@ -4,7 +4,9 @@ import type { ApiClient } from '../api/client';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { FILTER_NAME_MAX, type SavedFilter } from '../api/types';
+import { ActionLinks } from '../components/ActionLinks';
 import { Button } from '../components/Button';
+import { navigate } from '../navigation';
 import { filterEditHref, namedFilterHref } from '../screens/events/eventsAddress';
 import { useFilters } from './useFilters';
 import styles from './NamedFilterAction.module.css';
@@ -92,7 +94,7 @@ export function NamedFilterAction({ id, name }: { id: string; name: string }) {
   const telling = found.filter((filter) => followed?.has(filter.id));
   const held = telling.find((filter) => filter.ownerUserId === me?.id) ?? telling[0];
   return (
-    <p className={styles.namedFilter}>
+    <ActionLinks className={styles.namedFilter}>
       <Button
         variant="link"
         aria-label={
@@ -101,14 +103,15 @@ export function NamedFilterAction({ id, name }: { id: string; name: string }) {
             : t('filters.openFilterFor', { name })
         }
         onClick={() => {
-          window.location.hash =
+          navigate(
             held === undefined
               ? namedFilterHref({ id, name: freeName(name, filters, me?.id ?? null) })
-              : filterEditHref(held.id);
+              : filterEditHref(held.id),
+          );
         }}
       >
         {held === undefined ? t('filters.newFilter') : t('filters.openFilter')}
       </Button>
-    </p>
+    </ActionLinks>
   );
 }

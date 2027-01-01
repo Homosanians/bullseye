@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazyPart } from '../../screens/lazyPart';
 import type { RankedModule } from '../searchFilters';
 import { filterAsks } from './reasonWords';
 
@@ -6,7 +6,7 @@ import { filterAsks } from './reasonWords';
  * The results are drawn on Events only, while a smart search is asked: their code is not in the
  * first download (Live's feed lists the module's filters, not its results) but loads then.
  */
-const RankedResults = lazy(async () => ({
+const RankedResults = lazyPart(async () => ({
   default: (await import('./RankedResults')).RankedResults,
 }));
 

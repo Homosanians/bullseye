@@ -64,6 +64,8 @@ export type FiltersHandlers = {
 export interface FiltersEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
+  /** Starts with public filters that have a Mode condition, which Settings › Modes lists. */
+  modeFilters?: boolean;
   /** The signed-in user's id. */
   userId(): string;
   /** The groups of the modules that are on: a module that is off has none, and its filters are not listed. */
@@ -475,6 +477,28 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     }
   }
 
+  if (env.modeFilters === true) {
+    for (const [id, name, mode] of [
+      ['00000000000000000000000000000301', 'Away', 'away'],
+      ['00000000000000000000000000000302', 'Vehicles in the yard while nobody is home', 'away'],
+      ['00000000000000000000000000000303', 'Deliveries', 'home'],
+      ['00000000000000000000000000000304', 'Evening', 'home'],
+    ] as const) {
+      own.set(id, {
+        id,
+        name,
+        visibility: 'public',
+        builtIn: null,
+        ownerUserId: null,
+        createdBy: null,
+        conditions: { version: 1, all: [{ kind: 'mode', include: [mode] }] },
+        revision: 1,
+        created: CREATED,
+        updated: CREATED,
+        hiddenCameras: 0,
+      });
+    }
+  }
   const fromRule = (rule: AlertRule): SavedFilter => ({
     id: rule.id,
     name: rule.name,

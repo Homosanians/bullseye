@@ -20,7 +20,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Icon } from '../../components/Icon';
 import { useMediaQuery } from '../../components/useMediaQuery';
-import { navigate, parseRoute, setNavigationGuard } from '../../navigation';
+import { currentHash, navigate, parseRoute, setNavigationGuard } from '../../navigation';
 import { openedIn, settingsIn, withSettings, type LivePanelTab } from '../liveAddress';
 import { ScreenPending } from '../ScreenPending';
 import { useSettingsScope } from '../settings/useSettingsScope';
@@ -189,20 +189,20 @@ export function useCameraSettings({
   const [leaving, setLeaving] = useState<string | null>(null);
 
   const close = useCallback(() => {
-    const here = window.location.hash;
+    const here = currentHash();
     if (pushed.current === here) {
       pushed.current = null;
       window.history.back();
     } else {
-      window.location.replace(withSettings(here, null));
+      navigate(withSettings(here, null), { replace: true });
     }
   }, []);
   const setTab = useCallback((next: LivePanelTab) => {
-    const here = window.location.hash;
+    const here = currentHash();
     const to = withSettings(here, next);
     if (to === here) return;
     if (pushed.current === here) pushed.current = to;
-    window.location.replace(to);
+    navigate(to, { replace: true });
   }, []);
   const open = tab !== null;
   const toggle = () => {
@@ -210,7 +210,7 @@ export function useCameraSettings({
       requestClose();
       return;
     }
-    const to = withSettings(window.location.hash, 'overview');
+    const to = withSettings(currentHash(), 'overview');
     pushed.current = to;
     navigate(to);
   };
@@ -219,7 +219,7 @@ export function useCameraSettings({
   const requestClose = (after?: (closed: boolean) => void) => {
     if (dirty > 0) {
       closing.current = after ?? null;
-      setLeaving(withSettings(window.location.hash, null));
+      setLeaving(withSettings(currentHash(), null));
     } else {
       close();
       after?.(true);
@@ -299,7 +299,7 @@ export function useCameraSettings({
               setLeaving(null);
               setDirty(0);
               guard.current = { dirty: 0, deviceId };
-              if (to === withSettings(window.location.hash, null)) close();
+              if (to === withSettings(currentHash(), null)) close();
               else navigate(to, { force: true });
               answer(true);
             }}

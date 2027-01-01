@@ -6,6 +6,7 @@ import { useSaveFailures } from './saveFailure';
 import { Select } from './Select';
 import { TextInput } from './TextInput';
 import styles from './AddToListDialog.module.css';
+import { SavingFields } from './SavingFields';
 
 const NEW_LIST = '\u0000new';
 
@@ -99,29 +100,31 @@ export function AddToListDialog({
           void add();
         }}
       >
-        <Select
-          label={t('addToList.list')}
-          options={[
-            ...shown.map((list) => ({ value: list.id, label: list.name })),
-            { value: NEW_LIST, label: t('addToList.newList') },
-          ]}
-          value={choice}
-          onChange={(event) => {
-            setChoice(event.target.value);
-            failures.succeed('add');
-          }}
-        />
-        {making && (
-          <TextInput
-            label={t('addToList.newName')}
-            value={name}
-            maxLength={64}
-            error={nameError ?? undefined}
+        <SavingFields busy={busy}>
+          <Select
+            label={t('addToList.list')}
+            options={[
+              ...shown.map((list) => ({ value: list.id, label: list.name })),
+              { value: NEW_LIST, label: t('addToList.newList') },
+            ]}
+            value={choice}
             onChange={(event) => {
-              setName(event.target.value);
+              setChoice(event.target.value);
+              failures.succeed('add');
             }}
           />
-        )}
+          {making && (
+            <TextInput
+              label={t('addToList.newName')}
+              value={name}
+              maxLength={64}
+              error={nameError ?? undefined}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+          )}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

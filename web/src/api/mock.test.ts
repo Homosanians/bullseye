@@ -9,6 +9,7 @@ import {
   MOCK_STALL_AGO_MS,
   MOCK_STALL_MS,
   createMockControlPlane,
+  sampleSettingsOf,
 } from './mock';
 import {
   PROBLEM_ADOPTION_NOT_TESTED,
@@ -1074,4 +1075,20 @@ test('the health, network, log and time settings keep the server levels and refu
     values: { 'network.public_url': 'https://nvr.example/' },
   });
   expect(entry(saved, 'network.public_url')?.value).toBe('https://nvr.example');
+});
+
+test("the mock box starts with the settings it is given, a module's samples among them", async () => {
+  const samples = sampleSettingsOf(['plates']);
+  expect(Object.keys(samples)).not.toHaveLength(0);
+  const settings = { ...samples, 'playback.event_lead_in': 7 };
+  const { fetch } = createMockControlPlane(NOW, { settings });
+  const { values } = await createApiClient({ fetch }).getSettings();
+  // Each as it was given: one the box refuses would leave all of them out.
+  for (const [path, value] of Object.entries(settings)) {
+    expect(values.find((one) => one.path === path)?.value).toEqual(value);
+  }
+});
+
+test('a module that is not asked for gives no samples', () => {
+  expect(sampleSettingsOf([])).toEqual({});
 });

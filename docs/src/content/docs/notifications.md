@@ -95,6 +95,22 @@ on the list and is ticked by name. Add a camera, a schedule or a **Mode** if you
 me** and save. Each person who follows the filter is told only of the lists, people and vehicles they may
 view, and each list keeps its own break between notices.
 
+**What you change in a filter stays until you save or discard it,** also when you turn a tablet. What
+happens elsewhere in the meantime, on another page of yours or at another administrator's, is said above
+**Save**:
+
+- **The filter was changed.** Nothing is written over before you have seen it. What you did not touch
+  shows the new version. With **Keep mine** the next **Save** puts your changes in place of the new
+  version. **Discard mine, use the new one** drops your changes.
+- **You may no longer change it,** because you are not an administrator any more or the filter now belongs
+  to everyone. Your changes stay on screen, and **Save as copy** keeps them in a filter of your own.
+- **The filter was deleted.** The editor stays open while it holds changes, and **Save as copy** keeps
+  them. With nothing changed, it closes.
+
+If you close the editor while it saves, it closes once everything you changed is saved. What you change
+after you pressed **Save** is not part of that save, so the editor asks before it closes. If the save is
+refused, it stays open and says why.
+
 ## Notify only in a mode
 
 A filter can check the mode Bullseye was in when the event started: **Home** or **Away** (see

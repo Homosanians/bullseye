@@ -11,6 +11,7 @@ import {
   namedIn,
   newFact,
   picksOf,
+  sameConditions,
   timeOf,
   withLeastScore,
   withPicks,
@@ -190,4 +191,94 @@ test('a copy goes without the lists left out, and is none at all where a conditi
   );
   expect(withoutNamed(of(on('l-a'), who('l-hidden')), hidden)).toBeNull();
   expect(namedIn('identity_match', of(on('l-a'), who('p-a')).all)).toEqual(['p-a']);
+});
+
+const filterOf = (...all: FilterCondition[]): FilterConditions => ({ version: 1, all });
+
+test('the same conditions in another order, with the same picks in another order, are the same', () => {
+  const person: FilterCondition = { kind: 'label', include: ['person', 'car'], leaveOut: [] };
+  const doors: FilterCondition = { kind: 'camera', include: ['gate', 'yard'], leaveOut: [] };
+  const places = (...cameras: string[]): FilterCondition => ({
+    kind: 'any_of',
+    groups: cameras.map((id) => [
+      { kind: 'camera', include: [id], leaveOut: [] },
+      { kind: 'zone', include: [{ id: `${id}-1` }, { id: `${id}-2` }], leaveOut: [] },
+    ]),
+  });
+
+  expect(sameConditions(filterOf(doors, person), filterOf(person, doors))).toBe(true);
+  expect(
+    sameConditions(filterOf(person), filterOf({ ...person, include: ['car', 'person'] })),
+  ).toBe(true);
+  expect(sameConditions(filterOf(places('gate', 'yard')), filterOf(places('yard', 'gate')))).toBe(
+    true,
+  );
+  expect(
+    sameConditions(
+      filterOf({ kind: 'dwell', zones: [{ name: 'Porch' }, { name: 'Lawn' }], seconds: 9 }),
+      filterOf({ zones: [{ name: 'Lawn' }, { name: 'Porch' }], seconds: 9, kind: 'dwell' }),
+    ),
+  ).toBe(true);
+  for (const one of [
+    { kind: 'list_match', lists: ['a', 'b'] },
+    { kind: 'identity_match', identities: ['a', 'b'] },
+    { kind: 'attribute', attribute: 'top', values: ['a', 'b'] },
+    { kind: 'mode', include: ['a', 'b'] },
+  ] as FilterCondition[]) {
+    const turned = Object.fromEntries(
+      Object.entries(one).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? [...(value as unknown[])].reverse() : (value as unknown),
+      ]),
+    ) as unknown as FilterCondition;
+    expect(sameConditions(filterOf(one), filterOf(turned))).toBe(true);
+  }
+});
+
+test('conditions that ask for something else are never the same', () => {
+  const gate: FilterCondition = { kind: 'camera', include: ['gate'], leaveOut: [] };
+  const days = ['1'.repeat(24), ...Array.from({ length: 6 }, () => '0'.repeat(24))];
+  const pairs: [FilterCondition[], FilterCondition[]][] = [
+    [[gate], [{ ...gate, include: ['yard'] }]],
+    // Left out is not picked.
+    [[gate], [{ ...gate, include: [], leaveOut: ['gate'] }]],
+    [[gate], []],
+    [[gate, gate], [gate]],
+    // Monday is not Sunday: a week is no list of picks.
+    [[{ kind: 'time', days }], [{ kind: 'time', days: [...days].reverse() }]],
+    // Two cameras, each with its own zone, are not the same two with the zones changed over.
+    [
+      [
+        {
+          kind: 'any_of',
+          groups: [
+            [gate, { kind: 'zone', include: [{ id: 'a' }], leaveOut: [] }],
+            [
+              { ...gate, include: ['yard'] },
+              { kind: 'zone', include: [{ id: 'b' }], leaveOut: [] },
+            ],
+          ],
+        },
+      ],
+      [
+        {
+          kind: 'any_of',
+          groups: [
+            [gate, { kind: 'zone', include: [{ id: 'b' }], leaveOut: [] }],
+            [
+              { ...gate, include: ['yard'] },
+              { kind: 'zone', include: [{ id: 'a' }], leaveOut: [] },
+            ],
+          ],
+        },
+      ],
+    ],
+    // A kind no one here knows is compared as it stands.
+    [
+      [{ kind: 'later', steps: ['a', 'b'] } as unknown as FilterCondition],
+      [{ kind: 'later', steps: ['b', 'a'] } as unknown as FilterCondition],
+    ],
+  ];
+  for (const [one, other] of pairs)
+    expect(sameConditions(filterOf(...one), filterOf(...other))).toBe(false);
 });

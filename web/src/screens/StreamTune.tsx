@@ -16,8 +16,10 @@ import type {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
+import { changedSince } from '../components/changedSince';
 import { Modal } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
+import { SavingFields } from '../components/SavingFields';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import {
@@ -489,7 +491,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
         ),
       };
       setBase(held);
-      setDraft(toDraft(held));
+      // What was typed meanwhile is still to be applied; a value the camera changed by itself is not.
+      setDraft((now) => changedSince(now, draft, toDraft(held)));
       // What the camera holds now is the reading kept for next time. A camera that could not be
       // read back is read again next time, rather than kept as what was asked.
       const kept = readingsOf(api).get(cacheKey);
@@ -519,7 +522,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     } finally {
       setApplying(false);
     }
-  }, [api, role, change, base, cacheKey, keepByHand]);
+  }, [api, role, change, base, draft, cacheKey, keepByHand]);
 
   const revert = useCallback(() => {
     setDraft(toDraft(base));
@@ -601,6 +604,7 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
   const reading = load.status === 'loading';
   const footer = buttons ? (
     <>
+      {/* eslint-disable-next-line bullseye/saving-fields -- useStreamEncoder keeps what was typed since. */}
       <Button
         variant="primary"
         disabled={reading || (!tuner.canApply && !tuner.applying)}
@@ -1195,9 +1199,11 @@ export function StreamTuneStep({ owner, roles, onSkip, onDone }: StreamTuneStepP
       </p>
       <CompactRows value>
         <div className={styles.cards}>
-          {tuners.map((tuner) => (
-            <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
-          ))}
+          <SavingFields busy={busy}>
+            {tuners.map((tuner) => (
+              <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
+            ))}
+          </SavingFields>
         </div>
       </CompactRows>
       <div className={styles.actions}>

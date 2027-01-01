@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { Vehicle } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -12,6 +13,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
@@ -84,23 +86,25 @@ function VehicleDialog({
           void save();
         }}
       >
-        <TextInput
-          label={t('plates.name')}
-          value={name}
-          maxLength={64}
-          placeholder={t('plates.vehicleNameHint')}
-          error={errors.name}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        <ChipInput
-          label={t('plates.plates')}
-          values={texts}
-          placeholder={t('plates.plateHint')}
-          {...(errors.texts === undefined ? {} : { error: errors.texts })}
-          onChange={setTexts}
-        />
+        <SavingFields busy={busy}>
+          <TextInput
+            label={t('plates.name')}
+            value={name}
+            maxLength={64}
+            placeholder={t('plates.vehicleNameHint')}
+            error={errors.name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <ChipInput
+            label={t('plates.plates')}
+            values={texts}
+            placeholder={t('plates.plateHint')}
+            {...(errors.texts === undefined ? {} : { error: errors.texts })}
+            onChange={setTexts}
+          />
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -187,7 +191,7 @@ export function PlateVehicles() {
                 title={vehicle.name}
                 action={
                   canManage && (
-                    <span className={styles.actions}>
+                    <ActionLinks label={vehicle.name} className={styles.headLinks}>
                       <Button
                         variant="link"
                         onClick={() => {
@@ -214,7 +218,7 @@ export function PlateVehicles() {
                       >
                         {t('plates.deleteVehicle')} {t('filters.namedStay', { name: vehicle.name })}
                       </ConfirmAction>
-                    </span>
+                    </ActionLinks>
                   )
                 }
               >

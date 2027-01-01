@@ -94,7 +94,8 @@ async function start() {
     // ?updates=<state> starts Settings › System › Updates and the update notice in that state (mockUpdates.ts).
     const { isUpdatesDemoState } = await import('./api/mockUpdates');
     const updatesState = new URLSearchParams(window.location.search).get('updates');
-    const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
+    const { createMockControlPlane, sampleSettingsOf } = await import('./api/mock');
+    const box = createMockControlPlane(Date.now(), {
       ...(startOn.length > 0 ? { modelsFor: startOn } : {}),
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(signedInAs !== null ? { as: signedInAs } : {}),
@@ -120,6 +121,14 @@ async function start() {
       // ?varied=1 adds three cameras with long names, long models and other resolutions.
       ...(new URLSearchParams(window.location.search).get('varied') === '1'
         ? { varied: true }
+        : {}),
+      // ?modeFilters=1 starts with filters that check the mode, which Settings › Modes lists.
+      ...(new URLSearchParams(window.location.search).get('modeFilters') === '1'
+        ? { modeFilters: true }
+        : {}),
+      // ?samples=1 saves the sample settings of the modules it starts with (their mockSamples.ts).
+      ...(new URLSearchParams(window.location.search).get('samples') === '1'
+        ? { settings: sampleSettingsOf(startOn) }
         : {}),
       // ?retention=demo: events kept in a share and Gate's regular high quality capped at 12 h.
       ...(new URLSearchParams(window.location.search).get('retention') === 'demo'
@@ -316,6 +325,23 @@ async function start() {
     const reaching = mockFetch;
     mockFetch = (input, init) =>
       down ? Promise.reject(new TypeError('Failed to fetch')) : reaching(input, init);
+    // A browser test holds the answers to what the page sends (`window.__holdSaves(true)`), and lets them
+    // go (`false`), to see a form while it saves.
+    let held: (() => void)[] | null = null;
+    (window as unknown as { __holdSaves: (hold: boolean) => void }).__holdSaves = (hold) => {
+      const waiting = held ?? [];
+      held = hold ? waiting : null;
+      if (!hold) for (const answer of waiting) answer();
+    };
+    const sending = mockFetch;
+    mockFetch = (input, init) =>
+      held === null || (init?.method ?? 'GET') === 'GET'
+        ? sending(input, init)
+        : new Promise((resolve, reject) => {
+            held?.push(() => {
+              sending(input, init).then(resolve, reject);
+            });
+          });
     const mockLive = await import('./video/mockLive');
     mockSocket = mockLive.createMockLiveSocket;
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
@@ -330,6 +356,11 @@ async function start() {
       // A camera a follow left where it was: its filter's rule waits for it to come back (`window.__mockWaitForReturn('yard')`).
       __mockWaitForReturn: mockFollow.mockWaitForReturn,
     });
+    // A request of another page, which this one is not told of (`window.__askElsewhere('GET', 'filters')`).
+    (
+      window as unknown as { __askElsewhere: (...of: [string, string, unknown?]) => unknown }
+    ).__askElsewhere = async (method, path, body) =>
+      (await box.fetch(`/api/v1/${path}`, { method, body: JSON.stringify(body) })).json();
     // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
     // said on the socket, unless its kind is switched off for the camera in the settings.
     (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (

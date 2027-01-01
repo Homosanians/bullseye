@@ -19,6 +19,9 @@ export const isFilterInUse = (failure: unknown) =>
 export const isRefusedForGood = (failure: unknown) =>
   failure instanceof ApiError && (failure.status === 403 || failure.status === 409);
 
+/** The server has no such filter: somebody deleted it. */
+export const isGone = (failure: unknown) => failure instanceof ApiError && failure.status === 404;
+
 /** A 422's field errors, or none. */
 export function fieldErrorsOf(failure: unknown): FieldError[] {
   return failure instanceof ApiError && failure.status === 422

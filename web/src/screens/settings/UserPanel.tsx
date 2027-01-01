@@ -11,7 +11,6 @@ import {
   type FeatureLevel,
   type Invite,
   type NewUserRequest,
-  type Permission,
   type UpdateUserRequest,
   type UserSummary,
 } from '../../api/types';
@@ -20,6 +19,7 @@ import { Button } from '../../components/Button';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
 import { NameChip } from '../../components/NameChip';
+import { SavingFields } from '../../components/SavingFields';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SidePanel } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
@@ -31,6 +31,7 @@ import { useMadeTokens } from './madeTokens';
 import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
 import { ScopeField } from './ScopeField';
 import {
+  heldBy,
   sameRights,
   touchRights,
   withoutPutBack,
@@ -83,11 +84,6 @@ function failuresOf(error: unknown): Failures {
   return { general: [message.title, message.detail].filter(Boolean).join('. ') };
 }
 
-/** The permissions a level holds; `custom` holds the ones chosen. */
-function heldBy(level: AccessLevel, chosen: readonly Permission[]): readonly Permission[] {
-  return level === 'custom' ? chosen : PRESETS[level];
-}
-
 export interface UserPanelProps {
   /** The person to edit; null makes a new one. */
   user: UserSummary | null;
@@ -95,17 +91,35 @@ export interface UserPanelProps {
   cameras: ReadonlyMap<string, string>;
   /** Over the page (phones); docked beside it otherwise. */
   modal: boolean;
+  /** What is changed in it already as it opens (`onMade`). */
+  starts?: PanelChanges | undefined;
   onClose: () => void;
   /** The user as the box now holds them (after a save, a disable, an enable). */
   onChanged: (user: UserSummary) => void;
   onDeleted: (userId: string) => void;
   /** An invite was made: the page shows its link once. */
   onInvite: (invite: Invite, userName: string, email: string | null) => void;
+  /**
+   * The new user is made, and the panel was changed meanwhile: what was not sent, for the panel of the
+   * user who is there now.
+   */
+  onMade: (user: UserSummary, unsent: PanelChanges) => void;
   /** The server refused something after this panel was gone: the page says it, whole. */
   onRefusedLate: (words: string) => void;
   /** Whether the panel holds unsaved changes, for the page's guard. */
   onDirty: (dirty: boolean) => void;
 }
+
+/** What the panel shows of a user, or of a new one. */
+const fieldsOf = (user: UserSummary | null): PanelFields => ({
+  name: user?.name ?? '',
+  email: user?.email ?? '',
+  level: user?.level ?? 'viewOnly',
+  permissions: user?.permissions ?? PRESETS.viewOnly,
+  viewScope: user?.viewScope ?? ALL,
+  editScope: user?.editScope ?? NONE,
+  features: user?.features ?? {},
+});
 
 /** Whether the component is still on the page, for an answer that comes late. */
 function useMounted() {
@@ -198,17 +212,18 @@ function SetPasswordDialog({
             They must change this password when they first sign in with it. Pass it on in person,
             not in a message.
           </p>
-          <TextInput
-            ref={field}
-            label="New password"
-            name="new-password"
-            type="password"
-            autoComplete="new-password"
-            error={error}
-            disabled={pending}
-          />
+          <SavingFields busy={pending}>
+            <TextInput
+              ref={field}
+              label="New password"
+              name="new-password"
+              type="password"
+              autoComplete="new-password"
+              error={error}
+            />
+          </SavingFields>
           <ModalActions>
-            <Button block onClick={onClose} disabled={pending}>
+            <Button block onClick={onClose}>
               Cancel
             </Button>
             <Button variant="primary" type="submit" block busy={pending}>
@@ -231,10 +246,12 @@ export function UserPanel({
   user,
   cameras,
   modal,
+  starts,
   onClose,
   onChanged,
   onDeleted,
   onInvite,
+  onMade,
   onRefusedLate,
   onDirty,
 }: UserPanelProps) {
@@ -243,18 +260,10 @@ export function UserPanel({
   const madeTokens = useMadeTokens(user);
   /** Asked before an administrator is made less than one. */
   const [lowering, setLowering] = useState(false);
-  const own: PanelFields = {
-    name: user?.name ?? '',
-    email: user?.email ?? '',
-    level: user?.level ?? 'viewOnly',
-    permissions: user?.permissions ?? PRESETS.viewOnly,
-    viewScope: user?.viewScope ?? ALL,
-    editScope: user?.editScope ?? NONE,
-    features: user?.features ?? {},
-  };
+  const own = fieldsOf(user);
   // Only what was changed here; the rest shows, and stays, as the server last said it. Somebody else
   // may change the same user meanwhile.
-  const [draft, setDraft] = useState<PanelChanges>({});
+  const [draft, setDraft] = useState<PanelChanges>(starts ?? {});
   const { name, email, level, permissions, viewScope, editScope } = { ...own, ...draft };
   const [how, setHow] = useState<'invite' | 'password'>('invite');
   const password = useRef<HTMLInputElement>(null);
@@ -263,10 +272,10 @@ export function UserPanel({
   const [settingPassword, setSettingPassword] = useState(false);
   const touched = Object.keys(draft).length > 0;
   // As it is now, for an answer that comes after another choice was made.
-  const unsaved = useRef(touched);
+  const drafted = useRef(draft);
   const tellDirty = useRef(onDirty);
   useEffect(() => {
-    unsaved.current = touched;
+    drafted.current = draft;
     tellDirty.current = onDirty;
   });
   useEffect(() => {
@@ -275,8 +284,12 @@ export function UserPanel({
   const mounted = useMounted();
   /** Counts the saves, and each question cancelled: a save that only reads yet then sends nothing. */
   const attempt = useRef(0);
+  /** Counts the changes made here: what is changed while a save runs is not in what it sends. */
+  const edits = useRef(0);
   // The user as they were when the first of the rights was changed here: what those changes mean.
-  const [builtOn, setBuiltOn] = useState<UserSummary | null>(null);
+  const [builtOn, setBuiltOn] = useState<UserSummary | null>(
+    touchRights(starts ?? {}) ? user : null,
+  );
   /** How often the choices of rights were dropped: the camera fields start anew with each. */
   const [dropped, setDropped] = useState(0);
   // Permissions layer 1: the features the box offers. Once a level is picked here, every feature
@@ -295,10 +308,24 @@ export function UserPanel({
   );
   const mayEdit = held.includes('editDeviceSettings');
   const change = (fields: PanelChanges) => {
+    edits.current += 1;
     const next = withoutPutBack(own, { ...draft, ...fields });
     setDraft(next);
     setBuiltOn((was) => (touchRights(next) ? (was ?? user) : null));
   };
+
+  /** What the panel shows and the server, as it just answered, does not hold: all of it changed here. */
+  function unsentAfter(answered: UserSummary): PanelChanges {
+    // Also what was sent and then put back to what it was: that is no longer in the draft.
+    const mine = user === null ? own : { ...draft, ...drafted.current };
+    const shown = { ...own, ...drafted.current };
+    return withoutPutBack(
+      fieldsOf(answered),
+      Object.fromEntries(
+        (Object.keys(mine) as (keyof PanelFields)[]).map((field) => [field, shown[field]]),
+      ),
+    );
+  }
 
   /** Somebody else changed the rights: they show as they are, and only what is not a right stays changed. */
   function showRightsNow(now: UserSummary) {
@@ -347,7 +374,7 @@ export function UserPanel({
   function setDisabled(id: string, next: boolean) {
     return act(async () => {
       onChanged(await api.updateUser(id, { disabled: next }));
-      if (!unsaved.current) onClose();
+      if (Object.keys(drafted.current).length === 0) onClose();
     });
   }
 
@@ -383,6 +410,7 @@ export function UserPanel({
           ? Object.fromEntries(features.map((feature) => [feature.id, picked[feature.id] ?? null]))
           : picked;
     const withFeatures = Object.keys(pickedFeatures).length > 0 ? { features: pickedFeatures } : {};
+    const sent = edits.current;
     await act(async () => {
       if (user === null) {
         const request: NewUserRequest = {
@@ -397,7 +425,8 @@ export function UserPanel({
         const created = await api.createUser(request);
         onChanged(created.user);
         if (created.invite) onInvite(created.invite, created.user.name, created.user.email);
-        onClose();
+        if (edits.current === sent) onClose();
+        else onMade(created.user, unsentAfter(created.user));
       } else {
         let before = user;
         if (builtOn !== null) {
@@ -406,7 +435,7 @@ export function UserPanel({
           attempt.current += 1;
           const mine = attempt.current;
           const now = (await api.listUsers()).find((each) => each.id === user.id);
-          if (attempt.current !== mine || !mounted.current) return;
+          if (attempt.current !== mine || edits.current !== sent || !mounted.current) return;
           if (now !== undefined && !sameRights(now, builtOn)) {
             showRightsNow(now);
             return;
@@ -436,8 +465,17 @@ export function UserPanel({
           ...withFeatures,
         };
         // A space after the name is a change to look at, and none to send.
-        if (Object.keys(request).length > 0) onChanged(await api.updateUser(user.id, request));
-        onClose();
+        const saved =
+          Object.keys(request).length > 0 ? await api.updateUser(user.id, request) : null;
+        if (saved !== null) onChanged(saved);
+        if (saved === null || edits.current === sent) {
+          onClose();
+          return;
+        }
+        // Changed since it was sent: that stays here, built on what the server holds now.
+        const unsent = unsentAfter(saved);
+        setDraft(unsent);
+        setBuiltOn(touchRights(unsent) ? saved : null);
       }
     });
   }
@@ -460,9 +498,10 @@ export function UserPanel({
         onClose={onClose}
         footer={
           <div className={styles.footer}>
-            <Button variant="text" onClick={onClose} disabled={pending}>
+            <Button variant="text" onClick={onClose}>
               Cancel
             </Button>
+            {/* eslint-disable-next-line bullseye/saving-fields -- What was changed since stays in the panel: unsentAfter. */}
             <Button
               variant="primary"
               onClick={() => void save()}
@@ -568,37 +607,40 @@ export function UserPanel({
           {isNew && (
             <div className={styles.group} role="group" aria-label="First sign-in">
               <span className={styles.fieldLabel}>First sign-in</span>
-              <SegmentedControl
-                label="First sign-in"
-                options={[
-                  { value: 'invite', label: 'Send an invite' },
-                  { value: 'password', label: 'Set a first password' },
-                ]}
-                value={how}
-                fill
-                className={styles.touchSeg}
-                onChange={setHow}
-              />
-              {how === 'invite' ? (
-                <p className={styles.levelHelp}>
-                  You get a link to pass on. If the server can send e-mail and you gave an address,
-                  it is sent too. The link works once, until the time shown after you add them.
-                </p>
-              ) : (
-                <>
-                  <TextInput
-                    ref={password}
-                    label="First password"
-                    name="first-password"
-                    type="password"
-                    autoComplete="new-password"
-                    error={failures.password}
-                  />
+              <SavingFields busy={pending}>
+                <SegmentedControl
+                  label="First sign-in"
+                  options={[
+                    { value: 'invite', label: 'Send an invite' },
+                    { value: 'password', label: 'Set a first password' },
+                  ]}
+                  value={how}
+                  fill
+                  className={styles.touchSeg}
+                  onChange={setHow}
+                />
+                {how === 'invite' ? (
                   <p className={styles.levelHelp}>
-                    They must change it the first time they sign in.
+                    You get a link to pass on. If the server can send e-mail and you gave an
+                    address, it is sent too. The link works once, until the time shown after you add
+                    them.
                   </p>
-                </>
-              )}
+                ) : (
+                  <>
+                    <TextInput
+                      ref={password}
+                      label="First password"
+                      name="first-password"
+                      type="password"
+                      autoComplete="new-password"
+                      error={failures.password}
+                    />
+                    <p className={styles.levelHelp}>
+                      They must change it the first time they sign in.
+                    </p>
+                  </>
+                )}
+              </SavingFields>
             </div>
           )}
           <ErrorAlert>{failures.general ?? null}</ErrorAlert>

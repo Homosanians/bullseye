@@ -5,6 +5,7 @@ import { useApi } from '../api/context';
 import { PROBLEM_INVITE_NOT_VALID, PROBLEM_VALIDATION } from '../api/types';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
+import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import { navigate, replaceAddress } from '../navigation';
 import { describeError } from './errors';
@@ -146,7 +147,7 @@ export function InviteAccept() {
             <form aria-label="Choose a password" onSubmit={submit} noValidate>
               <p>Welcome, {inspected.name}. Choose a password for Bullseye.</p>
               <UnprotectedNote />
-              <fieldset className={styles.signInFields} disabled={pending}>
+              <SavingFields className={styles.signInFields} busy={pending}>
                 <TextInput
                   ref={password}
                   label="Password"
@@ -163,7 +164,7 @@ export function InviteAccept() {
                   autoComplete="new-password"
                   error={failures.again}
                 />
-              </fieldset>
+              </SavingFields>
               <ErrorAlert className={styles.signInAlert}>{failures.general ?? null}</ErrorAlert>
               <div className={styles.changePasswordActions}>
                 <Button variant="primary" type="submit" disabled={pending}>

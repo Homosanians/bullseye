@@ -46,6 +46,19 @@
   border-radius: var(--radius-control);
 }
 
+/* Touch: a tab's target is the track's whole height, over the 2 px inset its pill is drawn in. */
+@media (pointer: coarse) {
+  .capsule .tab {
+    position: relative;
+  }
+
+  .capsule .tab::after {
+    position: absolute;
+    inset: calc(-1 * var(--space-0-5)) 0;
+    content: '';
+  }
+}
+
 .capsule .selected {
   background: var(--color-surface-pill);
   box-shadow: var(--shadow-pill);

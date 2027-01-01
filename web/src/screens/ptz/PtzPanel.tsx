@@ -26,6 +26,7 @@ import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal, ModalActions } from '../../components/Modal';
 import { EmptyState } from '../../components/EmptyState';
+import { SavingFields } from '../../components/SavingFields';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
@@ -137,15 +138,17 @@ function NameDialog({
   return (
     <Modal title={title} onClose={onCancel} compact>
       <form onSubmit={submit} className={styles.ptzDialogForm}>
-        <TextInput
-          label="Name"
-          value={name}
-          maxLength={80}
-          autoComplete="off"
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
+        <SavingFields busy={busy}>
+          <TextInput
+            label="Name"
+            value={name}
+            maxLength={80}
+            autoComplete="off"
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+        </SavingFields>
         {hint && <p className={styles.ptzHint}>{hint}</p>}
         {error !== null && (
           <p role="alert" className={styles.ptzDialogError}>
@@ -288,47 +291,49 @@ function AddPresetForm({
       aria-label="Add preset"
     >
       {/* Slot first, then the name, on one line: the slot is a short value. Their explanations are (i) tips. */}
-      <div className={styles.ptzAddFields}>
-        {slots && (
+      <SavingFields busy={busy}>
+        <div className={styles.ptzAddFields}>
+          {slots && (
+            <TextInput
+              label="Slot"
+              className={styles.ptzAddSlot}
+              ref={slotField}
+              value={slot}
+              maxLength={64}
+              autoComplete="off"
+              placeholder={SLOT_EMPTY_PLACEHOLDER}
+              inputMode={numeric ? 'numeric' : undefined}
+              labelAfter={
+                <InfoTip about="Slot" align="start">
+                  {initialSlot !== '' && <p>{SLOT_SUGGESTED_HINT}</p>}
+                  <p>{SLOT_EMPTY_HINT}</p>
+                </InfoTip>
+              }
+              onChange={(event) => {
+                setSlot(event.target.value);
+                setError(null);
+              }}
+            />
+          )}
           <TextInput
-            label="Slot"
-            className={styles.ptzAddSlot}
-            ref={slotField}
-            value={slot}
-            maxLength={64}
+            label="Name"
+            className={styles.ptzAddName}
+            ref={nameField}
+            value={name}
+            maxLength={80}
             autoComplete="off"
-            placeholder={SLOT_EMPTY_PLACEHOLDER}
-            inputMode={numeric ? 'numeric' : undefined}
             labelAfter={
-              <InfoTip about="Slot" align="start">
-                {initialSlot !== '' && <p>{SLOT_SUGGESTED_HINT}</p>}
-                <p>{SLOT_EMPTY_HINT}</p>
+              <InfoTip about="Name" align="start">
+                {hint}
               </InfoTip>
             }
             onChange={(event) => {
-              setSlot(event.target.value);
+              setName(event.target.value);
               setError(null);
             }}
           />
-        )}
-        <TextInput
-          label="Name"
-          className={styles.ptzAddName}
-          ref={nameField}
-          value={name}
-          maxLength={80}
-          autoComplete="off"
-          labelAfter={
-            <InfoTip about="Name" align="start">
-              {hint}
-            </InfoTip>
-          }
-          onChange={(event) => {
-            setName(event.target.value);
-            setError(null);
-          }}
-        />
-      </div>
+        </div>
+      </SavingFields>
       {error !== null && (
         <p role="alert" className={styles.ptzDialogError}>
           {error}

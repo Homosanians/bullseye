@@ -37,10 +37,6 @@ export interface StreamLoginFieldsProps {
   onChange: (field: StreamLoginField, text: string) => void;
   /** The server's refusal at each field. */
   errors: Partial<Record<StreamLoginField, string>>;
-  /** The inputs, for the form to move the focus to a refused one. */
-  mainInput: RefObject<HTMLInputElement | null>;
-  subInput: RefObject<HTMLInputElement | null>;
-  userInput: RefObject<HTMLInputElement | null>;
   /**
    * The password lives in its input only: the form reads it through this when it sends, and
    * empties it after; it is never kept in state.
@@ -64,9 +60,6 @@ export function StreamLoginFields({
   value,
   onChange,
   errors,
-  mainInput,
-  subInput,
-  userInput,
   password,
   passwordGone,
   onPasswordInput,
@@ -79,7 +72,6 @@ export function StreamLoginFields({
   return (
     <>
       <TextInput
-        ref={mainInput}
         label="Main stream address"
         name="camera-main-address"
         placeholder="rtsp://…"
@@ -91,7 +83,6 @@ export function StreamLoginFields({
         onBlur={() => onAddressDone?.('mainAddress')}
       />
       <TextInput
-        ref={subInput}
         label="Sub stream address (optional)"
         name="camera-sub-address"
         placeholder="rtsp://…"
@@ -103,7 +94,6 @@ export function StreamLoginFields({
         onBlur={() => onAddressDone?.('subAddress')}
       />
       <TextInput
-        ref={userInput}
         label="Camera username (optional)"
         name="camera-user"
         {...MACHINE_TEXT}

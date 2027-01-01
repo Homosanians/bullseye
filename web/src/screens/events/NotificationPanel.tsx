@@ -6,7 +6,6 @@ import {
   SUBSCRIPTION_BREAK_MAX_S,
   type DeliverySettings,
   type FilterSubscription,
-  type FilterSubscriptionDraft,
   type SubscriptionChannel,
 } from '../../api/types';
 import { Button, useConfirmation } from '../../components/Button';
@@ -32,26 +31,13 @@ import {
   LEVEL_NAMES,
   systemTriggerOf,
   type NoticeRow,
+  type SubscriptionChange,
 } from './notificationRows';
 import tab from './notificationsTab.module.css';
 
 const HOUR_MS = 3_600_000;
 /** A typed break is saved once the typing rests this long: one save, not one a keystroke. */
 const BREAK_SAVE_MS = 600;
-
-/** The whole of a subscription as a draft: a PUT replaces it, so what is left out would be lost. */
-export function draftOf(
-  subscription: FilterSubscription,
-  change: Partial<FilterSubscriptionDraft>,
-): FilterSubscriptionDraft {
-  return {
-    channels: subscription.followsLevel ? null : subscription.channels,
-    level: subscription.level,
-    breakSeconds: subscription.breakSeconds,
-    pausedUntil: subscription.pausedUntil,
-    ...change,
-  };
-}
 
 const channelList = (channels: readonly string[]) =>
   channels
@@ -84,7 +70,7 @@ type Editing = 'level' | 'channels' | 'break' | null;
  * a press on a row edits it in place and each change saves itself, a refused one marking its
  * control. Then "Send a test" and "Pause 1 h", two equal secondary buttons with their state on
  * themselves, and a plain "Edit the filter". Docked from 1230 px, over the page below it
- * (`usePanelDocks`).
+ * (`usePanelDocks`). Its state is one filter's: give it `key={row.filter.id}`.
  */
 export function NotificationPanel({
   row,
@@ -95,7 +81,8 @@ export function NotificationPanel({
 }: {
   row: NoticeRow;
   now: number;
-  onSave: (draft: FilterSubscriptionDraft) => Promise<void>;
+  /** Saves one change of this filter's subscription, built on the newest one when it is sent. */
+  onSave: (change: SubscriptionChange) => Promise<void>;
   onFlip: (on: boolean) => void;
   onClose: () => void;
 }) {
@@ -110,7 +97,10 @@ export function NotificationPanel({
   const [editing, setEditing] = useState<Editing>(null);
   const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
   const [cameraBreak, setCameraBreak] = useState<number | null>(null);
-  const breakTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A break that is typed and not sent yet: it goes as the typing stops, or as the panel closes. */
+  const typedBreak = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(
+    null,
+  );
   const { subscription, filter } = row;
   const pausedNow = subscription !== null && isPaused(subscription, now);
   const editable = systemTriggerOf(filter) === null;
@@ -136,14 +126,20 @@ export function NotificationPanel({
     );
     return () => {
       live = false;
-      if (breakTimer.current !== null) clearTimeout(breakTimer.current);
     };
   }, [api]);
+  useEffect(
+    () => () => {
+      if (typedBreak.current === null) return;
+      clearTimeout(typedBreak.current.timer);
+      typedBreak.current.send();
+    },
+    [],
+  );
 
   /** Saves one change; a refusal marks its control and the row shows the subscription as it was. */
-  const apply = (key: string, label: string, change: Partial<FilterSubscriptionDraft>) => {
-    if (subscription === null) return Promise.resolve();
-    return onSave(draftOf(subscription, change)).then(
+  const apply = (key: string, label: string, change: SubscriptionChange) =>
+    onSave(change).then(
       () => {
         failures.succeed(key);
       },
@@ -152,7 +148,6 @@ export function NotificationPanel({
         throw failure;
       },
     );
-  };
 
   const test = () => {
     if (subscription === null) return;
@@ -176,7 +171,7 @@ export function NotificationPanel({
     if (subscription === null) return;
     setPausing(true);
     const until = pausedNow ? null : new Date(Date.now() + HOUR_MS).toISOString();
-    apply('pause', 'Pause 1 h', { pausedUntil: until }).then(
+    apply('pause', 'Pause 1 h', () => ({ pausedUntil: until })).then(
       () => {
         setPausing(false);
         paused.confirm(until === null ? 'Resumed' : 'Paused');
@@ -233,7 +228,7 @@ export function NotificationPanel({
                       value={subscription.level}
                       saveFailure={failures.of('level')}
                       onChange={(level) => {
-                        void apply('level', 'Urgency', { level }).catch(() => undefined);
+                        void apply('level', 'Urgency', () => ({ level })).catch(() => undefined);
                       }}
                     />
                   </div>
@@ -256,9 +251,9 @@ export function NotificationPanel({
                       saveFailure={failures.of('channels')}
                       onChange={(custom) => {
                         const own = levelChannels.length > 0 ? levelChannels : ['push'];
-                        void apply('channels', 'Channels', {
+                        void apply('channels', 'Channels', () => ({
                           channels: custom ? (own as SubscriptionChannel[]) : null,
-                        }).catch(() => undefined);
+                        })).catch(() => undefined);
                       }}
                     />
                     {!subscription.followsLevel && (
@@ -281,13 +276,20 @@ export function NotificationPanel({
                         })}
                         checked={new Set(subscription.channels)}
                         onChange={(next) => {
-                          const kept = subscription.channels.filter((one) => next.has(one));
+                          // What was ticked here, and not all that is shown: another tick may be on its way.
+                          const shown = subscription.channels;
                           const added = available.filter(
-                            (one) => next.has(one) && !subscription.channels.includes(one),
+                            (one) => next.has(one) && !shown.includes(one),
                           );
-                          void apply('channels', 'Channels', {
-                            channels: [...kept, ...added],
-                          }).catch(() => undefined);
+                          const removed = shown.filter((one) => !next.has(one));
+                          void apply('channels', 'Channels', (now) => ({
+                            channels: [
+                              ...now.channels.filter(
+                                (one) => !removed.includes(one) && !added.includes(one),
+                              ),
+                              ...added,
+                            ],
+                          })).catch(() => undefined);
                         }}
                       />
                     )}
@@ -312,12 +314,14 @@ export function NotificationPanel({
                       seconds={subscription.breakSeconds ?? cameraBreak}
                       invalid={failures.of('break') !== null}
                       onChange={(seconds) => {
-                        if (breakTimer.current !== null) clearTimeout(breakTimer.current);
-                        breakTimer.current = setTimeout(() => {
-                          void apply('break', 'At most once every', {
+                        if (typedBreak.current !== null) clearTimeout(typedBreak.current.timer);
+                        const send = () => {
+                          typedBreak.current = null;
+                          void apply('break', 'At most once every', () => ({
                             breakSeconds: seconds,
-                          }).catch(() => undefined);
-                        }, BREAK_SAVE_MS);
+                          })).catch(() => undefined);
+                        };
+                        typedBreak.current = { timer: setTimeout(send, BREAK_SAVE_MS), send };
                       }}
                     />
                     {asksFor('list_match', filter.conditions?.all ?? []) && (
@@ -336,6 +340,7 @@ export function NotificationPanel({
         </ul>
         {subscription !== null && (
           <div className={tab.panelActions}>
+            {/* eslint-disable-next-line bullseye/saving-fields -- Each change saves itself, in its filter's own order (useMyNotices). */}
             <Button
               variant="secondary"
               busy={testing}

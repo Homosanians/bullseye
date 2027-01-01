@@ -15,6 +15,7 @@ import {
   type FaceSighting,
   type FaceSightingsQuery,
 } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { CheckboxTree } from '../../components/CheckboxTree';
@@ -27,6 +28,7 @@ import { LoadFailure } from '../../components/LoadFailure';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { SearchField } from '../../components/SearchField';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
@@ -113,39 +115,41 @@ function MergeDialog({
           void merge();
         }}
       >
-        {others.length === 0 ? (
-          <p className={styles.hint}>{t('faces.noOneToMerge')}</p>
-        ) : (
-          <>
-            <Select
-              label={t('faces.person')}
-              options={others.map((one) => ({
-                value: one.id,
-                label: t('faces.mergeOption', { name: one.name, count: one.sampleCount }),
-              }))}
-              value={picked}
-              onChange={(event) => {
-                setPicked(event.target.value);
-              }}
-            />
-            {into && (
-              <p className={styles.hint}>
-                {t('faces.mergeWhat', {
-                  from: person.name,
-                  fromCount: person.sampleCount,
-                  into: into.name,
-                  intoCount: into.sampleCount,
-                })}{' '}
-                {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
-                  `${t('faces.mergeDropped', {
-                    most: MOST_SAMPLES,
-                    count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
-                  })} `}
-                {t('faces.mergeUndo')}
-              </p>
-            )}
-          </>
-        )}
+        <SavingFields busy={busy}>
+          {others.length === 0 ? (
+            <p className={styles.hint}>{t('faces.noOneToMerge')}</p>
+          ) : (
+            <>
+              <Select
+                label={t('faces.person')}
+                options={others.map((one) => ({
+                  value: one.id,
+                  label: t('faces.mergeOption', { name: one.name, count: one.sampleCount }),
+                }))}
+                value={picked}
+                onChange={(event) => {
+                  setPicked(event.target.value);
+                }}
+              />
+              {into && (
+                <p className={styles.hint}>
+                  {t('faces.mergeWhat', {
+                    from: person.name,
+                    fromCount: person.sampleCount,
+                    into: into.name,
+                    intoCount: into.sampleCount,
+                  })}{' '}
+                  {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
+                    `${t('faces.mergeDropped', {
+                      most: MOST_SAMPLES,
+                      count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
+                    })} `}
+                  {t('faces.mergeUndo')}
+                </p>
+              )}
+            </>
+          )}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -671,6 +675,7 @@ function PersonSightings({
           </>
         ))}
       {next !== null && found !== null && (
+        // eslint-disable-next-line bullseye/saving-fields -- It reads more; the camera chosen stays.
         <Button busy={more} onClick={() => void showMore()}>
           {t('faces.showMore')}
         </Button>
@@ -853,20 +858,22 @@ function PersonCard({
         </div>
         <div className={styles.nameRow}>
           {canManage ? (
-            <TextInput
-              className={styles.nameField}
-              label={t('faces.name')}
-              hideLabel
-              value={name}
-              maxLength={64}
-              error={nameError ?? undefined}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void save();
-              }}
-            />
+            <SavingFields busy={saving}>
+              <TextInput
+                className={styles.nameField}
+                label={t('faces.name')}
+                hideLabel
+                value={name}
+                maxLength={64}
+                error={nameError ?? undefined}
+                onChange={(event) => {
+                  setName(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void save();
+                }}
+              />
+            </SavingFields>
           ) : (
             <h2 className={styles.name}>{person.name}</h2>
           )}
@@ -912,16 +919,18 @@ function PersonCard({
           <div className={styles.blockHead}>
             <h3 className={styles.title}>{t('faces.samples', { count: person.sampleCount })}</h3>
             {canManage && person.sampleCount > 0 && (
-              <Button
-                variant="link"
-                aria-pressed={selecting}
-                onClick={() => {
-                  setSelecting((was) => !was);
-                  setPicked(new Set());
-                }}
-              >
-                {t('faces.select')}
-              </Button>
+              <ActionLinks>
+                <Button
+                  variant="link"
+                  aria-pressed={selecting}
+                  onClick={() => {
+                    setSelecting((was) => !was);
+                    setPicked(new Set());
+                  }}
+                >
+                  {t('faces.select')}
+                </Button>
+              </ActionLinks>
             )}
           </div>
           {person.sampleCount === 0 && <p className={styles.hint}>{t('faces.noSamplesHint')}</p>}
@@ -970,6 +979,7 @@ function PersonCard({
                       )}
                       {canManage && !selecting && (
                         <span className={styles.sampleAction}>
+                          {/* eslint-disable-next-line bullseye/saving-fields -- Ticked samples are no part of this. */}
                           <Button
                             busy={removing === sample.id}
                             saveFailure={failures.of(sample.id)}
@@ -1009,17 +1019,19 @@ function PersonCard({
               >
                 {t('faces.cancel')}
               </Button>
-              <ConfirmAction
-                label={t('faces.removeCount', { count: picked.size })}
-                title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
-                confirmLabel={t('faces.removeSample')}
-                destructive
-                disabled={picked.size === 0 || removing === 'several'}
-                saveFailure={failures.of('several')}
-                onConfirm={removePicked}
-              >
-                {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
-              </ConfirmAction>
+              <ActionLinks>
+                <ConfirmAction
+                  label={t('faces.removeCount', { count: picked.size })}
+                  title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
+                  confirmLabel={t('faces.removeSample')}
+                  destructive
+                  disabled={picked.size === 0 || removing === 'several'}
+                  saveFailure={failures.of('several')}
+                  onConfirm={removePicked}
+                >
+                  {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
+                </ConfirmAction>
+              </ActionLinks>
             </div>
           )}
         </div>
@@ -1032,49 +1044,55 @@ function PersonCard({
                 : t('faces.inLists', { lists: listNames.join(', ') })}
             </span>
             {canManage && lists !== null && lists.length > 0 && (
-              <Button
-                variant="link"
-                aria-expanded={changingLists}
-                onClick={() => {
-                  setChangingLists((was) => !was);
-                }}
-              >
-                {t('faces.change')}
-              </Button>
+              <ActionLinks>
+                <Button
+                  variant="link"
+                  aria-expanded={changingLists}
+                  onClick={() => {
+                    setChangingLists((was) => !was);
+                  }}
+                >
+                  {t('faces.change')}
+                </Button>
+              </ActionLinks>
             )}
           </div>
           {changingLists && lists !== null && (
-            <CheckboxTree
-              label={t('faces.listsLabel')}
-              items={lists.map((list) => ({ id: list.id, label: list.name }))}
-              checked={ticked}
-              onChange={setTicked}
-            />
+            <SavingFields busy={saving}>
+              <CheckboxTree
+                label={t('faces.listsLabel')}
+                items={lists.map((list) => ({ id: list.id, label: list.name }))}
+                checked={ticked}
+                onChange={setTicked}
+              />
+            </SavingFields>
           )}
         </div>
       </div>
       {failures.announcer}
       {canManage && (
         <div className={styles.footer}>
-          <ConfirmAction
-            label={t('faces.delete')}
-            title={t('faces.deleteNamed', { name: person.name })}
-            confirmLabel={t('faces.delete')}
-            destructive
-            saveFailure={failures.of('delete')}
-            onConfirm={async () => {
-              failures.succeed('delete');
-              try {
-                await api.deleteFaceIdentity(person.id);
-                onGone();
-              } catch (refused) {
-                failures.fail('delete', t('faces.delete'), reasonOf(refused));
-              }
-            }}
-          >
-            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
-            {t('filters.namedStay', { name: person.name })}
-          </ConfirmAction>
+          <ActionLinks>
+            <ConfirmAction
+              label={t('faces.delete')}
+              title={t('faces.deleteNamed', { name: person.name })}
+              confirmLabel={t('faces.delete')}
+              destructive
+              saveFailure={failures.of('delete')}
+              onConfirm={async () => {
+                failures.succeed('delete');
+                try {
+                  await api.deleteFaceIdentity(person.id);
+                  onGone();
+                } catch (refused) {
+                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
+                }
+              }}
+            >
+              {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
+              {t('filters.namedStay', { name: person.name })}
+            </ConfirmAction>
+          </ActionLinks>
           <span className={styles.spacer} />
           <Button
             onClick={() => {

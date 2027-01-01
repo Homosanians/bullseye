@@ -14,6 +14,7 @@ import { AUDIO_ENCODINGS } from '../../api/types';
 import { audioCodecWords } from '../../audio/audioWords';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { changedSince } from '../../components/changedSince';
 import { InfoTip } from '../../components/InfoTip';
 import { Select } from '../../components/Select';
 import {
@@ -90,6 +91,27 @@ export function switchAudioEncoding(
     encoding,
     sampleRateKhz: keep(draft.sampleRateKhz, offered?.sampleRatesKhz),
     bitrateKbps: keep(draft.bitrateKbps, offered?.bitratesKbps),
+  };
+}
+
+const pick = (values: AudioEncoderValues, fields: readonly Field[]): AudioEncoderValues =>
+  Object.fromEntries(fields.map((field) => [field, values[field]]));
+
+/** A draft with the rate and bitrate its encoding does not offer put back to those the camera holds. */
+function offeredOf(
+  options: readonly AudioEncoderOption[],
+  draft: AudioEncoderValues,
+  held: AudioEncoderValues,
+): AudioEncoderValues {
+  const offered = options.find((option) => option.encoding === draft.encoding);
+  const fits = (value: number | undefined, choices: readonly number[] = []) =>
+    choices.length === 0 || (value !== undefined && choices.includes(value));
+  return {
+    ...draft,
+    ...(fits(draft.sampleRateKhz, offered?.sampleRatesKhz)
+      ? {}
+      : { sampleRateKhz: held.sampleRateKhz }),
+    ...(fits(draft.bitrateKbps, offered?.bitratesKbps) ? {} : { bitrateKbps: held.bitrateKbps }),
   };
 }
 
@@ -193,6 +215,7 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
   /** Sends a change and keeps what the camera holds after it. */
   const send = useCallback(
     async (values: AudioEncoderValues) => {
+      const options = load.status === 'ready' ? load.encoder.options : [];
       setApplying(true);
       setFailure(null);
       setFieldErrors({});
@@ -202,7 +225,16 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
         // A camera that could not be read back is taken to hold what was asked.
         const held = answer.applied ?? { ...base, ...values };
         setBase(held);
-        setDraft(held);
+        // What was chosen and not sent is still to be applied: before this was sent ("Switch to
+        // AAC" sends the encoding alone) as well as since.
+        const sent = {
+          ...base,
+          ...pick(
+            draft,
+            FIELDS.filter((field) => field in values),
+          ),
+        };
+        setDraft((now) => offeredOf(options, changedSince(now, sent, held), held));
         if (load.status === 'ready') {
           // The stream is on now (a stream turned on included), holding what was read back.
           const encoder: AudioEncoder = {
@@ -236,7 +268,7 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
         setApplying(false);
       }
     },
-    [api, deviceId, role, base, key, load],
+    [api, deviceId, role, base, draft, key, load],
   );
 
   return {
@@ -311,6 +343,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
   const reading = load.status === 'loading';
   const footer = (
     <>
+      {/* eslint-disable-next-line bullseye/saving-fields -- useAudioEncoder keeps what was chosen since. */}
       <Button
         variant="primary"
         disabled={reading || !hasChange}

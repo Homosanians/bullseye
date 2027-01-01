@@ -34,11 +34,17 @@ export interface Draft {
   downloads?: number;
 }
 
+/** A change that was refused with a question: sent again as it was once that is answered. */
+export interface Retry extends Pick<UpdateSettingsRequest, 'values' | 'inherit'> {
+  /** The edits as they stood when it was sent: one changed since is not what is being confirmed. */
+  edits: Readonly<Record<string, Draft>>;
+}
+
 /** What the alert region says. Never holds a value the user typed. */
 export type Notice =
   | { kind: 'failure'; text: string }
   /** The save was refused because the stored layer has parts that cannot be read. */
-  | { kind: 'unreadable'; retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'> }
+  | { kind: 'unreadable'; retry: Retry }
   | { kind: 'changed' }
   /**
    * The save keeps something longer than the chosen jurisdiction preset suggests: nothing
@@ -46,7 +52,7 @@ export type Notice =
    */
   | {
       kind: 'beyondPreset';
-      retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'>;
+      retry: Retry;
       entries: FieldError[];
     }
   /** Refusals that belong to no field of this layer: another camera's, or a setting not shown. */
@@ -248,11 +254,9 @@ export function useSettingsScope({
   const complete = (paths: readonly string[] = Object.keys(draft)) =>
     paths.every((path) => draft[path]?.complete ?? true);
 
-  function send(
-    change: Pick<UpdateSettingsRequest, 'values' | 'inherit'>,
-    confirm: { discard?: boolean; beyondPreset?: boolean } = {},
-  ) {
+  function send(sending: Retry, confirm: { discard?: boolean; beyondPreset?: boolean } = {}) {
     if (settings === null) return;
+    const { edits, ...change } = sending;
     const request: UpdateSettingsRequest = {
       ...change,
       revision: settings.revision,
@@ -264,7 +268,7 @@ export function useSettingsScope({
     // As the edits stand when Save is pressed, whatever page the answer finds.
     const downloads = new Map(
       Object.entries(change.values ?? {}).flatMap(([path, value]) => {
-        const size = draft[path]?.downloads;
+        const size = edits[path]?.downloads;
         return size !== undefined && value === true ? [[path, size] as const] : [];
       }),
     );
@@ -288,7 +292,10 @@ export function useSettingsScope({
         }
         setSettings(answer);
         setDraftState((was) =>
-          Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
+          // One changed again since is still to be saved.
+          Object.fromEntries(
+            Object.entries(was).filter(([path, edit]) => !sent.has(path) || edit !== edits[path]),
+          ),
         );
         setSavedCount((count) => count + 1);
         saved.current?.();
@@ -309,7 +316,7 @@ export function useSettingsScope({
         const { problem } = error;
         if (problem.type === PROBLEM_SETTINGS_UNREADABLE) {
           setFocusNotice(true);
-          setNotice({ kind: 'unreadable', retry: change });
+          setNotice({ kind: 'unreadable', retry: sending });
         } else if (problem.type === PROBLEM_BEYOND_PRESET) {
           const entries = problem.errors ?? [];
           // Each at its row too, where this layer draws it.
@@ -319,7 +326,7 @@ export function useSettingsScope({
           setErrors(Object.fromEntries(own.map((entry) => [entry.path, entry.message])));
           setErrorEntries(own);
           setFocusNotice(true);
-          setNotice({ kind: 'beyondPreset', retry: change, entries });
+          setNotice({ kind: 'beyondPreset', retry: sending, entries });
         } else if (problem.type === PROBLEM_SETTINGS_CHANGED) {
           setFocusNotice(true);
           setNotice({ kind: 'changed' });
@@ -347,7 +354,7 @@ export function useSettingsScope({
 
   /**
    * A question about a change (beyond the preset, unreadable parts) goes once that change is edited:
-   * confirming it would send the old value and drop the new one.
+   * it asks about a value the page no longer shows.
    */
   function dropQuestionAbout(path: string) {
     if (notice?.kind !== 'beyondPreset' && notice?.kind !== 'unreadable') return;
@@ -405,6 +412,7 @@ export function useSettingsScope({
       const inherit = edited.filter(inherits);
       const values = edited.filter((path) => !inherits(path));
       send({
+        edits: draft,
         ...(values.length > 0
           ? { values: Object.fromEntries(values.map((path) => [path, draft[path]?.wire ?? null])) }
           : {}),

@@ -10,6 +10,7 @@ import {
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { DurationField } from '../components/DurationField';
+import { SavingFields } from '../components/SavingFields';
 import { Select } from '../components/Select';
 import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf, refusalWords } from './problems';
@@ -162,98 +163,100 @@ export function SubscriptionForm({
   return (
     <div className={styles.filtersForm}>
       {note !== undefined && <p className={styles.filtersNote}>{note}</p>}
-      <div className={styles.filtersField}>
-        <Select
-          label={t('urgency.forMe')}
-          options={nudgeOptions(t, nudge, value?.policy !== 'mandatory')}
-          value={String(nudge)}
-          invalid={(errors.nudge ?? errors.level) !== undefined}
-          onChange={(event) => {
-            setNudge(Number(event.target.value));
-          }}
-        />
-        {line !== null && <p className={styles.filtersNote}>{line}</p>}
-        {level === 'critical' && <p className={styles.filtersNote}>{CRITICAL_NOTE}</p>}
-        {(errors.nudge ?? errors.level) !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.nudge ?? errors.level}
-          </p>
-        )}
-      </div>
-      <fieldset className={styles.filtersFieldset}>
-        <legend className={styles.filtersLegend}>Channels</legend>
-        <Switch
-          label="Custom for this filter"
-          checked={custom}
-          onChange={setCustom}
-          invalid={errors.channels !== undefined}
-        />
-        {!custom && <p className={styles.filtersNote}>{asInSettings}</p>}
-        {custom &&
-          available.map((channel) => {
-            const on = channels.includes(channel);
-            // A critical override keeps at least one channel: its last tick stays, and says why.
-            const last = level === 'critical' && on && channels.length === 1;
-            return (
-              <span key={channel} title={last ? CRITICAL_KEEPS_ONE : undefined}>
-                <Checkbox
-                  label={channelWords(channel)}
-                  checked={on}
-                  disabled={last}
-                  onChange={() => {
-                    toggle(channel);
-                  }}
-                />
-              </span>
-            );
-          })}
-        {errors.channels !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.channels}
-          </p>
-        )}
-      </fieldset>
-      <div className={styles.filtersField}>
-        <DurationField
-          label="At most once every"
-          min={0}
-          max={SUBSCRIPTION_BREAK_MAX_S}
-          seconds={breakSeconds}
-          emptyMeans="The camera's"
-          invalid={errors.breakSeconds !== undefined}
-          onChange={setBreakSeconds}
-        />
-        {errors.breakSeconds !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.breakSeconds}
-          </p>
-        )}
-      </div>
-      {pause && (
+      <SavingFields busy={busy}>
         <div className={styles.filtersField}>
           <Select
-            label="Pause"
-            options={[
-              {
-                value: 'keep',
-                label: pausedNow
-                  ? `Paused until ${new Date(pausedUntil).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`
-                  : 'Not paused',
-              },
-              ...PAUSES.filter((one) => one.value !== 'none' || pausedNow),
-            ]}
-            value={pauseChoice}
+            label={t('urgency.forMe')}
+            options={nudgeOptions(t, nudge, value?.policy !== 'mandatory')}
+            value={String(nudge)}
+            invalid={(errors.nudge ?? errors.level) !== undefined}
             onChange={(event) => {
-              setPauseChoice(event.target.value);
+              setNudge(Number(event.target.value));
             }}
           />
-          {errors.pausedUntil !== undefined && (
+          {line !== null && <p className={styles.filtersNote}>{line}</p>}
+          {level === 'critical' && <p className={styles.filtersNote}>{CRITICAL_NOTE}</p>}
+          {(errors.nudge ?? errors.level) !== undefined && (
             <p role="alert" className={styles.filtersError}>
-              {errors.pausedUntil}
+              {errors.nudge ?? errors.level}
             </p>
           )}
         </div>
-      )}
+        <fieldset className={styles.filtersFieldset}>
+          <legend className={styles.filtersLegend}>Channels</legend>
+          <Switch
+            label="Custom for this filter"
+            checked={custom}
+            onChange={setCustom}
+            invalid={errors.channels !== undefined}
+          />
+          {!custom && <p className={styles.filtersNote}>{asInSettings}</p>}
+          {custom &&
+            available.map((channel) => {
+              const on = channels.includes(channel);
+              // A critical override keeps at least one channel: its last tick stays, and says why.
+              const last = level === 'critical' && on && channels.length === 1;
+              return (
+                <span key={channel} title={last ? CRITICAL_KEEPS_ONE : undefined}>
+                  <Checkbox
+                    label={channelWords(channel)}
+                    checked={on}
+                    disabled={last}
+                    onChange={() => {
+                      toggle(channel);
+                    }}
+                  />
+                </span>
+              );
+            })}
+          {errors.channels !== undefined && (
+            <p role="alert" className={styles.filtersError}>
+              {errors.channels}
+            </p>
+          )}
+        </fieldset>
+        <div className={styles.filtersField}>
+          <DurationField
+            label="At most once every"
+            min={0}
+            max={SUBSCRIPTION_BREAK_MAX_S}
+            seconds={breakSeconds}
+            emptyMeans="The camera's"
+            invalid={errors.breakSeconds !== undefined}
+            onChange={setBreakSeconds}
+          />
+          {errors.breakSeconds !== undefined && (
+            <p role="alert" className={styles.filtersError}>
+              {errors.breakSeconds}
+            </p>
+          )}
+        </div>
+        {pause && (
+          <div className={styles.filtersField}>
+            <Select
+              label="Pause"
+              options={[
+                {
+                  value: 'keep',
+                  label: pausedNow
+                    ? `Paused until ${new Date(pausedUntil).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`
+                    : 'Not paused',
+                },
+                ...PAUSES.filter((one) => one.value !== 'none' || pausedNow),
+              ]}
+              value={pauseChoice}
+              onChange={(event) => {
+                setPauseChoice(event.target.value);
+              }}
+            />
+            {errors.pausedUntil !== undefined && (
+              <p role="alert" className={styles.filtersError}>
+                {errors.pausedUntil}
+              </p>
+            )}
+          </div>
+        )}
+      </SavingFields>
       {refusal !== null && (
         <p role="alert" className={styles.filtersError}>
           {refusal}

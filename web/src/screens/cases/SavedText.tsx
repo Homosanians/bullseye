@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { describeError } from '../errors';
+import { useSelfSavingText } from '../useSelfSavingText';
 import addToCaseStyles from './addToCase.module.css';
 import styles from './cases.module.css';
 
@@ -34,36 +35,37 @@ export function SavedText({
   className,
   onSave,
 }: SavedTextProps) {
-  const [draft, setDraft] = useState(value);
-  const saved = useRef(value);
-  const [failure, setFailure] = useState<string | null>(null);
-
-  async function save(text: string) {
-    if (text === saved.current) {
-      setFailure(null);
-      return;
-    }
-    if (required && text.trim() === '') {
-      setFailure('This cannot be empty.');
-      return;
-    }
-    try {
-      await onSave(text);
-      saved.current = text;
-      setFailure(null);
-    } catch (error) {
-      setFailure(describeError(error).title);
-    }
-  }
+  const text = useSelfSavingText({
+    stored: value,
+    save: async (next) => {
+      await onSave(next);
+      return next;
+    },
+    refused: 'keep',
+  });
+  const [empty, setEmpty] = useState(false);
+  const failure = empty
+    ? 'This cannot be empty.'
+    : text.failure === null
+      ? null
+      : describeError(text.failure).title;
+  const type = (next: string) => {
+    text.type(next);
+    setEmpty(false);
+  };
+  const save = () => {
+    if (required && text.text.trim() === '') setEmpty(true);
+    else text.commit();
+  };
 
   const common = {
     'aria-label': label,
     'aria-invalid': failure === null ? undefined : true,
     placeholder,
     maxLength,
-    value: draft,
+    value: text.text,
     className,
-    onBlur: () => void save(draft),
+    onBlur: save,
   };
 
   return (
@@ -73,7 +75,7 @@ export function SavedText({
           {...common}
           rows={5}
           onChange={(event) => {
-            setDraft(event.target.value);
+            type(event.target.value);
           }}
         />
       ) : (
@@ -81,13 +83,13 @@ export function SavedText({
           {...common}
           type="text"
           onChange={(event) => {
-            setDraft(event.target.value);
+            type(event.target.value);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
             if (event.key === 'Escape') {
-              setDraft(saved.current);
-              setFailure(null);
+              text.revert();
+              setEmpty(false);
             }
           }}
         />

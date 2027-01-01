@@ -1098,6 +1098,7 @@ function LogsView({ path }: ScreenProps) {
               </div>
             </LoadFailure>
           )}
+          {/* eslint-disable-next-line bullseye/saving-fields -- It reads more; the filters stay. */}
           <Button className={logStyles.logTouch} onClick={list.more} waiting={list.loadingMore}>
             {list.moreError !== null ? 'Try again' : 'Load more'}
           </Button>
@@ -1128,7 +1129,6 @@ function LogsView({ path }: ScreenProps) {
             <div className={logStyles.logPhoneTools}>
               {searchField}
               <Button
-                className={logStyles.logFilterButton}
                 onClick={() => {
                   setSheet(true);
                 }}

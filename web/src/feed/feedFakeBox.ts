@@ -320,5 +320,12 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
   };
   const api = createApiClient({ fetch });
   const feedAsks = () => asked.filter((one) => one.method === 'GET' && one.path === 'feed');
-  return { api, fetch, asked, feedAsks, views: () => views };
+  /** Another page, or another administrator, deletes a filter. */
+  const deleteFilter = (id: string) => {
+    filters.splice(
+      filters.findIndex((one) => one.id === id),
+      1,
+    );
+  };
+  return { api, fetch, asked, feedAsks, views: () => views, deleteFilter };
 }

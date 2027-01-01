@@ -60,6 +60,11 @@ const setUpMail = (api: ApiClient) =>
   });
 const BY_EMAIL = 'E-mail reaches you. None of your devices gets notifications.';
 
+/** The line in any of its wordings, with its link: one that says more is a line all the same. */
+const anyLine = () =>
+  screen.queryByText(/None of your devices gets notifications/) ??
+  screen.queryByRole('link', { name: LINK });
+
 const addDevice = (api: ApiClient) =>
   api.addPushDevice({
     endpoint: 'https://push.example/other',
@@ -102,7 +107,7 @@ test("a list's card says that no device of mine gets notices once it notifies me
   const user = show(api, card(id));
   const notify = await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 
   await user.click(notify);
 
@@ -111,7 +116,7 @@ test("a list's card says that no device of mine gets notices once it notifies me
 
   await user.click(notify);
   await waitFor(() => {
-    expect(screen.queryByText(WORDS)).toBeNull();
+    expect(anyLine()).toBeNull();
   });
 });
 
@@ -128,17 +133,21 @@ test('another device of mine is enough: nothing is said of this one', async () =
   await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
   expect(asked).toContain(`GET ${DEVICES}`);
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 });
 
-test('a list that tells me by e-mail alone needs no device', async () => {
+test.each([
+  ['and it reaches me', true],
+  ['and there is no mail server', false],
+])('a list that tells me by e-mail alone needs no device, %s', async (_, mail) => {
   const { api } = server();
+  if (mail) await setUpMail(api);
   const { id } = await made(api);
   await api.putMyFilterSubscription(id, { channels: ['email'], nudge: 0 });
   show(api, card(id));
   await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 });
 
 test('devices that could not be read are not said to be none', async () => {
@@ -154,7 +163,7 @@ test('devices that could not be read are not said to be none', async () => {
   show({ ...api }, card(id));
   await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 });
 
 test("until the devices are read a card says nothing, and keeps its members' place", async () => {
@@ -169,7 +178,7 @@ test("until the devices are read a card says nothing, and keeps its members' pla
   await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
   show(api, card(id));
   await notifyRead();
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
   // Drawn once, under the line: they never move down for it.
   expect(screen.queryByText('Person A')).toBeNull();
 
@@ -539,7 +548,7 @@ test('the sentence does not say that a filter by push alone notifies me while I 
   await waitFor(() => {
     expect(sentence()).toHaveTextContent('Every event, on any camera. Notifies me.');
   });
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 });
 
 test('on a new server, with no device and no mail server, the sentence says that nothing comes, as the line does', async () => {
@@ -582,7 +591,7 @@ test('a filter by e-mail alone says that e-mail is not set up, and nothing of de
   await waitFor(() => {
     expect(sentence()).toHaveTextContent('Does not notify me. E-mail is not set up.');
   });
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 });
 
 test.each([
@@ -727,7 +736,7 @@ test('the last device removed in Preferences is known at once wherever Notify me
   );
   await notifyRead();
   const remove = await screen.findByRole('button', { name: 'Remove Chrome on Android' });
-  expect(screen.queryByText(WORDS)).toBeNull();
+  expect(anyLine()).toBeNull();
 
   await user.click(remove);
 

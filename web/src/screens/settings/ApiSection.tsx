@@ -17,6 +17,7 @@ import { SettingGroup } from '../../components/SettingRow';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Table, type TableColumn } from '../../components/Table';
 import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
+import { navigate } from '../../navigation';
 import { formatClock, formatDate, useBoxFormat } from '../../time/boxTime';
 import { areaHref } from '../areas';
 import { useNow } from '../useNow';
@@ -36,10 +37,10 @@ function ForPrograms({ base }: { base: string }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const address = useRef<HTMLElement>(null);
-  const link = cx(buttonStyles.button, buttonStyles.link, styles.link);
+  const link = cx(buttonStyles.button, buttonStyles.link);
   return (
     <SettingGroup title={t('accessTokens.forPrograms')}>
-      <div className={styles.withLinks}>
+      <div className={cx(styles.withLinks, styles.underCopy)}>
         <Group label={t('accessTokens.address')}>
           <div className={styles.line}>
             <code ref={address} className={styles.code}>
@@ -174,7 +175,7 @@ export function ApiSection({
   // Then it leaves the address, so that a reload or Back does not open the form again.
   const spent = link !== null && link === taken;
   useEffect(() => {
-    if (spent) window.location.replace(`${areaHref('settings')}/api`);
+    if (spent) navigate(`${areaHref('settings')}/api`, { replace: true });
   }, [spent]);
 
   const open = tokens?.find((token) => token.id === openId) ?? null;

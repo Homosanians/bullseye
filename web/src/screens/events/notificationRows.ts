@@ -5,6 +5,7 @@ import {
   type FilterCondition,
   type FilterListGroup,
   type FilterSubscription,
+  type FilterSubscriptionDraft,
   type NoticeLevel,
   type SavedFilter,
   type SubscriptionActivity,
@@ -324,3 +325,20 @@ export function searched(groups: readonly RowGroup[], words: string): RowGroup[]
     }))
     .filter((group) => group.rows.length > 0);
 }
+
+/** The whole of a subscription as a draft: a PUT replaces it, so what is left out would be lost. */
+export function draftOf(
+  subscription: FilterSubscription,
+  change: Partial<FilterSubscriptionDraft>,
+): FilterSubscriptionDraft {
+  return {
+    channels: subscription.followsLevel ? null : subscription.channels,
+    level: subscription.level,
+    breakSeconds: subscription.breakSeconds,
+    pausedUntil: subscription.pausedUntil,
+    ...change,
+  };
+}
+
+/** What one control changes of a subscription, told from the newest one as its save is sent. */
+export type SubscriptionChange = (now: FilterSubscription) => Partial<FilterSubscriptionDraft>;
