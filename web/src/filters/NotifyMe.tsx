@@ -356,7 +356,11 @@ export function NotifyMeGroup({
         />
       }
     >
-      {then.noDevice && <NoDeviceHint onLeave={onLeave} />}
+      {then.noDevice && (
+        <div className={styles.filtersHint}>
+          <NoDeviceHint onLeave={onLeave} />
+        </div>
+      )}
       {notify.on && (
         <SubscriptionFields
           draft={notify.draft}

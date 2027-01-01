@@ -245,6 +245,11 @@
   margin: var(--space-2) 0 var(--space-group);
 }
 
+/* A hint among a card's rows, which bring their own room: as much over it as under it. */
+.filtersHint {
+  padding: var(--space-2) 0;
+}
+
 /* Last in its pane (a dialog, the middle column), its foot ends where the pane does. */
 :not(.filtersFold) > .filtersEditor:last-child {
   margin-bottom: 0;

@@ -55,6 +55,11 @@
   color: var(--color-text-secondary);
 }
 
+/* It may take the focus when an address lands on it; it is no control, so it shows no ring. */
+.sectionTitle:focus-visible {
+  outline: 0;
+}
+
 @media (max-width: 599px) {
   .content {
     padding: var(--space-3) var(--space-4) var(--space-6);
