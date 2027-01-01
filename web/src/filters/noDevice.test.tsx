@@ -497,6 +497,31 @@ test.each([
   },
 );
 
+test("a filter's urgency set in its editor is asked for again by the lists that judge a row by it", async () => {
+  const { api } = server();
+  const gate = await api.createFilter({
+    name: 'Back gate',
+    visibility: 'public',
+    conditions: { version: 1, all: [] },
+  });
+  const onChanged = vi.fn();
+  const user = show(
+    api,
+    <FilterEditor
+      filter={gate}
+      cameras={[{ id: 'gate', name: 'Gate' }]}
+      search={{ cameras: [], sources: [], types: [] }}
+      onSavedAs={vi.fn()}
+      onChanged={onChanged}
+      onDeleted={vi.fn()}
+    />,
+  );
+  await user.click(await screen.findByRole('radio', { name: 'Critical' }));
+  await waitFor(() => {
+    expect(onChanged).toHaveBeenCalled();
+  });
+});
+
 test("a camera's Notifications tab says it over its rows", async () => {
   const { api } = server();
   const gate = (await api.listDevices()).find((one) => one.id === 'gate');
