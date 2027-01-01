@@ -178,7 +178,7 @@ export const english = {
       elsewhere: {
         words:
           'This filter was changed elsewhere in the meantime. Save puts your changes in its place.',
-        keep: 'Keep my changes',
+        keep: 'Keep mine',
         take: 'Take the new version',
       },
       leave: {

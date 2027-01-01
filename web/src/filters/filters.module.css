@@ -251,6 +251,10 @@
   display: contents;
 }
 
+.filtersElsewhere > * {
+  margin-bottom: var(--space-2);
+}
+
 /* Where the editor stands (`editorPlace.tsx`): no box of its own, the pane lays the editor out itself. */
 .filtersPlace {
   display: contents;

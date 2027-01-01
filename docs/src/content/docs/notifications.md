@@ -97,7 +97,7 @@ view, and each list keeps its own break between notices.
 
 **What you change in a filter stays until you save or discard it,** also when you turn a tablet. If the
 filter is saved somewhere else in the meantime, by you on another page or by another administrator, the
-editor says so above **Save**, and nothing is written over before you have seen it. **Keep my changes**
+editor says so above **Save**, and nothing is written over before you have seen it. **Keep mine**
 puts the line away, and the next **Save** puts your changes in place of the new version. **Take the new
 version** drops your changes. If you close the editor while it saves, it closes once the filter is saved.
 If the save is refused, it stays open and says why.

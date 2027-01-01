@@ -134,7 +134,7 @@ test('a newer version that is read leaves my changes as they are, and says so', 
   // The name I did not touch is theirs.
   expect(nameField()).toHaveValue('Animals');
 
-  await user.click(screen.getByRole('button', { name: 'Keep my changes' }));
+  await user.click(screen.getByRole('button', { name: 'Keep mine' }));
   expect(screen.queryByText(CHANGED)).toBeNull();
   picked('Vehicle');
   await user.click(save());
