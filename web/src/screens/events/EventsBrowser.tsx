@@ -585,7 +585,24 @@ export function EventsBrowser({
     void filters.reload();
   };
   // Only the filter that was asked for: one that is gone has another list in its place.
-  const editing = selected?.id === editingId ? selected : null;
+  const found = selected?.id === editingId ? selected : null;
+  // Deleted elsewhere while it holds changes: its editor goes on with them, as the filter was last read.
+  const [lastEdited, setLastEdited] = useState<SavedFilter | null>(null);
+  const lost =
+    editorTouched &&
+    drafting === null &&
+    lastEdited !== null &&
+    (editingId === null ? sheet : editingId === lastEdited.id) &&
+    filters.loaded &&
+    filters.find(lastEdited.id) === null
+      ? lastEdited
+      : null;
+  // One changed in the tablet's Filters sheet has no row there any more: it goes on in a dialog.
+  if (lost !== null && editingId === null) {
+    setEditingId(lost.id);
+    setSheet(false);
+  }
+  const editing = lost ?? found;
   // The editor under the selected filter in a tablet's Filters sheet, where no other is open.
   const folded =
     sheet && drafting === null && editing === null && selected !== null
@@ -603,6 +620,7 @@ export function EventsBrowser({
     }
   }
   const edited = drafting?.filter ?? editing ?? (folded && foldFits ? selected : null);
+  if (drafting === null && edited !== null && edited !== lastEdited) setLastEdited(edited);
   const editorPlace =
     drafting === null && editing === null ? 'fold' : layout === 'wide' ? 'column' : 'dialog';
   const editorHost = useEditorHost();
@@ -615,6 +633,7 @@ export function EventsBrowser({
         key={drafting === null ? edited.id : `new:${edited.created}`}
         place={editorPlace}
         filter={edited}
+        deleted={lost !== null}
         notifyMe={drafting?.notifyMe ?? false}
         cameras={sheetCameras}
         search={conditions}
@@ -659,7 +678,6 @@ export function EventsBrowser({
       filters={filters}
       choice={list}
       onChoose={chooseList}
-      editor={null}
       cameraName={(id) => cameraName(id)}
       arranging={arranging}
       {...(layout === 'wide'

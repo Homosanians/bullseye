@@ -156,9 +156,13 @@
   },
   "filters": {
     "elsewhere": {
-      "words": "This filter was changed elsewhere in the meantime. Save puts your changes in its place.",
+      "words": "This filter was changed elsewhere in the meantime. Your changes are not saved yet.",
       "keep": "Keep mine",
-      "take": "Take the new version"
+      "take": "Discard mine, use the new one",
+      "kept": "Your changes are not saved yet. Save puts them in place of the new version.",
+      "notMine": "Only an administrator can change this filter now. Your changes are still here: save them as a copy to keep them.",
+      "deleted": "This filter was deleted elsewhere. Your changes are still here: save them as a copy to keep them.",
+      "copyName": "The copy takes your name for it, {name}."
     },
     "leave": {
       "title": "Leave the filter?",

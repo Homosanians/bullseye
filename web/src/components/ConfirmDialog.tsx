@@ -113,6 +113,11 @@ export interface ConfirmActionProps extends Omit<
   /** The action's refusal, marked on the link (README rule 23). */
   saveFailure?: SaveFailure | null;
   className?: string;
+  /**
+   * What the link stands in now, where that may change under an open question (a screen turned): the
+   * question then opens anew over it, and not under the dialog the link came to stand in.
+   */
+  layer?: string;
   /** The link, for a screen that moves the focus to it. */
   ref?: Ref<HTMLButtonElement>;
 }
@@ -132,6 +137,7 @@ export function ConfirmAction({
   saveFailure = null,
   className,
   busy: running = false,
+  layer,
   ref,
   ...dialog
 }: ConfirmActionProps) {
@@ -160,6 +166,7 @@ export function ConfirmAction({
       {why === undefined ? button : <span title={why}>{button}</span>}
       {open && (
         <ConfirmDialog
+          key={layer}
           title={title ?? label}
           destructive={destructive}
           busy={busy || running}
