@@ -314,3 +314,115 @@ test('a picture setting typed while another is being applied stays', async () =>
   expect(bitrate).toHaveValue(3000);
   expect(apply).toBeEnabled();
 });
+
+test('a picture setting the camera changed is shown as it holds it, and is not sent back', async () => {
+  const { api, sent, answerWith } = slowServer('setStreamEncoder');
+  const was = (await api.getStreamEncoder({ device: 'gate' }, 'main')).current ?? {};
+  const user = show(api, <StreamTunePanel owner={{ device: 'gate' }} roles={['main']} />);
+  const bitrate = await screen.findByRole('spinbutton', { name: 'Main stream bitrate' });
+  const write = async (value: string) => {
+    await user.clear(bitrate);
+    await user.type(bitrate, value);
+  };
+  const apply = screen.getAllByRole('button', { name: 'Apply' })[0] as HTMLElement;
+  await write('2000');
+  await user.click(apply);
+  await write('3000');
+  // The camera lowers the keyframe interval by itself.
+  const applied = { ...was, bitrateKbps: 2000, govLength: 24 };
+  await answerWith({ applied, readBack: applied, differences: [], restartExpected: false });
+  await user.click(apply);
+  expect(sent.at(-1)?.at(-1)).toEqual({ bitrateKbps: 3000 });
+});
+
+test('a sound setting the camera changed is shown as it holds it, and is not sent back', async () => {
+  const { api, sent, answerWith } = slowServer('putAudioEncoder');
+  const user = show(api, <AudioEncoderCard deviceId="gate" role="main" />);
+  await screen.findByRole('combobox', { name: 'Main stream audio sample rate' });
+  await chooseOption('Main stream audio sample rate', '48 kHz', user);
+  await user.click(button('Apply'));
+  await chooseOption('Main stream audio bitrate', '128 kbit/s', user);
+  await answerWith({
+    applied: { encoding: 'AAC', sampleRateKhz: 16, bitrateKbps: 64 },
+    differences: [{ field: 'sampleRateKhz', wanted: '48', actual: '16' }],
+  });
+  expect(screen.getByRole('combobox', { name: 'Main stream audio sample rate' })).toHaveTextContent(
+    '16 kHz',
+  );
+  await user.click(button('Apply'));
+  expect(sent.at(-1)?.at(-1)).toEqual({ bitrateKbps: 128 });
+});
+
+/** A camera on G.711 that offers AAC too, its rate changed and not applied as AAC is switched to. */
+async function switchToAac(rate: number, aacRates: number[]) {
+  const { api, answerWith } = slowServer('putAudioEncoder');
+  const user = show(
+    {
+      ...api,
+      getAudioEncoder: () =>
+        Promise.resolve({
+          role: 'main' as const,
+          state: 'on' as const,
+          recommendAac: true,
+          canTurnOn: false,
+          current: { encoding: 'G711' as const, sampleRateKhz: 8, bitrateKbps: 64 },
+          options: [
+            { encoding: 'G711' as const, sampleRatesKhz: [8, 16, 32], bitratesKbps: [64] },
+            { encoding: 'AAC' as const, sampleRatesKhz: aacRates, bitratesKbps: [64] },
+          ],
+          notes: [],
+        }),
+    },
+    <AudioEncoderCard deviceId="gate" role="main" />,
+  );
+  await screen.findByRole('combobox', { name: 'Main stream audio sample rate' });
+  await chooseOption('Main stream audio sample rate', `${String(rate)} kHz`, user);
+  await user.click(button('Switch to AAC'));
+  await answerWith({
+    applied: { encoding: 'AAC', sampleRateKhz: 8, bitrateKbps: 64 },
+    differences: [],
+  });
+  return screen.getByRole('combobox', { name: 'Main stream audio sample rate' });
+}
+
+test('Switch to AAC keeps a sample rate that is not applied yet', async () => {
+  expect(await switchToAac(16, [8, 16])).toHaveTextContent('16 kHz');
+  expect(button('Apply')).toBeEnabled();
+});
+
+test('a sample rate the new encoding does not offer is not kept after Switch to AAC', async () => {
+  expect(await switchToAac(32, [8, 16])).toHaveTextContent('8 kHz');
+  expect(button('Apply')).toBeDisabled();
+});
+
+test('the mail server as the server wrote it is shown, and only what was typed since is unsaved', async () => {
+  const { api, sent, answerWith } = slowServer('putMailServer');
+  const user = show(api, <MailServerCard />);
+  const host = await screen.findByLabelText('Mail host');
+  await waitFor(() => {
+    expect(host).toBeEnabled();
+  });
+  await user.type(host, 'Mail.Example');
+  const from = screen.getByLabelText('Mail from address');
+  await user.type(from, 'bullseye@example.co');
+  await user.click(button('Save'));
+  await user.type(from, 'm');
+  await answerWith({ ...(sent[0]?.[0] as object), host: 'mail.example', configured: true });
+  expect(host).toHaveValue('mail.example');
+  expect(from).toHaveValue('bullseye@example.com');
+  expect(button('Save')).toBeEnabled();
+});
+
+test('only the mode chosen since is still to be saved', async () => {
+  const { api, sent, answer } = slowServer('saveModeSettings');
+  const user = show(api, <ModeAutotrackCard />);
+  const of = (mode: string) =>
+    screen.findByRole('radiogroup', { name: `Automatic autotrack in ${mode}` });
+  await user.click(within(await of('Away')).getByRole('radio', { name: 'On' }));
+  await user.click(button('Save'));
+  await user.click(within(await of('Home')).getByRole('radio', { name: 'Off' }));
+  await answer();
+  await user.click(button('Save'));
+  // Only the one chosen since is sent.
+  expect(sent.slice(1).map(([mode]) => mode)).toEqual(['home']);
+});

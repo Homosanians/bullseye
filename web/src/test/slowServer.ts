@@ -7,7 +7,11 @@ import { createMockControlPlane } from '../api/mock';
 export function slowServer(slow: keyof ApiClient) {
   const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
   const write = (...of: unknown[]) => (api[slow] as (...of: unknown[]) => Promise<unknown>)(...of);
-  const waiting: { answer: () => void; refuse: (error: unknown) => void }[] = [];
+  const waiting: {
+    answer: () => void;
+    give: (value: unknown) => void;
+    refuse: (error: unknown) => void;
+  }[] = [];
   const sent: unknown[][] = [];
   const held: ApiClient = {
     ...api,
@@ -18,6 +22,7 @@ export function slowServer(slow: keyof ApiClient) {
           answer: () => {
             write(...of).then(resolve, reject);
           },
+          give: resolve,
           refuse: reject,
         });
       }),
@@ -39,6 +44,11 @@ export function slowServer(slow: keyof ApiClient) {
     answer: () =>
       end((one) => {
         one.answer();
+      }),
+    /** Answers with this, as a server that did not take all of it as asked. */
+    answerWith: (value: unknown) =>
+      end((one) => {
+        one.give(value);
       }),
     refuse: (error: unknown) =>
       end((one) => {
