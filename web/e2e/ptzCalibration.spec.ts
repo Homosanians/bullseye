@@ -144,14 +144,15 @@ test('while a turn is sent a second Enter does not press Cancel, and a refused o
   await run('__holdSaves', true);
   await turn.focus();
   await page.keyboard.press('Enter');
-  await expect(turn).toBeDisabled();
-  await expect(guide).toBeFocused();
+  // It waits, shows so, and keeps the focus.
+  await expect(turn).toHaveAttribute('aria-busy', 'true');
+  await expect(turn).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(guide).toBeVisible();
 
   await run('__mockDown', true);
   await run('__holdSaves', false);
-  await expect(turn).toBeEnabled();
+  await expect(turn).not.toHaveAttribute('aria-busy');
   await expect(turn).toBeFocused();
   await run('__mockDown', false);
 });

@@ -83,12 +83,14 @@ for (const width of [1280, 360]) {
       await next.focus();
       await page.keyboard.press('Enter');
       await expect(next).toBeDisabled();
-      // A phone's player is a dialog, which holds the focus; beside the results nothing takes it.
-      if (width < 600) await expect(player).toBeFocused();
+      // The arrow says that it leads nowhere and keeps the focus, in a dialog and beside the results.
+      await expect(next).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog', { name: 'Add to case' })).toHaveCount(0);
+      await expect(next).toBeFocused();
 
-      await previous.click();
+      // So the player's keys go on working there.
+      await page.keyboard.press('[');
       await expect(next).toBeEnabled();
     });
 

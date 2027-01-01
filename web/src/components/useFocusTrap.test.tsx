@@ -189,3 +189,126 @@ test('a control that is gone once it was off gives the focus to the first contro
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
 });
+
+/** Find, the first control, is off while it looks; the focus came to it from the dialog itself. */
+function LooksFirst() {
+  const [looking, setLooking] = useState(false);
+  return (
+    <Modal title="Add" onClose={() => {}}>
+      <Button
+        disabled={looking}
+        onClick={(event) => {
+          event.currentTarget.blur();
+          setLooking(true);
+        }}
+      >
+        Find
+      </Button>
+      <Button>Cancel</Button>
+      <div
+        data-testid="answer"
+        onPointerMove={() => {
+          setLooking(false);
+        }}
+      />
+    </Modal>
+  );
+}
+
+test('the control the dialog opened on is held for too, when it switches itself off', async () => {
+  const user = userEvent.setup();
+  render(<LooksFirst />);
+  const find = screen.getByRole('button', { name: 'Find' });
+  expect(find).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+  answer();
+  await waitFor(() => {
+    expect(find).toHaveFocus();
+  });
+});
+
+test('Shift+Tab from the dialog that holds the focus goes to its last stop', async () => {
+  const user = userEvent.setup();
+  render(<LooksFirst />);
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+  await user.tab({ shift: true });
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+});
+
+/** Rewrite asks in a dialog of its own, and is off meanwhile; then it writes, off until the answer, unless it is `quick`. */
+function Asks({ quick }: { quick: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const [writing, setWriting] = useState(false);
+  return (
+    <Modal title="Presets" onClose={() => {}}>
+      <Button>Add preset</Button>
+      <Button
+        disabled={writing || asking}
+        onClick={(event) => {
+          event.currentTarget.blur();
+          setAsking(true);
+        }}
+      >
+        Rewrite
+      </Button>
+      <div
+        data-testid="answer"
+        onPointerMove={() => {
+          setWriting(false);
+        }}
+      />
+      {asking && (
+        <Modal title="Sure" onClose={() => {}}>
+          <Button
+            onClick={() => {
+              setAsking(false);
+              setWriting(!quick);
+            }}
+          >
+            Yes
+          </Button>
+        </Modal>
+      )}
+    </Modal>
+  );
+}
+
+test('a dialog holds the focus for the control that opened another one, when that control is off as it closes', async () => {
+  const user = userEvent.setup();
+  render(<Asks quick={false} />);
+  const rewrite = screen.getByRole('button', { name: 'Rewrite' });
+  await user.click(rewrite);
+  const yes = screen.getByRole('button', { name: 'Yes' });
+  await waitFor(() => {
+    expect(yes).toHaveFocus();
+  });
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(screen.getByRole('dialog', { name: 'Presets' })).toHaveFocus();
+  });
+  answer();
+  await waitFor(() => {
+    expect(rewrite).toHaveFocus();
+  });
+});
+
+test('a control that came on again as the dialog it opened closed has the focus back', async () => {
+  const user = userEvent.setup();
+  render(<Asks quick />);
+  const rewrite = screen.getByRole('button', { name: 'Rewrite' });
+  await user.click(rewrite);
+  const yes = screen.getByRole('button', { name: 'Yes' });
+  await waitFor(() => {
+    expect(yes).toHaveFocus();
+  });
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(rewrite).toHaveFocus();
+  });
+});
