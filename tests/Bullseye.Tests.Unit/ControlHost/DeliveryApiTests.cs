@@ -69,6 +69,35 @@ public sealed class DeliveryApiTests
     }
 
     [Fact]
+    public async Task The_settings_say_which_channels_cannot_reach_the_user_and_why_and_still_list_every_channel()
+    {
+        var push = new FakeNotificationChannel("push") { Unavailable = "No device of this user is set up for push." };
+        var email = new FakeNotificationChannel("email") { Unavailable = "No mail server is set up." };
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton<Bullseye.Control.Host.Notifications.INotificationChannel>(email);
+            services.AddSingleton<Bullseye.Control.Host.Notifications.INotificationChannel>(push);
+        });
+        await UsersApiTests.SignInAdminAsync(host);
+        static IEnumerable<(string?, string?)> Unreachable(JsonElement settings) => settings.GetProperty("unreachable").EnumerateArray()
+            .Select(one => (one.GetProperty("channel").GetString(), one.GetProperty("reason").GetString()));
+
+        (_, JsonElement none) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Delivery));
+        Assert.Equal([("push", push.Unavailable), ("email", email.Unavailable)], Unreachable(none));
+        Assert.Equal(["push", "email"], none.GetProperty("available").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(["push", "email"], none.GetProperty("channels").GetProperty("normal").EnumerateArray().Select(item => item.GetString()));
+
+        // A device set up since: only e-mail is left, in the answer to a save too.
+        push.Unavailable = null;
+        (_, JsonElement saved) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync(Delivery, new { quietHours = AllQuiet }));
+        Assert.Equal([("email", email.Unavailable)], Unreachable(saved));
+
+        email.Unavailable = null;
+        (_, JsonElement both) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Delivery));
+        Assert.Empty(Unreachable(both));
+    }
+
+    [Fact]
     public async Task A_user_saves_their_own_settings_and_the_change_is_audited_without_its_values()
     {
         await using ControlHostFixture host = await StartAsync();
