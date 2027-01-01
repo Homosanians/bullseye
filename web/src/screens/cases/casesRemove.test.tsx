@@ -125,6 +125,53 @@ test('a refusal that comes after Cancel brings the question back with its reason
   );
 });
 
+test("one clip's answer leaves another clip's question alone", async () => {
+  const user = userEvent.setup();
+  const api = renderCase('shed-break-in');
+  let answer: () => void = () => undefined;
+  const removals = async () =>
+    (await screen.findAllByRole('button', { name: /^Remove the clip/ })) as [
+      HTMLElement,
+      HTMLElement,
+    ];
+  const asked = vi.spyOn(api, 'removeClip');
+  const ask = async (at: 0 | 1) => {
+    await user.click((await removals())[at]);
+    return within(await screen.findByRole('dialog', { name: 'Remove this clip?' }));
+  };
+
+  // The first is refused, then cancelled: the second's question does not carry its reason.
+  asked.mockRejectedValueOnce(BUSY);
+  let question = await ask(0);
+  await user.click(question.getByRole('button', { name: 'Remove clip' }));
+  await waitFor(() => {
+    expect(question.getByRole('button', { name: 'Remove clip' })).toHaveAccessibleDescription(
+      'The server is busy',
+    );
+  });
+  await user.click(question.getByRole('button', { name: 'Cancel' }));
+  question = await ask(1);
+  expect(question.getByRole('button', { name: 'Remove clip' })).not.toHaveAccessibleDescription();
+  await user.click(question.getByRole('button', { name: 'Cancel' }));
+
+  // The first goes after its question was cancelled: the second's stays open.
+  asked.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  question = await ask(0);
+  await user.click(question.getByRole('button', { name: 'Remove clip' }));
+  await user.click(question.getByRole('button', { name: 'Cancel' }));
+  await ask(1);
+  answer();
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Remove clip' })).not.toHaveAttribute('aria-busy');
+  });
+  expect(screen.getByRole('dialog', { name: 'Remove this clip?' })).toBeInTheDocument();
+});
+
 test('a closed case says its footage ages out and its dialogs do not promise a lock', async () => {
   const user = userEvent.setup();
   const mock = createMockControlPlane(Date.now(), {});
