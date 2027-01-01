@@ -13,6 +13,7 @@ import { AREAS } from './areas';
 import { AsAdmin } from '../test/asAdmin';
 import { Cases } from './Cases';
 import { AddToCaseDialog } from './cases/AddToCaseDialog';
+import { ChangePasswordDialog } from './ChangePassword';
 import { ExtendDialog } from './settings/api/ExtendDialog';
 import { TokenForm } from './settings/api/TokenForm';
 import { NEW_DRAFT } from './settings/api/tokenDraft';
@@ -123,6 +124,17 @@ const FORMS: Form[] = [
       />
     ),
     press: 'Save',
+  },
+  {
+    name: 'my own password',
+    ui: <ChangePasswordDialog onDone={nothing} onClose={nothing} />,
+    fill: async (user) => {
+      await user.type(screen.getByLabelText('Current password'), 'old-example');
+      await user.type(screen.getByLabelText('New password'), 'new-example');
+      await user.type(screen.getByLabelText('New password again'), 'new-example');
+    },
+    press: 'Change password',
+    slow: 'changePassword',
   },
   {
     name: 'a subscription',

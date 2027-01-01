@@ -596,3 +596,159 @@ test('a time typed just before the panel is closed is saved all the same', async
     expect((await stored())?.breakSeconds).not.toBe(typed);
   });
 });
+
+/** Gate and Van, both notifying me, Van with a break of its own; Gate's panel open, each write held. */
+async function twoFilters() {
+  const harness = setup();
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  const van = await harness.api.createFilter({
+    name: 'Van',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'label', include: ['vehicle'], leaveOut: [] }] },
+  });
+  await harness.api.putMyFilterSubscription(gate.id, { channels: null, level: 'normal' });
+  await harness.api.putMyFilterSubscription(van.id, {
+    channels: null,
+    level: 'normal',
+    breakSeconds: 90,
+  });
+  const held: { id: string; settle: (how: 'answer' | 'refuse') => void }[] = [];
+  const api: typeof harness.api = {
+    ...harness.api,
+    putMyFilterSubscription: (id, draft) =>
+      new Promise((resolve, reject) => {
+        held.push({
+          id,
+          settle: (how) => {
+            if (how === 'refuse') reject(new Error('away'));
+            else harness.api.putMyFilterSubscription(id, draft).then(resolve, reject);
+          },
+        });
+      }),
+  };
+  show(<NotificationsList devices={[]} openFilterId={gate.id} />, { ...harness, api });
+  await screen.findByRole('complementary', { name: 'Gate' });
+  const user = userEvent.setup();
+  const panelOf = (name: string) => within(screen.getByRole('complementary', { name }));
+  return {
+    user,
+    held,
+    gate: gate.id,
+    van: van.id,
+    panelOf,
+    openRow: async (name: string) => {
+      await user.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }));
+      return panelOf(name);
+    },
+    typeBreak: async (name: string, minutes: string) => {
+      await user.click(panelOf(name).getByRole('button', { name: /^At most once every: / }));
+      const time = panelOf(name).getByRole('spinbutton', { name: 'At most once every' });
+      await user.clear(time);
+      await user.type(time, minutes);
+    },
+    settle: async (id: string, how: 'answer' | 'refuse' = 'answer') => {
+      await waitFor(() => {
+        expect(held.some((one) => one.id === id)).toBe(true);
+      });
+      const at = held.findIndex((one) => one.id === id);
+      held.splice(at, 1)[0]?.settle(how);
+    },
+    stored: async (id: string) =>
+      (await harness.api.listMySubscriptions()).find((one) => one.filterId === id),
+  };
+}
+
+test('a choice for one filter made while another is being saved is built on its own, and each keeps its own', async () => {
+  const at = await twoFilters();
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Urgency: Normal' }));
+  await at.user.click(at.panelOf('Gate').getByRole('radio', { name: 'Critical' }));
+  const van = await at.openRow('Van');
+  await at.user.click(van.getByRole('button', { name: 'Pause 1 h' }));
+  // Neither waits for the other.
+  await waitFor(() => {
+    expect(at.held.map((one) => one.id).sort()).toEqual([at.gate, at.van].sort());
+  });
+  await at.settle(at.gate);
+  await at.settle(at.van);
+  await waitFor(async () => {
+    expect(await at.stored(at.van)).toMatchObject({
+      level: 'normal',
+      breakSeconds: 90,
+      pausedUntil: expect.any(String) as string,
+    });
+  });
+  expect(await at.stored(at.gate)).toMatchObject({ level: 'critical', pausedUntil: null });
+});
+
+test('a pause pressed while a break is being typed is not undone by the break', async () => {
+  const at = await twoFilters();
+  await at.typeBreak('Gate', '7');
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Pause 1 h' }));
+  await at.settle(at.gate);
+  await at.settle(at.gate);
+  await waitFor(async () => {
+    expect(await at.stored(at.gate)).toMatchObject({
+      breakSeconds: 420,
+      pausedUntil: expect.any(String) as string,
+    });
+  });
+});
+
+test('a break typed just before another filter is opened is sent, to the filter it was typed for', async () => {
+  const at = await twoFilters();
+  await at.typeBreak('Gate', '7');
+  const van = await at.openRow('Van');
+  await at.settle(at.gate);
+  await waitFor(async () => {
+    expect((await at.stored(at.gate))?.breakSeconds).toBe(420);
+  });
+  expect((await at.stored(at.van))?.breakSeconds).toBe(90);
+  // Van shows its own.
+  expect(van.queryByRole('spinbutton', { name: 'At most once every' })).toBeNull();
+  expect(van.getByRole('button', { name: /^At most once every: / })).toHaveAccessibleName(/90 sec/);
+});
+
+test('a panel closed and opened again during a save builds on what that save stores', async () => {
+  const at = await twoFilters();
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Urgency: Normal' }));
+  await at.user.click(at.panelOf('Gate').getByRole('radio', { name: 'Critical' }));
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Close' }));
+  const gate = await at.openRow('Gate');
+  await at.user.click(gate.getByRole('button', { name: 'Pause 1 h' }));
+  await at.settle(at.gate);
+  await at.settle(at.gate);
+  await waitFor(async () => {
+    expect(await at.stored(at.gate)).toMatchObject({
+      level: 'critical',
+      pausedUntil: expect.any(String) as string,
+    });
+  });
+});
+
+test('a refused choice is not part of the next save', async () => {
+  const at = await twoFilters();
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Urgency: Normal' }));
+  await at.user.click(at.panelOf('Gate').getByRole('radio', { name: 'Critical' }));
+  await at.user.click(at.panelOf('Gate').getByRole('button', { name: 'Pause 1 h' }));
+  await at.settle(at.gate, 'refuse');
+  await at.settle(at.gate);
+  await waitFor(async () => {
+    expect(await at.stored(at.gate)).toMatchObject({
+      level: 'normal',
+      pausedUntil: expect.any(String) as string,
+    });
+  });
+});
+
+test('a break typed before the filter is switched off does not switch it on again', async () => {
+  const at = await twoFilters();
+  await at.typeBreak('Gate', '7');
+  await at.user.click(at.panelOf('Gate').getByRole('switch', { name: 'Notify me' }));
+  await waitFor(async () => {
+    expect(await at.stored(at.gate)).toBeUndefined();
+  });
+  // Longer than a typed break rests before it goes.
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  expect(at.held).toEqual([]);
+});

@@ -434,6 +434,30 @@ function holding(kind: string) {
   };
 }
 
+test('Cancel leaves the password dialog, and then the panel, while an answer does not come', async () => {
+  const { intercept } = holding('PUT');
+  const patching = holding('PATCH');
+  renderUsers(async (method, url, sent) =>
+    patching.intercept(method, url, await intercept(method, url, sent)),
+  );
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Set password' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Set a password for Ann' });
+  await user.type(within(dialog).getByLabelText('New password'), 'a-made-up-secret-1');
+  await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
+  expect(within(dialog).getByLabelText('New password')).toBeDisabled();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(dialog).not.toBeInTheDocument();
+
+  await user.type(within(form).getByLabelText('Name'), ' B');
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(save);
+  expect(save).toHaveAttribute('aria-busy', 'true');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(form).not.toBeInTheDocument();
+});
+
 test('deleting waits for the server, and the person is gone once the question is', async () => {
   const { intercept, answer } = holding('DELETE');
   renderUsers(intercept);
