@@ -537,3 +537,63 @@ test('filters that could not be read are not taken for none: no New filter in th
     expect(screen.queryByRole('button', { name: 'New filter' })).toBeNull();
   });
 });
+
+/** The panel of a filter that notifies me, and its writes: each waits until it is told to answer. */
+async function slowPanel() {
+  const harness = setup();
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  await harness.api.putMyFilterSubscription(gate.id, { channels: null, level: 'normal' });
+  const put = harness.api.putMyFilterSubscription;
+  const waiting: (() => void)[] = [];
+  const api: typeof harness.api = {
+    ...harness.api,
+    putMyFilterSubscription: (id, draft) =>
+      new Promise((resolve, reject) => {
+        waiting.push(() => {
+          put(id, draft).then(resolve, reject);
+        });
+      }),
+  };
+  show(<NotificationsList devices={[]} openFilterId={gate.id} />, { ...harness, api });
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  return {
+    panel,
+    user: userEvent.setup(),
+    stored: async () => (await harness.api.listMySubscriptions())[0],
+    answer: async () => {
+      await waitFor(() => {
+        expect(waiting).not.toHaveLength(0);
+      });
+      waiting.shift()?.();
+    },
+  };
+}
+
+test('a second choice made while the first is being saved does not undo it', async () => {
+  const { panel, user, stored, answer } = await slowPanel();
+  await user.click(within(panel).getByRole('button', { name: 'Urgency: Normal' }));
+  await user.click(within(panel).getByRole('radio', { name: 'Critical' }));
+  await user.click(within(panel).getByRole('button', { name: 'Pause 1 h' }));
+  await answer();
+  await answer();
+  await waitFor(async () => {
+    const now = await stored();
+    expect(now?.pausedUntil).not.toBeNull();
+    expect(now?.level).toBe('critical');
+  });
+});
+
+test('a time typed just before the panel is closed is saved all the same', async () => {
+  const { panel, user, stored, answer } = await slowPanel();
+  await user.click(within(panel).getByRole('button', { name: /^At most once every: / }));
+  const time = within(panel).getByRole('spinbutton', { name: 'At most once every' });
+  await user.clear(time);
+  await user.type(time, '7');
+  const typed = (await stored())?.breakSeconds;
+  await user.click(within(panel).getByRole('button', { name: 'Close' }));
+  await answer();
+  await waitFor(async () => {
+    expect((await stored())?.breakSeconds).not.toBe(typed);
+  });
+});

@@ -5,6 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { savingFieldsRule } from './scripts/savingFieldsRule.js';
 
 const TRANS_BAN = {
   name: 'react-i18next',
@@ -179,6 +180,13 @@ export default defineConfig(
       ],
       'no-restricted-imports': ['error', { paths: [TRANS_BAN], patterns: [LIVE_EVENTS_BAN] }],
     },
+  },
+  // A form sends, and the person types on: nothing typed meanwhile is lost without a word.
+  {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/**/*.test.tsx', 'src/test/**', 'src/designSystem/**'],
+    plugins: { bullseye: { rules: { 'saving-fields': savingFieldsRule } } },
+    rules: { 'bullseye/saving-fields': 'error' },
   },
   // The one place that makes the steps.
   {
