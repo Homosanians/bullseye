@@ -127,7 +127,7 @@ const FORMS: Form[] = [
   },
   {
     name: 'my own password',
-    ui: <ChangePasswordDialog onDone={nothing} onClose={nothing} />,
+    ui: <ChangePasswordDialog onDone={nothing} onClose={nothing} onLateAnswer={nothing} />,
     fill: async (user) => {
       await user.type(screen.getByLabelText('Current password'), 'old-example');
       await user.type(screen.getByLabelText('New password'), 'new-example');

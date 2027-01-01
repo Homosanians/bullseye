@@ -961,6 +961,7 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
       onSignOut={() => {
         signedOut += 1;
       }}
+      onLatePassword={() => undefined}
     />,
   );
 
@@ -1120,7 +1121,7 @@ test('the account menu closes when the focus leaves it', async () => {
   const user = userEvent.setup();
   render(
     <>
-      <UserMenu userName="Admin" onSignOut={() => undefined} />
+      <UserMenu userName="Admin" onSignOut={() => undefined} onLatePassword={() => undefined} />
       <button type="button">After</button>
     </>,
   );

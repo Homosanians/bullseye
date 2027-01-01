@@ -19,7 +19,13 @@ test('an avatar shows the initials at its size', () => {
 });
 
 test("the top bar's account button shows the user's initials, as the Users table does", () => {
-  render(<UserMenu userName="homosanians" onSignOut={() => undefined} />);
+  render(
+    <UserMenu
+      userName="homosanians"
+      onSignOut={() => undefined}
+      onLatePassword={() => undefined}
+    />,
+  );
   const button = screen.getByRole('button', { name: 'Signed in as homosanians' });
   expect(button.querySelector('[data-avatar]')).toHaveTextContent('H');
 });

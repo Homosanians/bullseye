@@ -66,3 +66,31 @@ test('a second Enter while it saves does not press Cancel', async ({ page }) => 
   await hold(page, false);
   await expect(page).toHaveURL(/#\/cases\/.+/);
 });
+
+test('my own password, closed before the answer, says on the page what became of it', async ({
+  page,
+}) => {
+  await page.goto('./#/cases');
+  await page.getByRole('button', { name: /^Signed in as/ }).click();
+  await page.getByRole('menuitem', { name: 'Change password' }).click();
+  const form = page.getByRole('dialog', { name: 'Change password' });
+  await form.getByLabel('Current password').fill('not-the-password-1');
+  await form.getByLabel('New password', { exact: true }).fill('a-new-password-1');
+  await form.getByLabel('New password again').fill('a-new-password-1');
+  await hold(page, true);
+  const send = form.getByRole('button', { name: 'Change password' });
+  await send.focus();
+  await page.keyboard.press('Enter');
+  await expect(send).toHaveAttribute('aria-busy', 'true');
+  // A second Enter does nothing: the busy button keeps the focus.
+  await page.keyboard.press('Enter');
+  await expect(send).toBeFocused();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+
+  await hold(page, false);
+  await expect(page.getByText('Your password was not changed')).toBeInViewport();
+  await expect(page.getByText('The current password is wrong.')).toBeInViewport();
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByText('Your password was not changed')).toHaveCount(0);
+});

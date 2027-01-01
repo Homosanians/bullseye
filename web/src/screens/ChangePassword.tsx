@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
@@ -25,7 +25,13 @@ export interface ChangePasswordProps {
   onDone: () => void;
   /** Cancel; not offered (and not used) when `forced`. */
   onCancel?: () => void;
+  /** The answer, where it came after the form was closed: Cancel does not stop what was sent. */
+  onLateAnswer?: (answer: LatePasswordAnswer) => void;
 }
+
+/** What became of a password change whose form was closed before the answer. */
+export type LatePasswordAnswer =
+  { kind: 'changed' } | { kind: 'notChanged'; reason: string | null } | { kind: 'unknown' };
 
 interface Failures {
   current?: string;
@@ -68,12 +74,24 @@ function failuresOf(error: unknown): Failures {
   return { general: [message.title, message.detail].filter(Boolean).join('. ') };
 }
 
+/** A refusal is the server's own word; without one (no answer, or a broken one) the change may have been made. */
+function lateAnswerOf(error: unknown): LatePasswordAnswer {
+  if (!(error instanceof ApiError) || error.status >= 500) return { kind: 'unknown' };
+  const { current, next, general } = failuresOf(error);
+  return { kind: 'notChanged', reason: current ?? next ?? general ?? null };
+}
+
 /**
  * The form that changes the signed-in user's password: the current one, the new one and the new
  * one again. The fields are uncontrolled, as the sign-in form's: a typed password lives only in
  * its field, is read once when the form is sent, and is emptied at that moment.
  */
-export function ChangePassword({ forced = false, onDone, onCancel }: ChangePasswordProps) {
+export function ChangePassword({
+  forced = false,
+  onDone,
+  onCancel,
+  onLateAnswer,
+}: ChangePasswordProps) {
   const api = useApi();
   const current = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLInputElement>(null);
@@ -89,6 +107,14 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
     current.current?.focus();
     return () => {
       clearTimeout(unlock.current);
+    };
+  }, []);
+
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
     };
   }, []);
 
@@ -111,7 +137,15 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
     if (again.current) again.current.value = '';
     setPending(true);
     setFailures({});
-    api.changePassword(old, typed).then(onDone, (error: unknown) => {
+    const done = () => {
+      if (closed.current) onLateAnswer?.({ kind: 'changed' });
+      else onDone();
+    };
+    api.changePassword(old, typed).then(done, (error: unknown) => {
+      if (closed.current) {
+        onLateAnswer?.(lateAnswerOf(error));
+        return;
+      }
       setPending(false);
       const refused = failuresOf(error);
       setFailures(refused);
@@ -169,7 +203,7 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
             Cancel
           </Button>
         )}
-        <Button variant="primary" type="submit" disabled={pending || locked}>
+        <Button variant="primary" type="submit" busy={pending} disabled={locked}>
           Change password
         </Button>
       </div>
@@ -181,13 +215,15 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
 export function ChangePasswordDialog({
   onDone,
   onClose,
+  onLateAnswer,
 }: {
   onDone: () => void;
   onClose: () => void;
+  onLateAnswer: (answer: LatePasswordAnswer) => void;
 }) {
   return (
     <Modal title="Change password" onClose={onClose}>
-      <ChangePassword onDone={onDone} onCancel={onClose} />
+      <ChangePassword onDone={onDone} onCancel={onClose} onLateAnswer={onLateAnswer} />
     </Modal>
   );
 }

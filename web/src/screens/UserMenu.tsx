@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
 import { navigate } from '../navigation';
 import { areaHref } from './areas';
-import { ChangePasswordDialog } from './ChangePassword';
+import { ChangePasswordDialog, type LatePasswordAnswer } from './ChangePassword';
 import { LEVEL_LABEL } from './settings/PermissionTree';
 import { useDismiss } from './useDismiss';
 
@@ -18,6 +18,8 @@ export interface UserMenuProps {
   /** Who is signed in: their role is said under their name. */
   me?: Me | null;
   onSignOut: () => void;
+  /** The answer to a password change that came after its dialog was closed; null once it is being changed again. */
+  onLatePassword: (answer: LatePasswordAnswer | null) => void;
 }
 
 /** A person's role, as the account menu says it under their name: Administrator, or their level. */
@@ -31,7 +33,7 @@ export function useRoleWords(me: Me | null | undefined): string | null {
  * The round avatar of the top bar: a menu with who is signed in (name and role), then Preferences,
  * Change password and Sign out.
  */
-export function UserMenu({ userName, me = null, onSignOut }: UserMenuProps) {
+export function UserMenu({ userName, me = null, onSignOut, onLatePassword }: UserMenuProps) {
   const { t } = useTranslation('core');
   const role = useRoleWords(me);
   const [open, setOpen] = useState(false);
@@ -95,6 +97,7 @@ export function UserMenu({ userName, me = null, onSignOut }: UserMenuProps) {
             onClick={() => {
               setOpen(false);
               setChanged(false);
+              onLatePassword(null);
               setChanging(true);
             }}
           >
@@ -125,6 +128,7 @@ export function UserMenu({ userName, me = null, onSignOut }: UserMenuProps) {
           onClose={() => {
             setChanging(false);
           }}
+          onLateAnswer={onLatePassword}
         />
       )}
       <Status className="sr-only">{changed ? 'Password changed.' : null}</Status>

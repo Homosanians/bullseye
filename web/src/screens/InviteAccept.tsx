@@ -167,7 +167,7 @@ export function InviteAccept() {
               </SavingFields>
               <ErrorAlert className={styles.signInAlert}>{failures.general ?? null}</ErrorAlert>
               <div className={styles.changePasswordActions}>
-                <Button variant="primary" type="submit" disabled={pending}>
+                <Button variant="primary" type="submit" busy={pending}>
                   Set password
                 </Button>
               </div>

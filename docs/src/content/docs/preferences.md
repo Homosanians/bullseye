@@ -10,6 +10,12 @@ Bullseye keeps two kinds of choices apart:
   menu at the top right (your name and role, then **Preferences**, **Change password** and
   **Sign out**). On a phone, open **More**: the same items sit under your name.
 
+**Change password** asks for your current password and the new one twice. Changing it signs you out
+everywhere else: this browser stays signed in, every other browser and phone asks for the new
+password. Once it is sent, closing the window does not stop it. If the answer comes after that,
+Bullseye says on the page whether your password was changed, and if not, why. The message stays until
+you dismiss it.
+
 A user who is not an admin has no Settings in the menu. An old link to a Settings page opens
 Preferences for them.
 

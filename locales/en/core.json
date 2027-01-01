@@ -2250,6 +2250,12 @@
     "changePassword": "Change password",
     "signOut": "Sign out"
   },
+  "ownPassword": {
+    "changed": "Your password was changed",
+    "notChanged": "Your password was not changed",
+    "unknown": "Your password may have been changed",
+    "unknownReason": "No answer came. If the old password is refused, sign in with the new one."
+  },
   "preferences": {
     "title": "Preferences",
     "account": "Account",
