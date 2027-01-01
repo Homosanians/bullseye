@@ -203,3 +203,150 @@ test('an empty case points to the area by the name the app gives it', async () =
   expect(await screen.findByText('No clips yet')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: `Open ${recordings}` })).toBeInTheDocument();
 });
+
+/** An answer given by hand, so that it comes when the test wants it. */
+function byHand() {
+  let refuse: () => void = () => undefined;
+  let answer: () => void = () => undefined;
+  const call = () =>
+    new Promise<void>((resolve, reject) => {
+      answer = resolve;
+      refuse = () => {
+        reject(BUSY);
+      };
+    });
+  return {
+    call,
+    answer: () => {
+      answer();
+    },
+    refuse: () => {
+      refuse();
+    },
+  };
+}
+
+/** The case's page with the remove buttons of its first two clips, and the clips themselves. */
+async function twoClips() {
+  const user = userEvent.setup();
+  const api = renderCase('shed-break-in');
+  const buttons = await screen.findAllByRole('button', { name: /^Remove the clip/ });
+  const { clips } = await api.getCase('shed-break-in');
+  const ask = async (at: 0 | 1) => {
+    await user.click(buttons[at] as HTMLElement);
+    return screen.findByRole('dialog', { name: 'Remove this clip?' });
+  };
+  const press = (name: string) => user.click(screen.getByRole('button', { name }));
+  return { user, api, ask, press, first: clips[0]?.id ?? '', second: clips[1]?.id ?? '' };
+}
+
+test("a clip refused late never takes another clip's question: confirming removes the one it was asked for", async () => {
+  const { api, ask, press, first, second } = await twoClips();
+  const late = byHand();
+  const removals = vi.spyOn(api, 'removeClip').mockImplementationOnce(late.call);
+  await ask(0);
+  await press('Remove clip');
+  await press('Cancel');
+  const question = await ask(1);
+  const asked = question.innerHTML;
+
+  late.refuse();
+  // Long enough for the refusal to be drawn, were it to be.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByRole('dialog')).toBe(question);
+  expect(question.innerHTML).toBe(asked);
+
+  await press('Remove clip');
+  await waitFor(() => {
+    expect(question).not.toBeInTheDocument();
+  });
+  expect(removals.mock.calls.map(([, clip]) => clip)).toEqual([first, second]);
+  const left = (await api.getCase('shed-break-in')).clips.map((clip) => clip.id);
+  expect(left).toContain(first);
+  expect(left).not.toContain(second);
+  // The first is still there, and the page says so and why.
+  expect(screen.getByRole('alert')).toHaveTextContent(/was not removed\. The server is busy/);
+});
+
+test('a clip refused late never takes the place of the question about the whole case', async () => {
+  const { user, api, ask, press } = await twoClips();
+  const late = byHand();
+  vi.spyOn(api, 'removeClip').mockImplementationOnce(late.call);
+  const deletion = vi.spyOn(api, 'deleteCase');
+  await ask(0);
+  await press('Remove clip');
+  await press('Cancel');
+  await press('Delete case');
+  const question = await screen.findByRole('dialog', { name: 'Delete this case?' });
+  late.refuse();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByRole('dialog')).toBe(question);
+  await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+  expect(deletion).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/was not removed\. The server is busy/);
+});
+
+test('the reason of a refusal is in words on the page once its question is put away', async () => {
+  const { user, api, ask, press } = await twoClips();
+  vi.spyOn(api, 'removeClip').mockRejectedValueOnce(BUSY);
+  const question = await ask(0);
+  await press('Remove clip');
+  await waitFor(() => {
+    expect(
+      within(question).getByRole('button', { name: 'Remove clip' }),
+    ).toHaveAccessibleDescription('The server is busy');
+  });
+  await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/was not removed\. The server is busy/);
+});
+
+test("deleting the case stays busy when a clip's answer comes, and is sent once", async () => {
+  const { api, ask, press } = await twoClips();
+  const clip = byHand();
+  vi.spyOn(api, 'removeClip').mockImplementationOnce(clip.call);
+  const whole = byHand();
+  const deletion = vi.spyOn(api, 'deleteCase').mockImplementation(whole.call);
+  await ask(0);
+  await press('Remove clip');
+  await press('Cancel');
+  await press('Delete case');
+  const question = await screen.findByRole('dialog', { name: 'Delete this case?' });
+  const confirm = within(question).getByRole('button', { name: 'Delete case' });
+  expect(confirm).not.toHaveAttribute('aria-busy');
+  await userEvent.click(confirm);
+  expect(confirm).toHaveAttribute('aria-busy', 'true');
+
+  clip.answer();
+  await waitFor(() => {
+    expect(document.querySelectorAll('[aria-label^="Remove the clip"]')).toHaveLength(2);
+  });
+  expect(confirm).toHaveAttribute('aria-busy', 'true');
+  await userEvent.click(confirm);
+  expect(deletion).toHaveBeenCalledTimes(1);
+});
+
+test('a case deleted after its page was left takes nobody away from where they went', async () => {
+  const user = userEvent.setup();
+  const mock = createMockControlPlane(Date.now(), {});
+  const api = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  window.location.hash = '#/cases/shed-break-in';
+  const { unmount } = render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <CasePage caseId="shed-break-in" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const whole = byHand();
+  vi.spyOn(api, 'deleteCase').mockImplementation(whole.call);
+  await user.click(await screen.findByRole('button', { name: 'Delete case' }));
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete case' }),
+  );
+  window.location.hash = '#/live';
+  unmount();
+  whole.answer();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(window.location.hash).toBe('#/live');
+  window.location.hash = '';
+});
