@@ -1109,3 +1109,74 @@ test('changing the level of one who is no administrator leaves their cameras out
   expect(sent[0]).toMatchObject({ level: 'liveOnly' });
   expect(sent[0]).not.toHaveProperty('viewScope');
 });
+
+test('a level picked and picked back is no change, and is not sent', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { level: 'viewOnly' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ level: 'viewOnly' });
+});
+
+/** Cleo lowered to View only and Save pressed: the question about it, its button pressed. */
+async function takeRights(user: ReturnType<typeof userEvent.setup>) {
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
+  return { form, ask };
+}
+
+test('taking administrator rights waits for the server with the question open', async () => {
+  const { intercept, answer } = holding('PATCH');
+  renderUsers(intercept, TEAM);
+  const { form, ask } = await takeRights(userEvent.setup());
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true');
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(form).not.toBeInTheDocument();
+  expect(statusCell('Cleo').getByText('View only')).toBeInTheDocument();
+});
+
+test('rights the server will not take stay, and the panel says why with the choice kept', async () => {
+  renderUsers((method, _url, sent) => Promise.resolve(method === 'PATCH' ? REFUSED() : sent), TEAM);
+  const { form, ask } = await takeRights(userEvent.setup());
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(within(form).getByRole('alert')).toHaveTextContent('The server is busy. Try again.');
+  expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();
+  expect(statusCell('Cleo').getByText('Full')).toBeInTheDocument();
+});
+
+test('the focus goes to the link that took the place of the one that was pressed', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Enable' })).toHaveFocus();
+  });
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Disable' })).toHaveFocus();
+  });
+});
