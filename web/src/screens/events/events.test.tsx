@@ -843,6 +843,94 @@ test.each(['Hide the conditions', 'Close', /^Show .*results?$/])(
   },
 );
 
+const nameIn = (editor: string) =>
+  within(inEditor(editor) as HTMLElement).getByRole('textbox', { name: 'Name' });
+
+test.each<[string, string, string, readonly number[]]>([
+  ['a filter in its dialog', MINE_EDIT, 'My cars', [820, 1180, 820]],
+  ['a filter in the column', MINE_EDIT, 'My cars', [1180, 820, 1180]],
+  ['a new filter', '?newFilter=notify', 'New filter', [820, 1180, 820]],
+  ['a filter on a phone', MINE_EDIT, 'My cars', [375, 820, 375]],
+])(
+  '%s keeps what was changed in it when the screen is turned',
+  async (_, path, name, [from, to, back]) => {
+    const { user, turn, box } = renderEvents(path, from);
+    await renamed(user, name);
+    await user.click(within(inEditor(name) as HTMLElement).getByRole('button', { name: 'Person' }));
+    expect(nameIn(name)).toHaveValue(`${name} at night`);
+    for (const width of [to, back]) {
+      turn(width as number);
+      expect(nameIn(name)).toHaveValue(`${name} at night`);
+      expect(
+        within(inEditor(name) as HTMLElement).getByRole('button', {
+          name: 'Person',
+          pressed: true,
+        }),
+      ).toBeInTheDocument();
+    }
+    // Still a draft: it is asked about, and nothing was written.
+    expect(box.asked.some((one) => one.method === 'PUT')).toBe(false);
+  },
+);
+
+test('the field being typed in keeps the focus when the screen is turned', async () => {
+  const { user, turn } = renderEvents(MINE_EDIT, 820);
+  await renamed(user, 'My cars');
+  turn(1180);
+  expect(nameIn('My cars')).toHaveFocus();
+  turn(820);
+  expect(nameIn('My cars')).toHaveFocus();
+  await user.keyboard(', later');
+  expect(nameIn('My cars')).toHaveValue('My cars at night, later');
+});
+
+test.each([1180, 375])(
+  "a filter changed in a tablet's Filters sheet goes on as the one being edited at %i px",
+  async (width) => {
+    const { user, turn } = renderEvents('?filter=mine', 768);
+    await screen.findByText('Results');
+    await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
+    await renamed(user, 'My cars');
+    turn(width);
+    expect(nameIn('My cars')).toHaveValue('My cars at night');
+    turn(768);
+    expect(nameIn('My cars')).toHaveValue('My cars at night');
+    expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+  },
+);
+
+test('a filter nobody changed in the sheet does not take the place of the results', async () => {
+  const { user, turn } = renderEvents('?filter=mine', 768);
+  await screen.findByText('Results');
+  await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+  await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
+  await screen.findByRole('region', { name: 'My cars: conditions' });
+  turn(1180);
+  expect(inEditor('My cars')).toBeNull();
+});
+
+test.each<[number, number]>([
+  [820, 1180],
+  [1180, 820],
+])(
+  'the question about leaving can still be answered when turned from %i to %i px',
+  async (from, to) => {
+    const { user, turn } = renderEvents(MINE_EDIT, from);
+    await renamed(user, 'My cars');
+    await user.click(
+      from === 820
+        ? (close('My cars') as HTMLElement)
+        : screen.getByRole('button', { name: 'Back to the results' }),
+    );
+    await screen.findByRole('dialog', { name: 'Leave the filter?' });
+    turn(to);
+    expect(asksToLeave()?.closest('[inert]')).toBeNull();
+    await answerLeaving(user, 'Keep editing');
+    expect(nameIn('My cars')).toHaveValue('My cars at night');
+  },
+);
+
 test("another address, such as the browser's Back, asks before a changed filter is left", async () => {
   const { user } = renderEvents('?newFilter=notify', 375);
   await renamed(user, 'New filter');
