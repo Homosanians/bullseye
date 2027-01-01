@@ -1706,3 +1706,58 @@ test('what is changed while a user is being added goes on in the panel of the us
   expect(requests.filter((one) => one.startsWith('PATCH'))).toHaveLength(1);
   expect(statusCell('Dana').getByText('Live only')).toBeInTheDocument();
 });
+
+test('an administrator picked lower and back has no cameras to save, whatever was chosen between', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  const watch = within(form).getByRole('radiogroup', {
+    name: 'Cameras they may watch: which cameras',
+  });
+  await user.click(within(watch).getByRole('radio', { name: 'Only' }));
+  expect(save).toBeEnabled();
+
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  expect(save).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  expect(form).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(sent).toEqual([]);
+});
+
+test('cameras somebody might change are no change once they may change none again', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  await user.click(box(form, 'Edit device settings'));
+  const change = within(form).getByRole('radiogroup', {
+    name: 'Cameras they may change: which cameras',
+  });
+  await user.click(within(change).getByRole('radio', { name: 'All' }));
+  expect(save).toBeEnabled();
+
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(save).toBeDisabled();
+  expect(sent).toEqual([]);
+});
+
+test('the cameras chosen for one who is no administrator are still there after a look at Full', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const watch = () =>
+    within(form).getByRole('radiogroup', { name: 'Cameras they may watch: which cameras' });
+  await user.click(within(watch()).getByRole('radio', { name: 'Only' }));
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(within(watch()).getByRole('radio', { name: 'Only' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ viewScope: { kind: 'noneExcept', cameras: [] } }]);
+});
