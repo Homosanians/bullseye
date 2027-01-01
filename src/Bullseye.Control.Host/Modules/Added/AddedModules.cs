@@ -25,6 +25,8 @@ public enum AllowOutcome
 /// <param name="Problems">The mistakes in the manifest. With any, or with a refusal, nothing was changed.</param>
 public sealed record ModuleAnswer(AddedModule Module, string? Refusal, IReadOnlyList<FieldError> Problems);
 
+public sealed record ModuleLook(AddedModule Module, bool DeveloperMode, IReadOnlyList<FieldError> Mistakes);
+
 /// <summary>
 /// The modules people added, as they are now. The built-in ones are fixed at the start (<see cref="ModuleRegistry"/>); these come, change and go
 /// while the server runs, so the list is taken from the store after each change and whoever reads it has one whole list. What is changed here is
@@ -84,6 +86,8 @@ public sealed class AddedModules
             .Select((module, place) => new FilterListGroup(module.Source, module.NameIn(null), FirstGroupOrder + place));
 
     public AddedModule? Find(string source) => Now().BySource.GetValueOrDefault(source);
+
+    public ModuleLook? Look(string source) => Find(source) is { } module ? new ModuleLook(module, _now.DeveloperMode, []) : null;
 
     /// <summary>Whether the module does anything now: a person allowed it and has not switched it off, and developer mode is on.</summary>
     public bool IsOn(string source)

@@ -36,8 +36,9 @@ public sealed class RoutesTests
         ("DELETE api/integration/v1/mode", TokenRights.SwitchMode),
     ];
 
+    /// <summary>The routes for every program. Those for modules alone are beside them (<see cref="Modules.ModuleAddressesTests"/>).</summary>
     private static RouteEndpoint[] Mapped(ControlHostFixture host) =>
-        [.. RouteRequests.ApiRoutes(host).Where(route => RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal))];
+        [.. RouteRequests.ApiRoutes(host).Where(route => RouteRequests.PathOf(route).StartsWith(Root + "/", StringComparison.Ordinal))];
 
     [Fact]
     public async Task Every_route_names_its_right()

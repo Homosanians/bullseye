@@ -10,7 +10,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// The API contract is the OpenAPI document the server generates, checked in for the web app. The one for programs is checked in for the
 /// documentation site, which publishes it. A test fails when a checked-in copy is stale. To update both after changing the API:
 /// <c>BULLSEYE_UPDATE_OPENAPI=1 dotnet test tests/Bullseye.Tests.Unit --filter OpenApiDocumentTests</c>
-/// and commit <c>web/src/api/openapi.json</c> and <c>docs/public/integration-v1.json</c>.
+/// and commit <c>web/src/api/openapi.json</c> and <c>docs/public/integration-v1.json</c> and <c>docs/public/integration-preview.json</c>.
 /// </summary>
 public class OpenApiDocumentTests
 {
@@ -259,6 +259,52 @@ public class OpenApiDocumentTests
         Assert.Equal(["type", "at", "cursor"], message["required"]!.AsArray().Select(field => (string)field!));
         Assert.Contains("#/components/schemas/IntegrationEvent\"", message["properties"]!["event"]!.ToJsonString(), StringComparison.Ordinal);
         Assert.Contains("`IntegrationMessage`", (string?)document["paths"]!["/api/integration/v1/events/stream"]!["get"]!["description"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_checked_in_preview_document_is_what_the_server_generates()
+    {
+        await AssertCheckedInAsync((await PreviewDocumentAsync()).ToJsonString(), "docs", "public", "integration-preview.json");
+    }
+
+    [Fact]
+    public async Task Every_preview_route_says_it_may_change()
+    {
+        JsonNode preview = await PreviewDocumentAsync();
+
+        Assert.Equal(["GET api/integration/preview/module/state", "PUT api/integration/preview/module/manifest"], Operations(preview).Select(operation => operation.Route).Order(StringComparer.Ordinal));
+        Assert.Equal("preview", (string?)preview["info"]!["version"]);
+        Assert.Contains("may still change", (string?)preview["info"]!["description"], StringComparison.Ordinal);
+        Assert.All(Operations(preview), operation =>
+        {
+            Assert.StartsWith("Preview: this address may still change.", (string?)operation.Operation["description"], StringComparison.Ordinal);
+            Assert.All(["401", "429"], status => Assert.NotNull(operation.Operation["responses"]![status]));
+        });
+
+        // Their own document has them and no other does.
+        Assert.DoesNotContain("preview", (await DocumentForProgramsAsync()).ToJsonString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("module's key", (string?)Assert.Single(preview["components"]!["securitySchemes"]!.AsObject()).Value!["description"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_preview_document_describes_the_manifest_as_its_schema_does()
+    {
+        JsonNode schemas = (await PreviewDocumentAsync())["components"]!["schemas"]!;
+        JsonNode form = JsonNode.Parse(await File.ReadAllTextAsync(CheckedInPath("src", "Bullseye.Contracts", "module-package.schema.json")))!;
+
+        Assert.Equal(Fields(form), Fields(schemas["ModuleManifestModel"]!));
+        Assert.Equal(Fields(form["properties"]!["events"]!["items"]!), Fields(schemas["ModuleEventKindModel"]!));
+
+        static (string All, string Required) Fields(JsonNode schema) => (
+            string.Join(',', schema["properties"]!.AsObject().Select(field => field.Key).Order(StringComparer.Ordinal)),
+            string.Join(',', schema["required"]!.AsArray().Select(name => (string)name!).Order(StringComparer.Ordinal)));
+    }
+
+    private static async Task<JsonNode> PreviewDocumentAsync()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        return JsonNode.Parse(await host.Client.GetStringAsync("openapi/integration-preview.json"))!;
     }
 
     /// <summary>The document as an administrator downloads it, on a server that does not serve the app's own.</summary>

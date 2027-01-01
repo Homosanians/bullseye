@@ -33,3 +33,11 @@ public enum ModuleStatus
     /// <summary>No module that is not part of Bullseye does anything now.</summary>
     DeveloperModeOff,
 }
+
+/// <summary>Which status a module has, and its name for programs.</summary>
+public static class ModuleStatuses
+{
+    public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes) => ModuleStatus.Waiting;
+
+    public static string NameOf(ModuleStatus status) => string.Empty;
+}
