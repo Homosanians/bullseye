@@ -74,8 +74,12 @@ for (const width of [1280, 360]) {
     }) => {
       const player = await openPlayer(page);
       const next = player.getByRole('button', { name: 'Next event' });
-      await player.getByRole('button', { name: 'Previous event' }).click();
+      const previous = player.getByRole('button', { name: 'Previous event' });
+      // The arrow keeps the focus from one result to the next, so Enter goes on through them.
+      await previous.focus();
+      await page.keyboard.press('Enter');
       await expect(next).toBeEnabled();
+      await expect(previous).toBeFocused();
       await next.focus();
       await page.keyboard.press('Enter');
       await expect(next).toBeDisabled();
@@ -84,7 +88,7 @@ for (const width of [1280, 360]) {
       await page.keyboard.press('Enter');
       await expect(page.getByRole('dialog', { name: 'Add to case' })).toHaveCount(0);
 
-      await player.getByRole('button', { name: 'Previous event' }).click();
+      await previous.click();
       await expect(next).toBeEnabled();
     });
 
