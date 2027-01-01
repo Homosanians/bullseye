@@ -22,22 +22,29 @@ public static class PackageManifestReader
 
     private const string Whole = "$";
 
+    private static readonly HashSet<string> NoIds = [];
+
     private static readonly ManifestSchema Schema = ManifestSchema.Package();
 
-    public static PackageManifest? ReadWritten(string text) => null;
+    /// <summary>
+    /// A manifest as <see cref="PackageManifestWriter"/> wrote it; null for what is none, or is one no more in this version. It is not asked again
+    /// whether its id is a built-in module's: a later Bullseye may have one of that id, and the module goes on beside it, as nothing is kept
+    /// under the id. Nor how long it is, as one put together of two can be longer than either.
+    /// </summary>
+    public static PackageManifest? ReadWritten(string text) => Look(Encoding.UTF8.GetBytes(text), NoIds).Manifest;
 
     public static (PackageManifest? Manifest, IReadOnlyList<FieldError> Errors) Read(ReadOnlySpan<byte> json, IReadOnlySet<string> builtinIds)
     {
         ArgumentNullException.ThrowIfNull(builtinIds);
-        if (json.Length > MaxBytes)
-        {
-            return (null, [new(Whole, "The manifest must be at most 64 KB.")]);
-        }
+        return json.Length > MaxBytes ? (null, [new(Whole, "The manifest must be at most 64 KB.")]) : Look(json.ToArray(), builtinIds);
+    }
 
+    private static (PackageManifest? Manifest, IReadOnlyList<FieldError> Errors) Look(byte[] json, IReadOnlySet<string> builtinIds)
+    {
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(json.ToArray());
+            document = JsonDocument.Parse(json);
         }
         catch (JsonException)
         {
@@ -59,7 +66,7 @@ public static class PackageManifestReader
             // What a schema cannot say. A field the schema refused already has its error.
             HashSet<string> refused = [.. errors.Select(error => error.Path)];
             errors.AddRange(BeyondTheSchema(root, builtinIds, refused).Where(error => !refused.Contains(error.Path)).Take(MostErrors - errors.Count));
-            return errors.Count > 0 ? (null, errors) : (ManifestOf(root) with { Text = Encoding.UTF8.GetString(json) }, errors);
+            return errors.Count > 0 ? (null, errors) : (ManifestOf(root), errors);
         }
     }
 

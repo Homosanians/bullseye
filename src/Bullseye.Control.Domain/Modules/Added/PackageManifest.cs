@@ -15,9 +15,6 @@ namespace Bullseye.Control.Domain.Modules.Added;
 /// <param name="Events">The kinds of events it sends, each kind once.</param>
 public sealed record PackageManifest(string Id, string Version, ModuleWords Name, string Author, TokenRights Rights, IReadOnlyList<PackageEvent> Events)
 {
-    /// <summary>The text it was read from, to be stored as it came; null when it was not read. It has no part in whether two are equal.</summary>
-    public string? Text { get; init; }
-
     public bool Equals(PackageManifest? other) =>
         other is not null
         && (Id, Version, Name, Author, Rights) == (other.Id, other.Version, other.Name, other.Author, other.Rights)

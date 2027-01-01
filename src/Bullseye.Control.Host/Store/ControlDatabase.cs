@@ -1083,7 +1083,7 @@ public sealed class ControlDatabase : IDisposable
         """,
 
         // 42: The modules people add. The number is AUTOINCREMENT, which never gives one twice, not even that of a row that is gone: a module's
-        // events and filters name it. Its manifests are the texts it sent. rights and cameras are as in access_tokens (cameras null: all, later
+        // events and filters name it. Its manifests are in the form it sends them in. rights and cameras are as in access_tokens (cameras null: all, later
         // ones too; an empty array: none). One key each, lower-case hex of SHA-256 over the whole key, and none once the module is being removed;
         // who made it is not a reference, as the module outlives them.
         """

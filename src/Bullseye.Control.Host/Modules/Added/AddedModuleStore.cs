@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules.Added;
@@ -41,12 +40,6 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
     /// <summary>A last use is written again only after this long: a module that asks all the time would otherwise write to the disk each time.</summary>
     private static readonly TimeSpan StampInterval = TimeSpan.FromMinutes(1);
-
-    /// <summary>
-    /// A stored manifest is not asked again whether its id is a built-in module's: a later Bullseye may have one of that id, and the module goes
-    /// on beside it, as nothing is kept under the id.
-    /// </summary>
-    private static readonly HashSet<string> NoIds = [];
 
     /// <summary>The columns already told of in the log, so that a row that no longer reads is told once and not at each request.</summary>
     private readonly ConcurrentDictionary<(long Number, string Column), bool> _toldUnreadable = new();
@@ -215,7 +208,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The number, the key's facts or who added it and when were changed; the rights are not closed or a camera id is not canonical; or a manifest
-    /// is not what its own text says (<see cref="PackageManifest.Text"/>). Nothing was written.
+    /// is none the reader takes. Nothing was written.
     /// </exception>
     public AddedModule? Change(long number, Func<AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null)
     {
@@ -415,13 +408,17 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         return changes;
     }
 
-    /// <summary>The text a manifest is stored as: the one it was read from, and only while it still says what the manifest does.</summary>
-    private static object? TextOf(PackageManifest? manifest) =>
-        manifest is null ? null
-        : manifest.Text is { } text && manifest.Equals(ReadManifest(text)) ? text
-        : throw new ArgumentException("A manifest is stored as the text it was read from, and this one's says something else.", nameof(manifest));
+    /// <summary>A manifest as it is stored. One that could not be read back is refused here, where it is known who made it.</summary>
+    private static string? TextOf(PackageManifest? manifest)
+    {
+        if (manifest is null)
+        {
+            return null;
+        }
 
-    private static PackageManifest? ReadManifest(string text) => PackageManifestReader.Read(Encoding.UTF8.GetBytes(text), NoIds).Manifest;
+        string text = PackageManifestWriter.Write(manifest);
+        return manifest.Equals(PackageManifestReader.ReadWritten(text)) ? text : throw new ArgumentException("This manifest would not be read back.", nameof(manifest));
+    }
 
     private static string StageText(ModuleStage stage) => stage switch
     {
@@ -480,8 +477,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
         return new AddedModule(
             number,
-            Stored(1, ReadManifest),
-            Stored(2, ReadManifest),
+            Stored(1, PackageManifestReader.ReadWritten),
+            Stored(2, PackageManifestReader.ReadWritten),
             reader.GetInt32(3),
             reader.IsDBNull(4) ? null : reader.GetInt32(4),
             Stored(5, ReadKinds) ?? new Dictionary<string, ModuleWords>(),
