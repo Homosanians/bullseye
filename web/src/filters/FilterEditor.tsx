@@ -618,12 +618,14 @@ export function FilterEditor({
     then.discard();
   };
 
+  // Conditions I may not write would be left behind by a Save of my notifications alone.
+  const savesAll = writable || !filterDirty;
   /**
-   * Asks about what is not saved. While it is being saved it goes on by itself once that succeeded;
-   * asked again meanwhile (the browser's Back), the last way asked for is the one it takes.
+   * Asks about what is not saved. While all of it is being saved it goes on by itself once that
+   * succeeded; asked again meanwhile (the browser's Back), the last way asked for is the one it takes.
    */
   const ask = (words: string, go: () => void) => {
-    if (busy) goingOn.current = go;
+    if (busy && savesAll) goingOn.current = go;
     setLeaving({ words, go });
   };
 
@@ -647,8 +649,6 @@ export function FilterEditor({
       else go();
     },
   }));
-  // Conditions I may not write would be left behind by a Save of my notifications alone.
-  const savesAll = saveable && (writable || !filterDirty);
   /** The one Save, and where it leads: on, once all of it is saved and nothing was changed since. */
   const save = async () => {
     const before = edits.now();
@@ -1397,7 +1397,7 @@ export function FilterEditor({
           words={leaving.words}
           saving={busy}
           onSave={
-            savesAll
+            saveable && savesAll
               ? () => {
                   goingOn.current = leaving.go;
                   void save();
