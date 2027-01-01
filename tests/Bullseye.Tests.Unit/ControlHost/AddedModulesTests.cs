@@ -289,6 +289,97 @@ public sealed class AddedModulesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_listener_that_is_held_up_does_not_end_with_an_older_state()
+    {
+        long number = Allowed();
+        using var heldUp = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var states = new List<bool>();
+        int calls = 0;
+        _modules.Changed += module =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                heldUp.Set();
+                Assert.True(goOn.Wait(TimeSpan.FromSeconds(30)));
+            }
+
+            lock (states)
+            {
+                states.Add(module.On);
+            }
+        };
+
+        Task off = Task.Run(() => _modules.SetOn(number, false));
+        Assert.True(heldUp.Wait(TimeSpan.FromSeconds(30)));
+
+        // Nothing is locked while a listener is told: another change goes through meanwhile.
+        await Task.Run(() => _modules.SetOn(number, true)).WaitAsync(TimeSpan.FromSeconds(30));
+        goOn.Set();
+        await off;
+
+        Assert.Equal((2, true, true), (states.Count, states[^1], Now(number).On));
+    }
+
+    [Fact]
+    public void A_list_that_could_not_be_read_after_a_change_is_read_by_who_asks_next()
+    {
+        long number = Allowed();
+        string source = ModuleSource.Of(number);
+        var heard = new List<bool>();
+        _modules.Changed += _ => heard.Add(_modules.IsOn(source));
+        Run("ALTER TABLE added_modules RENAME TO away;");
+
+        _store.Tell();
+        Assert.True(_modules.IsOn(source));
+
+        Run("UPDATE away SET switched_on = 0; ALTER TABLE away RENAME TO added_modules;");
+        Assert.False(_modules.IsOn(source));
+        Assert.Equal([false], heard);
+    }
+
+    [Fact]
+    public async Task Two_who_change_one_module_at_once_lose_nothing_and_leave_the_list_as_it_is_stored()
+    {
+        long number = Allowed();
+        for (int round = 0; round < 20; round++)
+        {
+            bool on = round % 2 == 1;
+            string version = $"1.0.{round}";
+            using var together = new Barrier(3);
+            Task Start(Action act) => Task.Run(() =>
+            {
+                together.SignalAndWait();
+                act();
+            });
+
+            await Task.WhenAll(
+                Start(() => _modules.SetOn(number, on)),
+                Start(() => Send(number, Text(version: version))),
+                Start(() => _modules.SetCameras(number, [$"cam-{round}"])));
+
+            AddedModule module = Now(number);
+            Assert.Equal((on, version, $"cam-{round}"), (module.On, module.Manifest!.Version, Assert.Single(module.Cameras!)));
+        }
+    }
+
+    [Fact]
+    public async Task Two_of_one_name_allowed_at_once_are_told_apart()
+    {
+        long first = Added(Text()), second = Added(Text());
+        using var together = new Barrier(2);
+        Task Allow(long number) => Task.Run(() =>
+        {
+            together.SignalAndWait();
+            Assert.Equal(AllowOutcome.Done, _modules.Allow(number, 1, ["dune"], _ann));
+        });
+
+        await Task.WhenAll(Allow(first), Allow(second));
+
+        Assert.Equal(["Door contact", "Door contact 2"], new[] { first, second }.Select(number => Now(number).NameIn("en")).Order());
+    }
+
+    [Fact]
     public void A_module_is_on_while_it_is_allowed_switched_on_there_and_developer_mode_is_on()
     {
         long number = Added(Text());
