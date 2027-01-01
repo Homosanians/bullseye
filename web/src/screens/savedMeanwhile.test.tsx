@@ -10,11 +10,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { expect, test } from 'vitest';
-import { createApiClient, type ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
-import { createMockControlPlane } from '../api/mock';
+import { PROBLEM_BEYOND_PRESET, PROBLEM_SETTINGS_UNREADABLE } from '../api/types';
 import { AsAdmin } from '../test/asAdmin';
 import { chooseOption } from '../test/chooseOption';
+import { slowServer } from '../test/slowServer';
 import { AudioEncoderCard } from './audio/AudioEncoderCard';
 import { MailServerCard } from './settings/MailServerCard';
 import { ModeAutotrackCard } from './settings/ModeAutotrackCard';
@@ -28,34 +29,6 @@ import { useZoneDraft } from './zones/zoneDraft';
  * A card that stays on screen while it saves can be changed meanwhile. The answer is what was sent, so
  * what was changed since stays, and is still to be saved.
  */
-
-/** The mock server, one of its writes waiting until it is told to answer. */
-function server(slow: keyof ApiClient) {
-  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
-  const write = (...of: unknown[]) => (api[slow] as (...of: unknown[]) => Promise<unknown>)(...of);
-  const waiting: (() => void)[] = [];
-  const held: ApiClient = {
-    ...api,
-    [slow]: (...of: unknown[]) =>
-      new Promise((resolve, reject) => {
-        waiting.push(() => {
-          write(...of).then(resolve, reject);
-        });
-      }),
-  };
-  return {
-    api: held,
-    answer: async () => {
-      await waitFor(() => {
-        expect(waiting).not.toHaveLength(0);
-      });
-      await act(async () => {
-        for (const one of waiting.splice(0)) one();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
-    },
-  };
-}
 
 const around =
   (api: ApiClient) =>
@@ -72,7 +45,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 test('a setting changed again while its first change is being saved keeps the newer value', async () => {
   const path = 'events.pre_roll';
-  const { api, answer } = server('updateSettings');
+  const { api, answer } = slowServer('updateSettings');
   const { result } = renderHook(
     () =>
       useSettingsScope({
@@ -103,8 +76,54 @@ test('a setting changed again while its first change is being saved keeps the ne
   expect(result.current.changed()).toEqual([path]);
 });
 
+test.each([
+  ['the jurisdiction preset', PROBLEM_BEYOND_PRESET, 'confirmBeyondPreset'],
+  ['settings that cannot be read', PROBLEM_SETTINGS_UNREADABLE, 'discardUnreadable'],
+] as const)(
+  'a confirmation about %s saves what was sent, and what was changed since stays unsaved',
+  async (_, type, confirm) => {
+    const [asked, other] = ['events.pre_roll', 'events.post_roll'];
+    const { api, sent, answer, refuse } = slowServer('updateSettings');
+    const { result } = renderHook(
+      () =>
+        useSettingsScope({
+          layer: 'global',
+          load: () => api.getSettings(),
+          update: (request) => api.updateSettings(request),
+          ownPaths: [asked, other],
+          inheritedValue: () => undefined,
+        }),
+      { wrapper: around(api) },
+    );
+    await waitFor(() => {
+      expect(result.current.settings).not.toBeNull();
+    });
+    const change = (path: string, wire: number) => {
+      act(() => {
+        result.current.setDraft(path, { wire, complete: true });
+      });
+    };
+    change(asked, 7);
+    change(other, 11);
+    act(() => {
+      result.current.save();
+    });
+    change(asked, 9);
+    await refuse(new ApiError({ type, title: 'Asked', status: 409 }));
+    act(() => {
+      result.current[confirm]();
+    });
+    await answer();
+    expect(sent.at(-1)?.[0]).toMatchObject({ values: { [asked]: 7, [other]: 11 } });
+    expect(result.current.stored(asked)?.value).toBe(7);
+    expect(result.current.draft[asked]?.wire).toBe(9);
+    // What nobody touched since is saved.
+    expect(result.current.changed()).toEqual([asked]);
+  },
+);
+
 test('hours painted while the schedule is being saved stay', async () => {
-  const { api, answer } = server('saveModeSchedule');
+  const { api, answer } = slowServer('saveModeSchedule');
   const user = show(api, <ModesSection />);
   const hour = (name: string) => screen.findByRole('gridcell', { name });
   fireEvent.keyDown(await hour('Monday 00:00'), { key: ' ' });
@@ -118,7 +137,7 @@ test('hours painted while the schedule is being saved stay', async () => {
 });
 
 test('a choice for a mode made while another is being saved stays', async () => {
-  const { api, answer } = server('saveModeSettings');
+  const { api, answer } = slowServer('saveModeSettings');
   const user = show(api, <ModeAutotrackCard />);
   const of = (mode: string) =>
     screen.findByRole('radiogroup', { name: `Automatic autotrack in ${mode}` });
@@ -131,7 +150,7 @@ test('a choice for a mode made while another is being saved stays', async () => 
 });
 
 test('what is typed for the mail server while it is being saved stays', async () => {
-  const { api, answer } = server('putMailServer');
+  const { api, answer } = slowServer('putMailServer');
   const user = show(api, <MailServerCard />);
   const host = await screen.findByLabelText('Mail host');
   await waitFor(() => {
@@ -149,7 +168,7 @@ test('what is typed for the mail server while it is being saved stays', async ()
 });
 
 test('my e-mail address typed on while it is being saved stays', async () => {
-  const { api, answer } = server('putMyEmail');
+  const { api, answer } = slowServer('putMyEmail');
   const user = show(api, <MyEmailRow />);
   const field = screen.getByLabelText('E-mail address');
   await user.clear(field);
@@ -160,7 +179,7 @@ test('my e-mail address typed on while it is being saved stays', async () => {
 });
 
 test('a zone drawn or renamed while the zones are being saved stays, and none is made twice', async () => {
-  const { api, answer } = server('putZones');
+  const { api, answer } = slowServer('putZones');
   const { result } = renderHook(() => useZoneDraft('gate'), { wrapper: around(api) });
   act(() => {
     result.current.load();
@@ -197,7 +216,7 @@ test('a zone drawn or renamed while the zones are being saved stays, and none is
 });
 
 test('a sound setting chosen while another is being applied stays', async () => {
-  const { api, answer } = server('putAudioEncoder');
+  const { api, answer } = slowServer('putAudioEncoder');
   const user = show(api, <AudioEncoderCard deviceId="gate" role="main" />);
   await screen.findByRole('combobox', { name: 'Main stream audio sample rate' });
   await chooseOption('Main stream audio sample rate', '48 kHz', user);
@@ -211,7 +230,7 @@ test('a sound setting chosen while another is being applied stays', async () => 
 });
 
 test('a picture setting typed while another is being applied stays', async () => {
-  const { api, answer } = server('setStreamEncoder');
+  const { api, answer } = slowServer('setStreamEncoder');
   const user = show(api, <StreamTunePanel owner={{ device: 'gate' }} roles={['main']} />);
   const bitrate = await screen.findByRole('spinbutton', { name: 'Main stream bitrate' });
   await user.clear(bitrate);
