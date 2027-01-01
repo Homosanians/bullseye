@@ -30,7 +30,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class ModuleGateKeyTests
 {
     private const TokenRights Everything = ModuleRightRules.All;
-    private const string AlwaysOpen = "api/integration/preview/always", ForSending = "api/integration/preview/sending", Probe = Root + "/probe", Decides = "api/integration/preview/decides/";
+    private const string AlwaysOpen = "api/integration/preview/always", ForSending = "api/integration/preview/sending", Probe = Root + "/probe", Decides = "api/integration/preview/decides/", DecidesSettings = "api/integration/preview/settings";
 
     /// <summary>A world with two routes for modules alone, and one that says whether a session is seen.</summary>
     private static Task<IntegrationWorld> WorldAsync(bool pictures = false) => pictures
@@ -40,6 +40,7 @@ public sealed class ModuleGateKeyTests
             app.MapGet(AlwaysOpen, (HttpContext context) => context.Program()!.Id).ForModules(null, always: true);
             app.MapPost(ForSending, (HttpContext context) => context.Program()!.Id).ForModules(AccessAction.SendEvents);
             app.MapGet(Decides + "{id}", (string id, HttpContext context) => TokenGate.Refusal(context, AccessAction.ViewEvents, id) ?? Results.Ok()).ForModules(null, always: true);
+            app.MapGet(DecidesSettings, (HttpContext context) => TokenGate.Refusal(context, AccessAction.ChangeSystemSettings, null) ?? Results.Ok()).ForModules(null, always: true);
             app.MapGet(Probe, (HttpContext context) => (SessionMiddleware.SessionToken(context) is null) + "|" + (context.SignedInUser() is null)).RequireToken(null);
         });
 
@@ -196,6 +197,35 @@ public sealed class ModuleGateKeyTests
 
         // It has the right and the camera, and the route's own filter asks nothing: only the decision is left to refuse it.
         await AssertRefusedAsync(await program.GetAsync(Decides + One), reason, Decides);
+    }
+
+    [Fact]
+    public async Task What_no_module_may_do_is_refused_plainly_wherever_it_is_asked()
+    {
+        await using IntegrationWorld world = await WorldAsync();
+
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await world.Program(Allowed(world, Everything).Key).GetAsync(DecidesSettings));
+
+        // No right of a module opens it, so none is named as missing.
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (status, problem.GetProperty("type").GetString()));
+        Assert.False(problem.TryGetProperty("right", out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_module_without_the_right_to_read_is_told_its_cameras_all_the_same(bool all)
+    {
+        await using IntegrationWorld world = await WorldAsync();
+
+        JsonElement me = await OkAsync(world.Program(Allowed(world, TokenRights.SendEvents, all ? null : [One]).Key), "me");
+
+        Assert.Equal(all, me.GetProperty("allCameras").GetBoolean());
+        Assert.Equal(all ? [] : [One], me.GetProperty("cameras") is { ValueKind: JsonValueKind.Array } cameras ? cameras.EnumerateArray().Select(camera => camera.GetString()) : []);
+
+        // A token without it has none, as before.
+        JsonElement token = await OkAsync(world.Program(TokenRights.SeeMode), "me");
+        Assert.Equal((false, 0), (token.GetProperty("allCameras").GetBoolean(), token.GetProperty("cameras").GetArrayLength()));
     }
 
     [Theory]
@@ -467,7 +497,8 @@ public sealed class ModuleGateKeyTests
         end();
         world.Host.Time.Advance(TokenWatch.Interval);
 
-        Assert.Equal((4401, reason), await stream.ClosedAsync());
+        // 4401 says that the key is no good, and a program gives up on it. What a person can switch back closes with a code of its own.
+        Assert.Equal((reason == "revoked" ? 4401 : 4403, reason), await stream.ClosedAsync());
         world.Tell(world.Event(1));
         await token.NextAsync("event");
         if (what != "developer mode")

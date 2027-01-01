@@ -193,6 +193,9 @@ public class OpenApiDocumentTests
     {
         JsonNode document = await DocumentForProgramsAsync();
 
+        string stream = (string)document["paths"]!["/api/integration/v1/events/stream"]!["get"]!["description"]!;
+        Assert.All(["4401", "4403"], code => Assert.Contains(code, stream, StringComparison.Ordinal));
+
         // A route that needs a right refuses for the want of one, and every route an added module that may do nothing now.
         Assert.All(Operations(document), operation => Assert.NotNull(operation.Operation["responses"]!["403"]));
 
