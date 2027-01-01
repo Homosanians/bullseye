@@ -242,7 +242,8 @@
   flex-direction: column;
   gap: var(--space-group);
   min-width: 0;
-  margin: var(--space-2) 0 var(--space-group);
+  /* Its foot reaches down by the pane's end, a phone's home bar included: what follows starts under it. */
+  margin: var(--space-2) 0 max(var(--space-group), var(--pane-end, 0px));
 }
 
 /* A hint among a card's rows, which bring their own room: as much over it as under it. */
@@ -594,7 +595,7 @@ button.filtersSettingRow .filtersSettingValue {
   position: sticky;
   bottom: calc(-1 * var(--foot-end));
   z-index: 1;
-  padding: var(--space-3) 0 calc(var(--space-3) + var(--foot-end));
+  padding: var(--space-3) 0 calc(var(--space-3) + var(--foot-end) + var(--pane-inset, 0px));
   margin-bottom: calc(-1 * var(--foot-end));
   border-top: var(--border-width) solid var(--color-border);
   background: var(--pane-surface, var(--color-surface-page));

@@ -100,6 +100,8 @@
     max-height: none;
     padding: 0 var(--space-4);
     --pane-end: 0px;
+    /* A foot kept in sight stands on the sheet's end: it adds the home bar's room itself, as .actions. */
+    --pane-inset: env(safe-area-inset-bottom, 0px);
     border-radius: 0;
     box-shadow: none;
   }
