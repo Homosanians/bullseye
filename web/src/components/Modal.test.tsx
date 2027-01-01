@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { expect, test, vi } from 'vitest';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
@@ -205,4 +206,78 @@ test('the second half of a double-click that opened it is no press beside it', (
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.mouseDown(screen.getByTestId('scrim'), { detail: 1 });
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+/** The fields that were brought into view, in order; jsdom has no such call of its own. */
+function watchScrolls() {
+  const brought: string[] = [];
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+  Element.prototype.scrollIntoView = function (this: Element) {
+    brought.push(this.getAttribute('aria-label') ?? this.tagName);
+  };
+  return {
+    brought,
+    end: () => {
+      if (own === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      else Object.defineProperty(Element.prototype, 'scrollIntoView', own);
+    },
+  };
+}
+
+test('a field that takes the focus is brought into view once the keyboard has opened, and only the last of them', () => {
+  vi.useFakeTimers();
+  const scrolls = watchScrolls();
+  try {
+    render(
+      <Modal title="Form" onClose={() => undefined}>
+        <input aria-label="First" />
+        <input aria-label="Second" />
+        <button type="button">Save</button>
+      </Modal>,
+    );
+    // The first field has the focus as the dialog opens.
+    expect(scrolls.brought).toEqual([]);
+    vi.advanceTimersByTime(300);
+    expect(scrolls.brought).toEqual(['First']);
+
+    screen.getByLabelText('Second').focus();
+    vi.advanceTimersByTime(100);
+    screen.getByLabelText('First').focus();
+    vi.advanceTimersByTime(300);
+    expect(scrolls.brought).toEqual(['First', 'First']);
+
+    // A button is no field: it has no keyboard to hide it.
+    screen.getByRole('button', { name: 'Save' }).focus();
+    vi.advanceTimersByTime(300);
+    expect(scrolls.brought).toHaveLength(2);
+  } finally {
+    scrolls.end();
+    vi.useRealTimers();
+  }
+});
+
+test('a field of content that is drawn into an element the dialog only holds is brought into view too', () => {
+  vi.useFakeTimers();
+  const scrolls = watchScrolls();
+  const held = document.createElement('div');
+  try {
+    render(
+      <>
+        <Modal title="Form" onClose={() => undefined}>
+          <div
+            ref={(slot) => {
+              slot?.append(held);
+            }}
+          />
+        </Modal>
+        {createPortal(<input aria-label="Held" />, held)}
+      </>,
+    );
+    screen.getByLabelText('Held').focus();
+    vi.advanceTimersByTime(300);
+    expect(scrolls.brought.at(-1)).toBe('Held');
+  } finally {
+    scrolls.end();
+    vi.useRealTimers();
+  }
 });

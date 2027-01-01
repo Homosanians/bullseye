@@ -35,10 +35,6 @@ export interface ModalProps {
 }
 
 /**
- * A field that takes the focus is brought into view, after the on-screen keyboard has had time
- * to open and shrink the viewport (it does not, on a wide screen, where nothing is covered).
- */
-/**
  * The centered 340 px dialog over a scrim that covers the whole viewport, top bar
  * and rail included. While it is open the page behind it is inert and does not
  * scroll; focus moves into the dialog, Tab stays inside it, Escape closes it, and
@@ -57,6 +53,8 @@ export function Modal({
   const isOpeningPress = useOpeningPress();
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  // A field that takes the focus is brought into view, after the on-screen keyboard has had time to
+  // open and shrink the viewport (it does not, on a wide screen, where nothing is covered).
   // On the page's own events, not React's: content that is drawn into an element the dialog only holds
   // (the filter editor) tells its React parents, which the dialog is not. Before the trap, which
   // gives the first field the focus.
