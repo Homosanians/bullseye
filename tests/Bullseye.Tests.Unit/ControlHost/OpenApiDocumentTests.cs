@@ -277,6 +277,8 @@ public class OpenApiDocumentTests
             Operations(preview).Select(operation => operation.Route).Order(StringComparer.Ordinal));
         string channel = (string)preview["paths"]!["/api/integration/preview/module/channel"]!["get"]!["description"]!;
         Assert.All(["4401", "4409", "`ModuleChannelMessage`"], told => Assert.Contains(told, channel, StringComparison.Ordinal));
+        Assert.All(["try again slowly, every few minutes", "Keep reading", "30 seconds"], told => Assert.Contains(told, channel, StringComparison.Ordinal));
+        Assert.All(Operations(preview), operation => Assert.Contains("try again slowly, every few minutes", (string?)operation.Operation["responses"]!["401"]!["description"], StringComparison.Ordinal));
         Assert.Equal(["type"], preview["components"]!["schemas"]!["ModuleChannelMessage"]!["required"]!.AsArray().Select(name => (string)name!));
         Assert.Equal("preview", (string?)preview["info"]!["version"]);
         Assert.Contains("may still change", (string?)preview["info"]!["description"], StringComparison.Ordinal);

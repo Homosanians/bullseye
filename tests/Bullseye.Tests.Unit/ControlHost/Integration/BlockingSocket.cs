@@ -34,6 +34,13 @@ internal sealed class BlockingSocket(int sends = int.MaxValue) : WebSocket
 
     public void Allow(int more) => _allowed.Release(more);
 
+    /// <summary>The close that <see cref="HoldsTheClose"/> goes out after all. It is not answered.</summary>
+    public void TakeTheClose()
+    {
+        _state = WebSocketState.CloseSent;
+        _held.TrySetResult();
+    }
+
     /// <summary>The line is dead and the server's own socket found out: it is aborted, and the read under way ends as cancelled.</summary>
     public void Die()
     {

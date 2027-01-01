@@ -1479,6 +1479,7 @@ public static class ControlApp
             return new Modules.Added.AddedModules(
                 services.GetRequiredService<Modules.Added.AddedModuleStore>(),
                 registry.All.Select(module => module.Id).Concat(registry.Failed.Select(module => module.Id)).ToHashSet(StringComparer.Ordinal),
+                services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
         });
         builder.Services.AddSingleton<Modules.Added.ModulePresence>();

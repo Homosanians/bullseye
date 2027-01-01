@@ -20,6 +20,8 @@ internal sealed class RealServer : IAsyncDisposable, IDisposable
 
     public ManualTimeProvider Time { get; } = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
 
+    public CapturedLogs Logs => _logs;
+
     public WebApplication App => _app!;
 
     public async Task StartAsync(Action<IServiceCollection> services)

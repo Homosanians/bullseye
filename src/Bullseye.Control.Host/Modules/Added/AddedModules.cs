@@ -24,7 +24,8 @@ public enum AllowOutcome
 /// <param name="Module">The module after it.</param>
 /// <param name="Refusal">Why the manifest is not this module's; null when it is.</param>
 /// <param name="Problems">The mistakes in the manifest. With any, or with a refusal, nothing was changed.</param>
-public sealed record ModuleAnswer(AddedModule Module, string? Refusal, IReadOnlyList<FieldError> Problems);
+/// <param name="Wait">How long the module is to wait before it may change its manifest again; null when this one was taken, or changed nothing.</param>
+public sealed record ModuleAnswer(AddedModule Module, string? Refusal, IReadOnlyList<FieldError> Problems, TimeSpan? Wait = null);
 
 /// <summary>An added module with what stands beside its record.</summary>
 /// <param name="DeveloperMode">Whether any added module may do anything.</param>
@@ -48,6 +49,7 @@ public sealed class AddedModules
     private readonly AddedModuleStore _store;
     private readonly IReadOnlySet<string> _builtinIds;
     private readonly ILogger? _logger;
+    private readonly ManifestAllowance _allowance;
     private readonly Lock _reading = new();
 
     /// <summary>
@@ -61,12 +63,14 @@ public sealed class AddedModules
     private volatile bool _isStale;
 
     /// <param name="builtinIds">The ids of Bullseye's own modules, which no added one may take.</param>
-    public AddedModules(AddedModuleStore store, IReadOnlySet<string> builtinIds, ILogger? logger = null)
+    public AddedModules(AddedModuleStore store, IReadOnlySet<string> builtinIds, TimeProvider time, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(builtinIds);
+        ArgumentNullException.ThrowIfNull(time);
         _store = store;
         _builtinIds = builtinIds;
+        _allowance = new ManifestAllowance(time);
         _logger = logger;
 
         // Once, at the start: a row is damaged, or written by another version, while the server is down.

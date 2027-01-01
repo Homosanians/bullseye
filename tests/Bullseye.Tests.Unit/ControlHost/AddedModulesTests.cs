@@ -14,6 +14,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -24,6 +25,7 @@ public sealed class AddedModulesTests : IDisposable
 
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(Start);
+    private readonly CapturedLogs _logs = new();
     private readonly Meter _meter = new("Bullseye.Control");
     private readonly AddedModuleStoreTests.KeptAudit _audit = new();
     private readonly AccountStore _accounts;
@@ -47,6 +49,7 @@ public sealed class AddedModulesTests : IDisposable
     public void Dispose()
     {
         _meter.Dispose();
+        _logs.Dispose();
         _database.Dispose();
         _directory.Dispose();
     }
@@ -54,7 +57,7 @@ public sealed class AddedModulesTests : IDisposable
     private (AddedModuleStore, AddedModules) Started(params string[] builtin)
     {
         var store = new AddedModuleStore(_database, _time, _audit);
-        var modules = new AddedModules(store, new HashSet<string>(builtin));
+        var modules = new AddedModules(store, new HashSet<string>(builtin), _time, _logs.CreateLogger("modules"));
         store.Changed += () => _told++;
         return (store, modules);
     }
@@ -433,6 +436,138 @@ public sealed class AddedModulesTests : IDisposable
         int revision = Now(number).Revision;
         Restart();
         Assert.Equal((true, revision), (Now(number).Allowed, Now(number).Revision));
+    }
+
+    [Theory]
+    [InlineData("rights = 0")]
+    [InlineData("manifest = '{}'")]
+    public void A_module_that_cannot_be_written_at_the_start_keeps_no_one_from_starting_and_is_not_allowed_meanwhile(string damage)
+    {
+        (AddedModule module, string key) = _store.Add(_ann);
+        long number = module.Number, other = Allowed();
+        Send(number, Text("\"send_events\", \"read\""));
+        Assert.Equal(AllowOutcome.Done, _modules.Allow(number, Now(number).Revision, null, _ann));
+        Run($"UPDATE added_modules SET {damage} WHERE number = {number};");
+        Run("CREATE TRIGGER no_room BEFORE UPDATE ON added_modules BEGIN SELECT RAISE(ABORT, 'no room'); END;");
+
+        Restart();
+
+        Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Error && line.Values.Contains($"Number={number}"));
+        Assert.Equal((false, TokenRights.None), (Now(number).Allowed, Now(number).Rights));
+        Assert.False(_modules.IsOn(module.Source));
+        Assert.True(_modules.IsOn(ModuleSource.Of(other)));
+
+        // The gate asks the store, and is told the same.
+        Assert.False(_store.FindByKey(key, _time.GetUtcNow())!.Allowed);
+
+        // With room again the person allows what they are shown.
+        Run("DROP TRIGGER no_room;");
+        Assert.Equal(AllowOutcome.Done, _modules.Allow(number, Now(number).Revision, null, _ann));
+        Assert.Equal((true, true), (_modules.IsOn(module.Source), _store.FindByKey(key, _time.GetUtcNow())!.Allowed));
+    }
+
+    [Fact]
+    public void What_is_changed_of_such_a_module_is_written_with_its_not_being_allowed()
+    {
+        long number = Allowed();
+        Run($"UPDATE added_modules SET rights = 0 WHERE number = {number};");
+        Run("CREATE TRIGGER no_room BEFORE UPDATE ON added_modules BEGIN SELECT RAISE(ABORT, 'no room'); END;");
+        Restart();
+        Run("DROP TRIGGER no_room;");
+
+        _modules.SetCameras(number, ["dune"]);
+
+        Assert.False(_store.List().Single(each => each.Number == number).Allowed);
+        Assert.False(Now(number).Allowed);
+    }
+
+    [Fact]
+    public void Manifests_that_change_something_are_written_ten_at_once_and_then_one_a_minute()
+    {
+        long number = _store.Add(_ann).Module.Number;
+        Assert.Null(Send(number, Text()).Wait);
+        int heard = 0;
+
+        // The same again costs nothing, however often.
+        for (int i = 0; i < 30; i++)
+        {
+            Assert.Null(Send(number, Text()).Wait);
+        }
+
+        for (int i = 1; i < 10; i++)
+        {
+            Assert.Null(Send(number, Text(version: $"0.2.{i}")).Wait);
+        }
+
+        string held = Now(number).ToString();
+        int told = _told;
+        _modules.Changed += _ => heard++;
+        for (int i = 0; i < 50; i++)
+        {
+            ModuleAnswer refused = Send(number, Text(version: $"0.3.{i}"));
+            Assert.Equal((TimeSpan.FromMinutes(1), null, 0), (refused.Wait, refused.Refusal, refused.Problems.Count));
+        }
+
+        Assert.Equal((held, told, 0), (Now(number).ToString(), _told, heard));
+        Assert.Null(Send(number, Text(version: "0.2.9")).Wait);
+
+        // Another module has its own.
+        Assert.Null(Send(_store.Add(_ann).Module.Number, Text(id: "window_contact")).Wait);
+
+        _time.Advance(TimeSpan.FromSeconds(40));
+        Assert.Equal(TimeSpan.FromSeconds(20), Send(number, Text(version: "0.4.0")).Wait);
+        _time.Advance(TimeSpan.FromSeconds(20));
+        Assert.Null(Send(number, Text(version: "0.4.0")).Wait);
+        Assert.Equal("0.4.0", Now(number).Asked!.Version);
+        Assert.Equal(TimeSpan.FromMinutes(1), Send(number, Text(version: "0.4.1")).Wait);
+
+        // All ten are back after ten quiet minutes, and no more than ten.
+        _time.Advance(TimeSpan.FromHours(3));
+        Assert.Equal(10, Enumerable.Range(0, 15).Count(i => Send(number, Text(version: $"0.5.{i}")).Wait is null));
+    }
+
+    [Fact]
+    public async Task Two_manifests_at_once_do_not_share_the_last_place()
+    {
+        long number = _store.Add(_ann).Module.Number;
+        for (int i = 0; i < 10; i++)
+        {
+            Send(number, Text(version: $"0.2.{i}"));
+        }
+
+        for (int round = 0; round < 10; round++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(1));
+            int told = _told;
+            using var together = new Barrier(2);
+            Task<ModuleAnswer> SendLater(int which) => Task.Run(() =>
+            {
+                together.SignalAndWait(TimeSpan.FromSeconds(30));
+                return Send(number, Text(version: $"1.{round}.{which}"));
+            });
+            ModuleAnswer[] answers = await Task.WhenAll(SendLater(0), SendLater(1)).WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.Equal((1, told + 1), (answers.Count(answer => answer.Wait is null), _told));
+        }
+    }
+
+    [Fact]
+    public void Mistakes_are_always_answered_and_wake_no_one_more_often_than_that()
+    {
+        long number = _store.Add(_ann).Module.Number;
+        string source = ModuleSource.Of(number);
+        int told = _told, heard = 0;
+        _modules.Changed += _ => heard++;
+
+        for (int i = 0; i < 40; i++)
+        {
+            ModuleAnswer answer = Send(number, Text(kind: i % 2 == 0 ? "Door Open" : "door_open", version: i % 2 == 0 ? "0.1.0" : "one"));
+
+            Assert.Equal(i % 2 == 0 ? "events[0].kind" : "version", Assert.Single(answer.Problems).Path);
+            Assert.Equal(answer.Problems, _modules.Look(source)!.Mistakes);
+        }
+
+        Assert.Equal((10, told), (heard, _told));
     }
 
     [Fact]

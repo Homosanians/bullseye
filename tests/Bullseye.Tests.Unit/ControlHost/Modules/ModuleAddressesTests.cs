@@ -370,6 +370,49 @@ public sealed class ModuleAddressesTests
         await StateAsync((await world.AllowedAsync()).Program);
     }
 
+    [Fact]
+    public async Task Too_many_changes_of_the_manifest_are_told_when_to_come_again()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = world.Added();
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await SendAsync(program, Text(version: $"0.1.{i}"))).Status);
+        }
+
+        using HttpResponseMessage response = await program.PutAsync(Manifest, Json(Encoding.UTF8.GetBytes(Text(version: "0.2.0"))));
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(response);
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "over_limit"), (status, problem.GetProperty("reason").GetString()));
+        Assert.Equal(TimeSpan.FromMinutes(1), response.Headers.RetryAfter!.Delta);
+        Assert.Contains("10", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal("0.1.9", world.Find(number).Asked!.Version);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(program, Text(version: "0.1.9"))).Status);
+    }
+
+    [Fact]
+    public async Task Refused_bodies_of_a_module_are_one_line_a_minute_in_the_log()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        HttpClient program = world.Added().Program, other = world.Added().Program;
+
+        for (int i = 0; i < 5; i++)
+        {
+            await SendAsync(program, new StringContent("{}"));
+        }
+
+        await SendAsync(other, new StringContent("{}"));
+        Assert.Equal(["LeftOut=0", "LeftOut=0"], LeftOut());
+
+        // One of another kind is told beside it, and the next of this one says how many were left out.
+        await SendAsync(program, Json(new byte[Most + 1]));
+        world.World.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await SendAsync(program, new StringContent("{}"));
+        Assert.Equal(["LeftOut=0", "LeftOut=0", "LeftOut=0", "LeftOut=4"], LeftOut());
+
+        string[] LeftOut() => [.. world.World.Host.Logs.Lines.Where(line => line.Message.Contains("request body", StringComparison.Ordinal)).Select(line => line.Values.Single(value => value.StartsWith("LeftOut=", StringComparison.Ordinal)))];
+    }
+
     /// <summary>As many blanks as it is told, which counts how many were taken.</summary>
     private sealed class CountedBlanks(long size) : Stream
     {

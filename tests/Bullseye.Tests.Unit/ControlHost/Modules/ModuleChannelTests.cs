@@ -1,15 +1,19 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
+using System.Reflection;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules.Added;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
 using Bullseye.Tests.Unit.ControlHost.Integration;
 using Bullseye.Tests.Unit.Media;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using static Bullseye.Tests.Unit.ControlHost.Modules.ModuleWorld;
 
@@ -400,6 +404,167 @@ public sealed class ModuleChannelTests
         DateTimeOffset? Stored() => world.Store.List().Single(module => module.Number == number).LastSeen;
     }
 
+    [Fact]
+    public async Task Two_channels_opened_at_once_leave_one_of_them()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = await world.AllowedAsync();
+
+        ProgramStream[] both = await Task.WhenAll(OpenAsync(world, program), OpenAsync(world, program));
+        using ProgramStream one = both[0], two = both[1];
+        Task<(int, string?)>[] closing = [one.ClosedAsync(), two.ClosedAsync()];
+        Task<(int, string?)> first = await Task.WhenAny(closing).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((4409, "replaced"), await first);
+        await both[Array.IndexOf(closing, first)].CloseAsync();
+
+        // The other one stays, and ends only with the module.
+        Assert.True(PresenceOf(world).IsConnected(number));
+        Task<(int, string?)> last = closing.Single(each => each != first);
+        Assert.False(last.IsCompleted);
+        world.Store.Change(number, each => each with { Stage = ModuleStage.Removing });
+        Assert.Equal((4401, "removed"), await last);
+    }
+
+    [Fact]
+    public async Task Of_many_that_enter_at_once_one_is_the_newest()
+    {
+        var presence = new ModulePresence(TimeProvider.System);
+        const int Many = 16;
+        using var together = new Barrier(Many);
+        (IDisposable Place, ChannelId Channel, CancellationToken Replaced)[] entered = await Task.WhenAll(Enumerable.Range(0, Many).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                together.SignalAndWait(TimeSpan.FromSeconds(30));
+                IDisposable place = presence.Enter(1, out ChannelId channel, out CancellationToken replaced);
+                return (place, channel, replaced);
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        Assert.True(await Until(() => entered.Count(each => each.Replaced.IsCancellationRequested) == Many - 1));
+        (IDisposable newest, ChannelId id, _) = entered.Single(each => !each.Replaced.IsCancellationRequested);
+        Assert.Equal(entered.Max(each => each.Channel.Value), id.Value);
+        foreach ((IDisposable place, _, _) in entered.Where(each => each.Place != newest))
+        {
+            place.Dispose();
+        }
+
+        Assert.True(presence.IsConnected(1));
+        newest.Dispose();
+        Assert.False(presence.IsConnected(1));
+    }
+
+    [Fact]
+    public async Task A_key_that_ended_is_told_as_that_though_a_newer_channel_took_the_place()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = await world.AllowedAsync();
+        var socket = new BlockingSocket(sends: 0);
+        await using Served served = Serve(world, number, program, socket);
+        await socket.WaitingAsync();
+
+        // It stands in a message, so it does not look, and the program with the new key is there first.
+        world.Store.NewKey(number, world.World.Admin);
+        using IDisposable newer = PresenceOf(world).Enter(number, out _, out _);
+        await served.ClosesAsync();
+        socket.Allow(1);
+
+        Assert.Equal((4401, "key_ended"), await socket.ClosedAsync());
+    }
+
+    [Fact]
+    public async Task A_key_that_cannot_be_asked_after_leaves_the_answer_as_it_is()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = await world.AllowedAsync();
+        var socket = new BlockingSocket(sends: 0);
+        await using Served served = Serve(world, number, program, socket);
+        await socket.WaitingAsync();
+        ControlDatabase database = world.World.Host.Services.GetRequiredService<ControlDatabase>();
+
+        Run("ALTER TABLE added_modules RENAME TO away;");
+        try
+        {
+            using IDisposable newer = PresenceOf(world).Enter(number, out _, out _);
+            await served.ClosesAsync();
+            socket.Allow(1);
+
+            Assert.Equal((4409, "replaced"), await socket.ClosedAsync());
+        }
+        finally
+        {
+            Run("ALTER TABLE away RENAME TO added_modules;");
+        }
+
+        void Run(string sql) => database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    [Theory]
+    [InlineData("hung up")]
+    [InlineData("replaced")]
+    [InlineData("key ended")]
+    public async Task Nothing_listens_any_more_once_a_channel_is_over(string how)
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = await world.AllowedAsync();
+        (int, int) before = Listeners();
+        var socket = new BlockingSocket();
+        await using Served served = Serve(world, number, program, socket);
+        await StateOfAsync(socket.SentAsync());
+        Assert.Equal((before.Item1 + 1, before.Item2 + 1), Listeners());
+
+        switch (how)
+        {
+            case "replaced":
+                using (PresenceOf(world).Enter(number, out _, out _))
+                {
+                    await socket.ClosedAsync();
+                }
+
+                break;
+            case "key ended":
+                world.Store.NewKey(number, world.World.Admin);
+                await socket.ClosedAsync();
+                break;
+        }
+
+        await served.DisposeAsync();
+        Assert.Equal((before, 0), (Listeners(), served.Clock.ActiveTimers));
+
+        (int, int) Listeners() => (Count(world.Modules), Count(world.Store));
+
+        // An event tells no one who listens to it, so its own field is read.
+        static int Count(object of) =>
+            ((Delegate?)of.GetType().GetField("Changed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(of))?.GetInvocationList().Length ?? 0;
+    }
+
+    [Fact]
+    public async Task Openings_are_one_line_a_minute_in_the_log()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        HttpClient program = world.Added().Program;
+        for (int i = 0; i < 4; i++)
+        {
+            using ProgramStream channel = await OpenAsync(world, program);
+            await NextStateAsync(channel);
+        }
+
+        world.World.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        using ProgramStream last = await OpenAsync(world, program);
+        await NextStateAsync(last);
+
+        Assert.Equal(
+            ["LeftOut=0", "LeftOut=3"],
+            world.World.Host.Logs.Lines.Where(line => line.Message.Contains("opened its channel", StringComparison.Ordinal)).Select(line => line.Values.Single(value => value.StartsWith("LeftOut=", StringComparison.Ordinal))));
+    }
+
     private static async Task<bool> Until(Func<bool> condition)
     {
         for (long begun = Environment.TickCount64; !condition(); await Task.Yield())
@@ -429,6 +594,14 @@ public sealed class ModuleChannelTests
         private bool _disposed;
 
         public ManualTimeProvider Clock { get; } = clock;
+
+        /// <summary>Waits until the channel has ended and gives its last message the moment it has to be taken.</summary>
+        public async Task ClosesAsync()
+        {
+            while (await Clock.NextDelayAsync() != TimeSpan.FromSeconds(2))
+            {
+            }
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -485,5 +658,35 @@ public sealed class ModuleChannelLineTests : IAsyncLifetime, IDisposable
 
         Assert.True(presence.IsConnected(here.Number));
         Assert.False(reading.IsCompleted);
+    }
+}
+
+/// <summary>A real server on the real clock that stops while a channel is open.</summary>
+public sealed class ModuleChannelStopTests : IAsyncLifetime, IDisposable
+{
+    private readonly RealServer _server = new();
+
+    public Task InitializeAsync() => _server.StartAsync(services => services.AddSingleton(TimeProvider.System));
+
+    public async Task DisposeAsync() => await _server.DisposeAsync();
+
+    public void Dispose() => _server.Dispose();
+
+    [Fact]
+    public async Task A_program_that_never_answers_does_not_hold_up_the_servers_stop()
+    {
+        IServiceProvider services = _server.App.Services;
+        (AddedModule module, string key) = services.GetRequiredService<AddedModuleStore>().Add(services.GetRequiredService<AccountStore>().ListUsers()[0]);
+        using ClientWebSocket silent = await _server.OpenAsync(key, Channel);
+        await silent.ReceiveAsync(new byte[16 * 1024], CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(services.GetRequiredService<ModulePresence>().IsConnected(module.Number));
+
+        long begun = Stopwatch.GetTimestamp();
+        await _server.App.StopAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.InRange(Stopwatch.GetElapsedTime(begun), TimeSpan.Zero, ControlApp.ShutdownTimeout);
+
+        // Ended by the channel itself, and not by the server that gave up on it.
+        Assert.Contains(_server.Logs.Lines, line => line.Values.Contains("Code=1001") && line.Values.Contains("Source=" + module.Source));
     }
 }
