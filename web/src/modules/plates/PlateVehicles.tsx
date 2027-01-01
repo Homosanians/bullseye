@@ -87,6 +87,8 @@ function VehicleDialog({
         <TextInput
           label={t('plates.name')}
           value={name}
+          // It closes on the answer: it takes nothing that would go with it.
+          readOnly={busy}
           maxLength={64}
           placeholder={t('plates.vehicleNameHint')}
           error={errors.name}
@@ -97,6 +99,7 @@ function VehicleDialog({
         <ChipInput
           label={t('plates.plates')}
           values={texts}
+          disabled={busy}
           placeholder={t('plates.plateHint')}
           {...(errors.texts === undefined ? {} : { error: errors.texts })}
           onChange={setTexts}

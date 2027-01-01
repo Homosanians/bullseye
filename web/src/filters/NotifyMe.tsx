@@ -48,7 +48,7 @@ interface OthersHeld {
 }
 
 /** My subscription to the filter, read once per filter; none for a filter not on the box yet. */
-function useMySubscription(filterId: string | null) {
+function useMySubscription(filterId: string | null, made: string | null) {
   const api = useApi();
   const [read, setRead] = useState<{
     id: string;
@@ -75,7 +75,8 @@ function useMySubscription(filterId: string | null) {
   return {
     loaded,
     failed,
-    subscription: filterId !== null && read?.id === filterId ? read.subscription : null,
+    // One just made has none but what was written to it from here.
+    subscription: read !== null && read.id === (filterId ?? made) ? read.subscription : null,
     /** The filter's urgency: normal for a filter not on the box yet. */
     urgency: (filterId !== null && read?.id === filterId ? read.urgency : null) ?? 'normal',
     set: (id: string, subscription: FilterSubscription | null) => {
@@ -93,7 +94,8 @@ function useMySubscription(filterId: string | null) {
 }
 
 /** The other users and who of them the filter notifies (an administrator's, on a public filter). */
-function useAudience(filterId: string | null, enabled: boolean) {
+function useAudience(filterId: string | null, made: string | null, enabled: boolean) {
+  const id = filterId ?? made;
   const api = useApi();
   const { me } = usePermissions();
   const [read, setRead] = useState<{
@@ -108,15 +110,13 @@ function useAudience(filterId: string | null, enabled: boolean) {
     let live = true;
     void Promise.all([
       api.listUsers(),
-      filterId === null ? Promise.resolve([]) : api.listSubscriptions({ filter: filterId }),
-      filterId === null
-        ? Promise.resolve({ audience: 'chosen' as const })
-        : api.getFilterAudience(filterId),
+      id === null ? Promise.resolve([]) : api.listSubscriptions({ filter: id }),
+      id === null ? Promise.resolve({ audience: 'chosen' as const }) : api.getFilterAudience(id),
     ]).then(
       ([list, subscriptions, audience]) => {
         if (!live) return;
         setRead({
-          id: filterId,
+          id,
           users: list.filter((user) => user.id !== me?.id),
           theirs: subscriptions.filter((one) => one.userId !== me?.id),
           everyone: audience.audience === 'everyone',
@@ -127,8 +127,9 @@ function useAudience(filterId: string | null, enabled: boolean) {
     return () => {
       live = false;
     };
-  }, [api, filterId, me?.id, enabled, round]);
-  const current = read?.id === filterId ? read : null;
+  }, [api, id, me?.id, enabled, round]);
+  // As it stood before it was made, until that is read: nobody.
+  const current = read?.id === id || (read?.id === null && filterId === null) ? read : null;
   return {
     loaded: current !== null,
     users: current?.users ?? [],
@@ -147,11 +148,14 @@ function useAudience(filterId: string | null, enabled: boolean) {
  */
 export function useThen({
   filterId,
+  made = null,
   others,
   startsOn = false,
   onEdit,
 }: {
   filterId: string | null;
+  /** A new filter that is made already, while its editor goes on with the draft: what is written is its. */
+  made?: string | null;
   others: boolean;
   /** A new filter's Notify me is on from the start: held like a change of mine, so Save writes it. */
   startsOn?: boolean;
@@ -160,8 +164,8 @@ export function useThen({
 }) {
   const api = useApi();
   const { me } = usePermissions();
-  const mine = useMySubscription(filterId);
-  const audience = useAudience(filterId, others);
+  const mine = useMySubscription(filterId, made);
+  const audience = useAudience(filterId, made, others);
   // A pause ends, and one chosen for some hours counts from the save: by the minute is enough.
   const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});

@@ -292,6 +292,8 @@ export function NameDialog({
         <TextInput
           label={t('faces.name')}
           value={name}
+          // It closes on the answer: it takes nothing that would go with it.
+          readOnly={busy}
           maxLength={64}
           placeholder={placeholder}
           error={error ?? undefined}
@@ -306,6 +308,7 @@ export function NameDialog({
               <Button
                 key={suggestion}
                 variant="link"
+                disabled={busy}
                 onClick={() => {
                   setName(suggestion);
                   setError(null);

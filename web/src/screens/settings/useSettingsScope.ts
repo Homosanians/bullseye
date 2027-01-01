@@ -288,7 +288,10 @@ export function useSettingsScope({
         }
         setSettings(answer);
         setDraftState((was) =>
-          Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
+          // One changed again since is still to be saved.
+          Object.fromEntries(
+            Object.entries(was).filter(([path, edit]) => !sent.has(path) || edit !== draft[path]),
+          ),
         );
         setSavedCount((count) => count + 1);
         saved.current?.();

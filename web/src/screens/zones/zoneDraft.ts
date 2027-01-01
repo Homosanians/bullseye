@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import { useEditCount } from '../../components/useEditCount';
 import { ZONES_MAX, type Zone } from '../../api/types';
 import { describeError, type ErrorMessage } from '../errors';
 import { centredRectangle } from './polygon';
@@ -126,6 +127,7 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
   const [saveFailure, setSaveFailure] = useState<ErrorMessage | null>(null);
   const asked = useRef(false);
   const nextKey = useRef(1);
+  const edits = useEditCount();
 
   const keep = useCallback((list: readonly Zone[]) => {
     const kept = list.map((zone) => ({ ...zone, key: zone.id }));
@@ -153,6 +155,7 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
 
   const set = useCallback(
     <Field extends keyof Zone>(key: string, field: Field, value: Zone[Field]) => {
+      edits.add();
       setZones((was) => was.map((zone) => (zone.key === key ? { ...zone, [field]: value } : zone)));
       setErrors((was) => {
         const name = `${key}.${field}`;
@@ -160,11 +163,12 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
         return Object.fromEntries(Object.entries(was).filter(([path]) => path !== name));
       });
     },
-    [],
+    [edits],
   );
 
   const add = useCallback(() => {
     const key = `new-${String(nextKey.current++)}`;
+    edits.add();
     setZones((was) =>
       was.length >= ZONES_MAX
         ? was
@@ -183,16 +187,17 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
           ],
     );
     setSelected(key);
-  }, []);
+  }, [edits]);
 
   const remove = useCallback(
     (key: string) => {
       const at = zones.findIndex((zone) => zone.key === key);
       const rest = zones.filter((zone) => zone.key !== key);
+      edits.add();
       setZones(rest);
       setSelected(rest[Math.min(at, rest.length - 1)]?.key ?? null);
     },
-    [zones],
+    [zones, edits],
   );
 
   const cancel = useCallback(() => {
@@ -205,6 +210,7 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
 
   const save = useCallback(async () => {
     const sent = zones;
+    const before = edits.now();
     setPending(true);
     setSaveFailure(null);
     try {
@@ -228,7 +234,8 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
             ),
       );
       setErrors({});
-      setVersion((was) => was + 1);
+      // Drawn afresh, unless the person is in the middle of a change.
+      if (edits.now() === before) setVersion((was) => was + 1);
       return true;
     } catch (error) {
       const fields = error instanceof ApiError ? (error.problem.errors ?? []) : [];
@@ -254,7 +261,7 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
     } finally {
       setPending(false);
     }
-  }, [api, deviceId, zones]);
+  }, [api, deviceId, zones, edits]);
 
   const changed = useMemo(() => !sameList(zones, saved), [zones, saved]);
 

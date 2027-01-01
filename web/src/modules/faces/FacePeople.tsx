@@ -858,6 +858,8 @@ function PersonCard({
               label={t('faces.name')}
               hideLabel
               value={name}
+              // The card closes on the answer: it takes nothing that would go with it.
+              readOnly={saving}
               maxLength={64}
               error={nameError ?? undefined}
               onChange={(event) => {
@@ -1048,7 +1050,9 @@ function PersonCard({
               label={t('faces.listsLabel')}
               items={lists.map((list) => ({ id: list.id, label: list.name }))}
               checked={ticked}
-              onChange={setTicked}
+              onChange={(next) => {
+                if (!saving) setTicked(next);
+              }}
             />
           )}
         </div>

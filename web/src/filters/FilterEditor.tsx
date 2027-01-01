@@ -336,8 +336,9 @@ export function FilterEditor({
       if (!keeps) {
         setHeld(NOTHING_HELD);
         setListsShown(NO_LISTS);
-        setRound(round + 1);
       }
+      // The cards show their conditions, unless the person changed them.
+      if (!keeps || held.conditions === null) setRound(round + 1);
     }
   }
   const filter = answered ?? listed;
@@ -403,6 +404,7 @@ export function FilterEditor({
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
   const then = useThen({
     filterId: isNew ? null : filter.id,
+    made: created?.id ?? null,
     startsOn: isNew && notifyMe,
     others: isAdmin && writable && visibility === 'public',
     onEdit: edits.add,
@@ -562,6 +564,7 @@ export function FilterEditor({
         if (newer !== null && changes(held, newer)) {
           setAnswered(newer);
           setElsewhere(true);
+          if (held.conditions === null) setRound((was) => was + 1);
           onChanged();
           return false;
         }
