@@ -7,7 +7,14 @@ import { SavingFields } from './SavingFields';
 import { TextInput } from './TextInput';
 
 /** A form in a dialog whose Save ends when the test says so. */
-function Form({ focusOnRefusal = false }: { focusOnRefusal?: boolean }) {
+function Form({
+  focusOnRefusal = false,
+  refuses,
+}: {
+  focusOnRefusal?: boolean;
+  /** The field the answer refuses, which is marked with the reason. */
+  refuses?: 'First';
+}) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(0);
   const [name, setName] = useState('');
@@ -24,7 +31,12 @@ function Form({ focusOnRefusal = false }: { focusOnRefusal?: boolean }) {
         }}
       >
         <SavingFields busy={busy}>
-          <TextInput ref={first} label="First" defaultValue="" />
+          <TextInput
+            ref={first}
+            label="First"
+            defaultValue=""
+            error={refused > 0 && refuses === 'First' ? 'Another word, please.' : undefined}
+          />
           <TextInput
             label="Name"
             value={name}
@@ -85,6 +97,22 @@ test('a focus moved to Cancel meanwhile stays there', async () => {
   screen.getByRole('button', { name: 'Cancel' }).focus();
   await user.click(screen.getByRole('button', { name: 'Refuse' }));
   expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+});
+
+test('the field that was refused has the focus, wherever it was at the press', async () => {
+  const user = userEvent.setup();
+  render(<Form refuses="First" />);
+  await user.type(screen.getByLabelText('Name'), 'Gate{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(screen.getByLabelText('First')).toHaveFocus();
+});
+
+test('the refused field has the focus also where Save was clicked', async () => {
+  const user = userEvent.setup();
+  render(<Form refuses="First" />);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(screen.getByLabelText('First')).toHaveFocus();
 });
 
 test('a form that names the refused field decides where the focus goes', async () => {
