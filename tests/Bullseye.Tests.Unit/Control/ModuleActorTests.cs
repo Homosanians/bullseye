@@ -204,6 +204,20 @@ public class ModuleActorTests
     }
 
     [Fact]
+    public void Nobody_has_no_level_of_any_feature()
+    {
+        User nobody = User.Nobody("n");
+        User dressedUp = nobody with { Role = Role.Admin, Features = new([KeyValuePair.Create("open_demo", FeatureLevel.Manage)]) };
+
+        Assert.All(Features, feature =>
+        {
+            Assert.Equal(FeatureLevel.None, FeatureRules.LevelOf(nobody, feature));
+            Assert.Equal(FeatureLevel.None, FeatureRules.LevelOf(dressedUp, feature));
+            Assert.Equal(FeatureLevel.None, FeatureRules.LevelOf(dressedUp with { Role = Role.Viewer }, feature));
+        });
+    }
+
+    [Fact]
     public void Only_a_signed_in_user_is_a_person()
     {
         var actor = new ModuleActor(Source, ModuleRightRules.All, null);
