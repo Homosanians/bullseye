@@ -14,6 +14,7 @@ import { chooseTime } from '../../test/chooseTime';
 import { LiveSocketContext } from '../../video/context';
 import { RecordedPlayer } from '../../video/recordedPlayer';
 import { fakeSockets } from '../../video/fakes';
+import { MODULES_CHANGED } from '../../modules/useModules';
 import { AREAS, type Area } from '../areas';
 import { Events } from './Events';
 import { eventHref } from './eventsAddress';
@@ -930,6 +931,99 @@ test.each<[number, number]>([
     expect(nameIn('My cars')).toHaveValue('My cars at night');
   },
 );
+
+const SHEET = 768;
+test.each([1600, 820, 375, SHEET])(
+  'a filter deleted elsewhere while I change it keeps its editor at %i px, and the copy takes its place',
+  async (width) => {
+    const { user, box } = renderEvents(width === SHEET ? '?filter=mine' : MINE_EDIT, width);
+    if (width === SHEET) {
+      await screen.findByText('Results');
+      await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+      await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
+    }
+    await renamed(user, 'My cars');
+    box.deleteFilter('mine');
+    // The list is read again, as after any write.
+    act(() => {
+      window.dispatchEvent(new Event(MODULES_CHANGED));
+    });
+    const line = await screen.findByText(/^This filter was deleted elsewhere/);
+    expect(line).toHaveTextContent('My cars at night');
+    expect(line.closest('[inert]')).toBeNull();
+    const editor = within(inEditor('My cars') as HTMLElement);
+    expect(editor.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    await user.click(editor.getAllByRole('button', { name: 'Save as copy' })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(inEditor('My cars')).toBeNull();
+    });
+    expect(asksToLeave()).toBeNull();
+  },
+);
+
+test('a filter deleted elsewhere that I did not change closes its editor', async () => {
+  const { box } = renderEvents(MINE_EDIT, 1600);
+  await screen.findByRole('region', { name: 'My cars: conditions' });
+  box.deleteFilter('mine');
+  act(() => {
+    window.dispatchEvent(new Event(MODULES_CHANGED));
+  });
+  await waitFor(() => {
+    expect(inEditor('My cars')).toBeNull();
+  });
+});
+
+test('a filter deleted elsewhere closes once its changes are discarded', async () => {
+  const { user, box } = renderEvents(MINE_EDIT, 1600);
+  await renamed(user, 'My cars');
+  box.deleteFilter('mine');
+  act(() => {
+    window.dispatchEvent(new Event(MODULES_CHANGED));
+  });
+  await screen.findByText(/^This filter was deleted elsewhere/);
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  await waitFor(() => {
+    expect(inEditor('My cars')).toBeNull();
+  });
+});
+
+test.each<[number, number]>([
+  [820, 1180],
+  [1180, 820],
+])(
+  'the question about deleting a filter stays on top when turned from %i to %i px',
+  async (from, to) => {
+    const { user, turn } = renderEvents(MINE_EDIT, from);
+    await screen.findByRole('region', { name: 'My cars: conditions' });
+    await user.click(screen.getByRole('button', { name: 'Delete filter' }));
+    turn(to);
+    const ask = await screen.findByRole('dialog', { name: 'Delete My cars?' });
+    expect(ask.closest('[inert]')).toBeNull();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Delete My cars?' })).toBeNull();
+    expect(inEditor('My cars')).toBeInTheDocument();
+  },
+);
+
+test.each<[number, number]>([
+  [820, 1180],
+  [1180, 820],
+])('a page turned from %i to %i px with a question open scrolls again', async (from, to) => {
+  const { user, turn } = renderEvents(MINE_EDIT, from);
+  await screen.findByRole('region', { name: 'My cars: conditions' });
+  await user.click(screen.getByRole('button', { name: 'Delete filter' }));
+  turn(to);
+  const ask = await screen.findByRole('dialog', { name: 'Delete My cars?' });
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  turn(1180);
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(document.body.style.overflow).toBe('');
+});
 
 test("another address, such as the browser's Back, asks before a changed filter is left", async () => {
   const { user } = renderEvents('?newFilter=notify', 375);
