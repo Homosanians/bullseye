@@ -1808,6 +1808,11 @@ public static class ControlApp
             DescribeApi(openApi);
             Integration.IntegrationDocument.Describe(openApi);
         });
+        builder.Services.AddOpenApi(Modules.Added.ModuleAddresses.DocumentName, openApi =>
+        {
+            DescribeApi(openApi);
+            Integration.IntegrationDocument.DescribePreview(openApi);
+        });
         builder.Services.ConfigureHttpJsonOptions(json =>
         {
             json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
@@ -1971,6 +1976,7 @@ public static class ControlApp
         ReplayApi.Map(api);
         I18nApi.Map(api);
         Integration.IntegrationApi.Map(app);
+        Modules.Added.ModuleAddresses.Map(app);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

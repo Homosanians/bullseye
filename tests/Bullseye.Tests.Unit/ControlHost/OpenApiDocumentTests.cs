@@ -279,6 +279,9 @@ public class OpenApiDocumentTests
         {
             Assert.StartsWith("Preview: this address may still change.", (string?)operation.Operation["description"], StringComparison.Ordinal);
             Assert.All(["401", "429"], status => Assert.NotNull(operation.Operation["responses"]![status]));
+
+            // Open to a module wherever it stands, and no right is asked: nothing is left to forbid.
+            Assert.Null(operation.Operation["responses"]!["403"]);
         });
 
         // Their own document has them and no other does.
@@ -289,11 +292,11 @@ public class OpenApiDocumentTests
     [Fact]
     public async Task The_preview_document_describes_the_manifest_as_its_schema_does()
     {
-        JsonNode schemas = (await PreviewDocumentAsync())["components"]!["schemas"]!;
+        JsonNode sent = (await PreviewDocumentAsync())["paths"]!["/api/integration/preview/module/manifest"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!;
         JsonNode form = JsonNode.Parse(await File.ReadAllTextAsync(CheckedInPath("src", "Bullseye.Contracts", "module-package.schema.json")))!;
 
-        Assert.Equal(Fields(form), Fields(schemas["ModuleManifestModel"]!));
-        Assert.Equal(Fields(form["properties"]!["events"]!["items"]!), Fields(schemas["ModuleEventKindModel"]!));
+        Assert.Equal(Fields(form), Fields(sent));
+        Assert.Equal(Fields(form["properties"]!["events"]!["items"]!), Fields(sent["properties"]!["events"]!["items"]!));
 
         static (string All, string Required) Fields(JsonNode schema) => (
             string.Join(',', schema["properties"]!.AsObject().Select(field => field.Key).Order(StringComparer.Ordinal)),

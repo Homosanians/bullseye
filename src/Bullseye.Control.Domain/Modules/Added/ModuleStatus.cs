@@ -37,7 +37,35 @@ public enum ModuleStatus
 /// <summary>Which status a module has, and its name for programs.</summary>
 public static class ModuleStatuses
 {
-    public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes) => ModuleStatus.Waiting;
+    /// <summary>
+    /// What is first of all that is so of the module: what keeps it from doing anything, then what is wrong, then what is asked. Whether its
+    /// program is connected, sends too much or needs another key is not in the record.
+    /// </summary>
+    /// <param name="hasMistakes">Whether the last manifest its program sent had mistakes, or was another module's.</param>
+    public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return !developerMode ? ModuleStatus.DeveloperModeOff
+            : module is { Allowed: true, On: false } ? ModuleStatus.Off
+            : hasMistakes ? ModuleStatus.Broken
+            : module is { Allowed: false, Asked: null } ? ModuleStatus.Waiting
+            : !module.Allowed ? ModuleStatus.Asking
+            : module.Asked is not null && module.RefusedRevision != module.Revision ? ModuleStatus.AskingMore
+            : ModuleStatus.NotConnected;
+    }
 
-    public static string NameOf(ModuleStatus status) => string.Empty;
+    public static string NameOf(ModuleStatus status) => status switch
+    {
+        ModuleStatus.Waiting => "waiting",
+        ModuleStatus.Broken => "broken",
+        ModuleStatus.Asking => "asking",
+        ModuleStatus.Connected => "connected",
+        ModuleStatus.AskingMore => "asking_more",
+        ModuleStatus.NotConnected => "not_connected",
+        ModuleStatus.OverLimit => "over_limit",
+        ModuleStatus.NeedsKey => "needs_key",
+        ModuleStatus.Off => "off",
+        ModuleStatus.DeveloperModeOff => "developer_mode_off",
+        _ => throw new ArgumentOutOfRangeException(nameof(status)),
+    };
 }

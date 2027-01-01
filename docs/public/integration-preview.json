@@ -1,0 +1,446 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Bullseye API for modules",
+    "description": "What a module that is not part of Bullseye sends and asks with its key. These addresses may still change. With the rights it was given, a module also reads the API for programs.",
+    "version": "preview"
+  },
+  "paths": {
+    "/api/integration/preview/module/manifest": {
+      "put": {
+        "tags": [
+          "Module"
+        ],
+        "description": "Preview: this address may still change. Says what the module is and what it asks for. Send it at every start: the same again changes nothing. A new right, name or author waits for an administrator, the rest acts at once. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "schema",
+                  "id",
+                  "version",
+                  "name",
+                  "author",
+                  "rights",
+                  "events"
+                ],
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "author": {
+                    "type": "string"
+                  },
+                  "rights": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "kind",
+                        "name"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "icon": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integration/preview/module/state": {
+      "get": {
+        "tags": [
+          "Module"
+        ],
+        "description": "Preview: this address may still change. Where the module stands: whether it may do anything now, what it was given and what is still asked. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
+        "responses": {
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "The seconds to wait before asking again.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "FieldError": {
+        "required": [
+          "path",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "cameraId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ModuleCamera": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ModuleLimitsModel": {
+        "required": [
+          "requestsPerMinute"
+        ],
+        "type": "object",
+        "properties": {
+          "requestsPerMinute": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ModuleState": {
+        "required": [
+          "status",
+          "reason",
+          "rights",
+          "askedRights",
+          "refusedRights",
+          "cameras",
+          "limits",
+          "openEvents",
+          "problems"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "askedRights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "refusedRights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleCamera"
+            }
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ModuleLimitsModel"
+          },
+          "openEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenModuleEvent"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          }
+        }
+      },
+      "OpenModuleEvent": {
+        "required": [
+          "senderId",
+          "camera",
+          "kind",
+          "startedSecondsAgo"
+        ],
+        "type": "object",
+        "properties": {
+          "senderId": {
+            "type": "string"
+          },
+          "camera": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "startedSecondsAgo": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "right": {
+            "type": "string",
+            "description": "With 403: the right the token or the added module lacks."
+          },
+          "reason": {
+            "enum": [
+              "not_allowed_yet",
+              "module_off",
+              "developer_mode_off",
+              "right_missing",
+              "over_limit"
+            ],
+            "type": "string",
+            "description": "With 403 and 429, for an added module alone: why it may not do this."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "With 410: a cursor to go on from, once the list was read again."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "With 400 and 409: what is wrong with the manifest, field by field."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "moduleKey": {
+        "type": "http",
+        "description": "The module\u0027s key, made by an administrator.",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "moduleKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Module"
+    }
+  ]
+}

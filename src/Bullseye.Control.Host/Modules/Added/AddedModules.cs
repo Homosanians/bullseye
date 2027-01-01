@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules.Added;
@@ -25,6 +26,9 @@ public enum AllowOutcome
 /// <param name="Problems">The mistakes in the manifest. With any, or with a refusal, nothing was changed.</param>
 public sealed record ModuleAnswer(AddedModule Module, string? Refusal, IReadOnlyList<FieldError> Problems);
 
+/// <summary>An added module with what stands beside its record.</summary>
+/// <param name="DeveloperMode">Whether any added module may do anything.</param>
+/// <param name="Mistakes">What is wrong with the last manifest its program sent; empty when it was taken, or when none came since the server started.</param>
 public sealed record ModuleLook(AddedModule Module, bool DeveloperMode, IReadOnlyList<FieldError> Mistakes);
 
 /// <summary>
@@ -45,6 +49,12 @@ public sealed class AddedModules
     private readonly IReadOnlySet<string> _builtinIds;
     private readonly ILogger? _logger;
     private readonly Lock _reading = new();
+
+    /// <summary>
+    /// The mistakes of the modules whose last manifest had some. Kept nowhere else: a program sends its manifest at each start, and they are back
+    /// then.
+    /// </summary>
+    private readonly ConcurrentDictionary<long, IReadOnlyList<FieldError>> _mistakes = new();
     private volatile Snapshot _now;
 
     /// <summary>True when the list could not be read after a change: whoever asks for it next tries again.</summary>
@@ -70,7 +80,7 @@ public sealed class AddedModules
     }
 
     /// <summary>
-    /// Raised with the number of each module that a change was of, once the list has it, and of every one when developer mode is switched. It says
+    /// Raised with the number of each module that a change was of, once the list has it, or whose manifest has other mistakes than before, and of every one when developer mode is switched. It says
     /// that something changed and not what: of two changes at once the older may be told last, so a listener reads the list (<see cref="Find"/>,
     /// <see cref="IsOn"/>), which is never older than what it is told of. That a module asked something of Bullseye, or sent an event, is no
     /// change of it.
@@ -87,7 +97,12 @@ public sealed class AddedModules
 
     public AddedModule? Find(string source) => Now().BySource.GetValueOrDefault(source);
 
-    public ModuleLook? Look(string source) => Find(source) is { } module ? new ModuleLook(module, _now.DeveloperMode, []) : null;
+    /// <summary>The module with all that says where it stands.</summary>
+    public ModuleLook? Look(string source)
+    {
+        Snapshot now = Now();
+        return now.BySource.GetValueOrDefault(source) is { } module ? new ModuleLook(module, now.DeveloperMode, _mistakes.GetValueOrDefault(module.Number) ?? []) : null;
+    }
 
     /// <summary>Whether the module does anything now: a person allowed it and has not switched it off, and developer mode is on.</summary>
     public bool IsOn(string source)
@@ -109,6 +124,7 @@ public sealed class AddedModules
             PackageManifestReader.Read(manifest, own is null ? _builtinIds : _builtinIds.Where(id => id != own).ToHashSet(StringComparer.Ordinal));
         if (sent is null)
         {
+            Remember(number, problems);
             return new ModuleAnswer(module, null, problems);
         }
 
@@ -118,8 +134,12 @@ public sealed class AddedModules
             (AddedModule changed, refusal) = ManifestChange.Apply(held, sent);
             return changed;
         });
+        Remember(number, refusal is null ? [] : [MistakeOf(refusal)]);
         return new ModuleAnswer(after, refusal, []);
     }
+
+    /// <summary>The refusal of another module's manifest as a mistake in the one field it is about.</summary>
+    internal static FieldError MistakeOf(string refusal) => new("id", refusal);
 
     /// <summary>
     /// Allows what the module asks for, if that is still the request <paramref name="revision"/>, the one the person was shown.
@@ -156,6 +176,29 @@ public sealed class AddedModules
     /// <param name="cameras">The cameras it reaches from now on, null for all of them, later ones too.</param>
     /// <exception cref="KeyNotFoundException">There is no such module, or it is being removed.</exception>
     public void SetCameras(long number, IReadOnlyList<string>? cameras) => Change(number, held => held with { Cameras = cameras });
+
+    /// <summary>Keeps the mistakes of a module's last manifest, and tells of it only when they are others than before.</summary>
+    private void Remember(long number, IReadOnlyList<FieldError> mistakes)
+    {
+        lock (_mistakes)
+        {
+            if ((_mistakes.GetValueOrDefault(number) ?? []).SequenceEqual(mistakes))
+            {
+                return;
+            }
+
+            if (mistakes.Count > 0)
+            {
+                _mistakes[number] = mistakes;
+            }
+            else
+            {
+                _mistakes.TryRemove(number, out _);
+            }
+        }
+
+        AddedModuleStore.Tell(Changed, listener => listener(number), _logger);
+    }
 
     private static KeyNotFoundException NoSuchModule() => new("There is no such module.");
 
@@ -214,6 +257,11 @@ public sealed class AddedModules
                 _isStale = true;
                 throw;
             }
+        }
+
+        foreach (long gone in _mistakes.Keys.Except(now.All.Where(module => module.Stage == ModuleStage.Live).Select(module => module.Number)))
+        {
+            _mistakes.TryRemove(gone, out _);
         }
 
         foreach (AddedModule module in now.All)

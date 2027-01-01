@@ -113,12 +113,12 @@ public static class TokenGate
             throw new ArgumentException("No module may do this, so the route would let nobody in.", nameof(action));
         }
 
-        return route
+        route
             .WithMetadata(new ModuleRouteMetadata(action, always))
             .AddEndpointFilter(async (context, next) =>
                 ModuleRefusal(context.HttpContext, Who(context.HttpContext).Program.Module!, action, always) ?? await next(context).ConfigureAwait(false))
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        return always && action is null ? route : route.ProducesProblem(StatusCodes.Status403Forbidden);
     }
 
     /// <summary>
@@ -259,12 +259,18 @@ public static class TokenGate
         // As the module is once its use is written, which may be later than it was found. One that was removed since has no key any more.
         if (modules.Use(found, key, now) is not { } module)
         {
-            return RefuseModule(context, found, "its key has ended", cameraId: null, RefusedModule("The key is not valid any more."));
+            return RefuseGone(context, found);
         }
 
         LetIn(context, new LetInProgram(ProgramCaller.Of(module), Principal.Of(module.ToActor()), key));
         return null;
     }
+
+    /// <summary>The answer to a module that was removed while its request was on its way.</summary>
+    internal static IResult RefuseGone(HttpContext context) => RefuseGone(context, Who(context).Program.Module!);
+
+    private static IResult RefuseGone(HttpContext context, ModuleCaller module) =>
+        RefuseModule(context, module, "its key has ended", cameraId: null, RefusedModule("The key is not valid any more."));
 
     /// <summary>
     /// Decides <paramref name="action"/> for the request's program: the answer that refuses it, or null when it may go on, which is then

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Modules.Added;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
@@ -13,12 +14,16 @@ using Microsoft.OpenApi;
 namespace Bullseye.Control.Host.Integration;
 
 /// <summary>
-/// The OpenAPI document of the API for programs. An administrator downloads it from the server, and the documentation site has a copy.
+/// The OpenAPI documents of the API for programs: of <c>v1</c>, which an administrator downloads from the server, and of the addresses for modules,
+/// which may still change. The documentation site has a copy of each.
 /// </summary>
 internal static class IntegrationDocument
 {
     /// <summary>What the document calls the token in the <c>Authorization</c> header.</summary>
     private const string TokenScheme = "accessToken";
+
+    /// <summary>And a module's key.</summary>
+    private const string KeyScheme = "moduleKey";
 
     /// <summary>What a program may send, by the field's name on the wire. What it is answered can gain values, and is not listed.</summary>
     private static readonly Dictionary<string, string[]> Choices = new(StringComparer.Ordinal)
@@ -29,18 +34,12 @@ internal static class IntegrationDocument
 
     public static void Describe(OpenApiOptions openApi)
     {
-        // Without this a document also takes every route that names none, and those are the app's.
-        openApi.ShouldInclude = route => string.Equals(route.GroupName, IntegrationApi.DocumentName, StringComparison.Ordinal);
+        DescribeRoutes(openApi, IntegrationApi.DocumentName, "With 422: what is wrong, field by field.");
         openApi.AddDocumentTransformer(async (document, context, cancellation) =>
         {
             document.Info.Title = "Bullseye API for programs";
             document.Info.Description = "What a program may ask Bullseye with an access token. This version only grows: pass over fields, kinds and messages you do not know.";
-            document.Components ??= new OpenApiComponents();
-            document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
-            {
-                [TokenScheme] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "An access token, made by an administrator." },
-            };
-            document.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(TokenScheme, document)] = [] }];
+            OpenWith(document, TokenScheme, "An access token, made by an administrator.");
 
             // No route answers it: it comes over the socket. Its event is the one the routes answer.
             OpenApiSchema message = await context.GetOrCreateSchemaAsync(typeof(IntegrationMessage), null, cancellation).ConfigureAwait(false);
@@ -48,6 +47,37 @@ internal static class IntegrationDocument
             message.Properties!["event"] = new OpenApiSchemaReference(nameof(IntegrationEvent), document);
             document.AddComponent(nameof(IntegrationMessage), message);
         });
+    }
+
+    /// <summary>The document of the addresses for modules alone.</summary>
+    public static void DescribePreview(OpenApiOptions openApi)
+    {
+        DescribeRoutes(openApi, ModuleAddresses.DocumentName, "With 400 and 409: what is wrong with the manifest, field by field.");
+        openApi.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "Bullseye API for modules";
+            document.Info.Version = "preview";
+            document.Info.Description = "What a module that is not part of Bullseye sends and asks with its key. These addresses may still change. With the rights it was given, a module also reads the API for programs.";
+            OpenWith(document, KeyScheme, "The module's key, made by an administrator.");
+            return Task.CompletedTask;
+        });
+    }
+
+    private static void OpenWith(OpenApiDocument document, string scheme, string description)
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
+        {
+            [scheme] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = description },
+        };
+        document.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(scheme, document)] = [] }];
+    }
+
+    /// <param name="errors">What the field errors of a problem says, as it differs by the status that has it.</param>
+    private static void DescribeRoutes(OpenApiOptions openApi, string name, string errors)
+    {
+        // Without this a document also takes every route that names none, and those are the app's.
+        openApi.ShouldInclude = route => string.Equals(route.GroupName, name, StringComparison.Ordinal);
         openApi.AddSchemaTransformer((schema, context, _) =>
         {
             // The generator requires every field of a record, also one that is left out of the answer when it has nothing to say.
@@ -68,7 +98,7 @@ internal static class IntegrationDocument
 
             if (context.JsonTypeInfo.Type == typeof(ProblemDetails) && context.JsonPropertyInfo is null)
             {
-                DescribeProblem(schema);
+                DescribeProblem(schema, errors);
             }
             else if (context.JsonTypeInfo.Type == typeof(IntegrationModeSwitch))
             {
@@ -82,10 +112,7 @@ internal static class IntegrationDocument
         });
         openApi.AddOperationTransformer((operation, context, _) =>
         {
-            // From what the route asks of the token, so it cannot say another right than the one that is asked for.
-            AccessAction? action = context.Description.ActionDescriptor.EndpointMetadata.OfType<TokenGate.TokenRouteMetadata>().Single().Action;
-            string needs = action is { } needed ? $"Needs the right `{TokenRightRules.WireName(TokenRightRules.NeededFor(needed))}`." : "Any token may ask.";
-            operation.Description = string.IsNullOrEmpty(operation.Description) ? needs : $"{operation.Description} {needs}";
+            operation.Description = string.Join(' ', WordsOf(operation.Description, context.Description.ActionDescriptor.EndpointMetadata));
 
             foreach (AnswerHeader header in context.Description.ActionDescriptor.EndpointMetadata.OfType<AnswerHeader>())
             {
@@ -114,12 +141,26 @@ internal static class IntegrationDocument
         });
     }
 
+    /// <summary>What is said of a route: its own words, and what it asks of the program, from the route itself so that it cannot say another right.</summary>
+    private static IEnumerable<string> WordsOf(string? own, IList<object> metadata)
+    {
+        string[] words = string.IsNullOrEmpty(own) ? [] : [own];
+        if (metadata.OfType<TokenGate.ModuleRouteMetadata>().SingleOrDefault() is { } forModules)
+        {
+            string open = forModules.Action is { } asked ? $"Needs the right `{ModuleRightRules.NamesOf(ModuleRightRules.NeededFor(asked))[0]}`." : "Needs no right.";
+            return ["Preview: this address may still change.", .. words, forModules.Always ? $"{open} Answered also before the module is allowed, while it is off and with developer mode off." : open];
+        }
+
+        AccessAction? action = metadata.OfType<TokenGate.TokenRouteMetadata>().Single().Action;
+        return [.. words, action is { } needed ? $"Needs the right `{TokenRightRules.WireName(TokenRightRules.NeededFor(needed))}`." : "Any token may ask."];
+    }
+
     /// <summary>Why a module may be refused at these addresses.</summary>
     private static readonly string[] ModuleReasons =
         [ModuleRefusals.NotAllowedYet, ModuleRefusals.Off, ModuleRefusals.DeveloperModeOff, ModuleRefusals.RightMissing, ModuleRefusals.OverLimit];
 
     /// <summary>What a problem of this API can hold beside the fields every problem has.</summary>
-    private static void DescribeProblem(OpenApiSchema schema)
+    private static void DescribeProblem(OpenApiSchema schema, string errors)
     {
         schema.Properties ??= new Dictionary<string, IOpenApiSchema>();
         schema.Properties["right"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 403: the right the token or the added module lacks." };
@@ -133,7 +174,7 @@ internal static class IntegrationDocument
         schema.Properties["errors"] = new OpenApiSchema
         {
             Type = JsonSchemaType.Array,
-            Description = "With 422: what is wrong, field by field.",
+            Description = errors,
             Items = new OpenApiSchema
             {
                 Type = JsonSchemaType.Object,
