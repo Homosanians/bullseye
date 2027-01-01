@@ -33,7 +33,10 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     private const string SwitchedOn = "on";
     private const string SwitchedOff = "off";
 
-    /// <summary>What a <see cref="ModuleCaller"/> is read from. The name is taken out of the manifest without the rest of it being read.</summary>
+    /// <summary>
+    /// What a <see cref="ModuleCaller"/> is read from. SQLite parses the whole text of the manifest to take the name out of it; what is spared is our
+    /// own reader with all it checks.
+    /// </summary>
     private const string CallerColumns = """
         number, CASE WHEN json_valid(manifest) AND json_type(manifest, '$.name.en') = 'text' THEN json_extract(manifest, '$.name.en') END, ordinal,
         rights, cameras, allowed, switched_on, key_maker_id, key_maker_name, key_made_ms, key_first_used_ms, key_ended, last_seen_ms, stage

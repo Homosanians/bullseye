@@ -484,6 +484,9 @@ the server does not let it in (400, 401, 403 or 404) it ends with an error, and 
 Then someone has to look: asking again would not help. One case is different: if your server stands behind a reverse
 proxy that answers 404 while the server restarts, take `NotFound` out of that list, and the program tries again instead.
 
+All of this is for a program with a token. An added module that is answered 403 with a `reason` such as `module_off`
+waits some minutes and asks again instead, because an administrator can change that at any time.
+
 Start it with the server's address, the token, the camera's id and what to do:
 
 ```cs

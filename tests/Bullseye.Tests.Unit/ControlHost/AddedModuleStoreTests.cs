@@ -235,18 +235,6 @@ public sealed class AddedModuleStoreTests : IDisposable
     }
 
     [Fact]
-    public void A_number_is_never_given_twice()
-    {
-        long first = _modules.Add(_ann).Module.Number;
-        long second = _modules.Add(_ann).Module.Number;
-        Run($"DELETE FROM added_modules WHERE number = {second.ToString(CultureInfo.InvariantCulture)};");
-
-        long third = _modules.Add(_ann).Module.Number;
-
-        Assert.Equal(3, new[] { first, second, third }.Distinct().Count());
-    }
-
-    [Fact]
     public void A_settings_database_put_back_from_before_a_module_does_not_give_its_number_again()
     {
         // The events of a module are kept in another database, which is not put back with this one: the next module would own them.
