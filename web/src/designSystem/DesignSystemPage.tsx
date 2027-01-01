@@ -5097,6 +5097,32 @@ function FiltersDoDontPattern() {
         }
       />
       <FilterDoDont
+        title="Notify me with no device, e-mail set up"
+        why="A warning that nothing comes, though e-mail does."
+        good={
+          <div className={styles.doDontSpecimen}>
+            <SwitchRow label="Notify me" checked onChange={() => undefined} />
+            <NoDeviceHint lack={{ reaching: ['email'], over: false }} />
+          </div>
+        }
+        bad={
+          <div className={styles.doDontSpecimen}>
+            <SwitchRow label="Notify me" checked onChange={() => undefined} />
+            <NoDeviceHint lack={{ reaching: [], over: false }} />
+          </div>
+        }
+      />
+      <FilterDoDont
+        title="Leaving a filter with changes"
+        why="The way to the place a line leads to costs the filter: nothing on it saves."
+        good={bad([
+          <span key="a">Keep editing</span>,
+          <span key="b">Discard changes</span>,
+          <strong key="c">Save and continue</strong>,
+        ])}
+        bad={bad([<span key="a">Keep editing</span>, <strong key="b">Discard changes</strong>])}
+      />
+      <FilterDoDont
         title="A one-camera feed"
         why="Every saved filter offered beside one camera: the remembered Dune stays chosen, and Pantry's feed is empty."
         good={

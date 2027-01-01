@@ -34,9 +34,10 @@ A module's tab, from the top:
   when that is some cameras but not all, the line under it names them, such as "On for Dune,
   Pantry, Fence". Switching it **Off** turns the module off on every camera, the cameras' own
   values included. Switching it **On** while no camera is ticked turns it on for all of them.
-  The module's own page, such as **Plates**, says it too while that is not every camera: "Licence
-  plates is on for Dune and Pantry only.", with **Choose cameras**, which opens this tab. Someone who is not
-  an administrator reads only about the cameras whose recordings they may watch, and has no link.
+  The module's own page, such as **Plates**, says it too while that is not every camera: "On for
+  Dune and Pantry only.", with **Choose cameras**, which opens this tab. Where the names would take more than
+  two lines on a phone, it says how many cameras. Someone who is not an administrator reads only about the
+  cameras whose recordings they may watch, and has no link.
   A badge beside it says when it cannot simply run:
   - **Needs models:** it is on, but its models are not installed yet. **Download**, with the size,
     gets them; the link under the switch leads to the **Models** tab of **Settings › Intelligence**.

@@ -257,7 +257,18 @@ the line:
 
 It is shown only when the filter would use push, and only when none of your devices is set up: if your phone
 is, a computer that is not says nothing. The sentence under the filter's name then reads "Does not notify
-me: no device is set up." If e-mail is on for the filter too, it still says "Notifies me."
+me: no device is set up."
+
+If the filter also goes by e-mail, what counts is whether e-mail can reach you: the server has a
+[mail server](#e-mail), and you have an e-mail address in **Preferences**. Then the sentence says "Notifies me.",
+and the line is information, not a warning: "E-mail reaches you. None of your devices gets notifications." A
+filter that goes by e-mail alone, where e-mail cannot reach you, says "Does not notify me. E-mail is not set up."
+
+While the line is shown, Bullseye looks for a new device every 30 seconds and when you come back to the page, so
+it goes by itself once you have set up your phone.
+
+If you follow the link from a filter with changes, Bullseye asks first. **Save and continue** saves the filter and
+then opens the page; if the filter cannot be saved, you stay in the editor and **Save** says why.
 
 If nothing can notify you at all, the Notifications tab offers **New filter**: it opens the editor of a new
 filter with **Notify me** on. Nothing is made until you save it.
