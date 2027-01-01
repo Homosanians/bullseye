@@ -1467,6 +1467,15 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>().Changed += modules.Tell;
             return modules;
         });
+        builder.Services.AddSingleton(services =>
+        {
+            // One that failed to load is a built-in module too: no added one takes its id.
+            ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+            return new Modules.Added.AddedModules(
+                services.GetRequiredService<Modules.Added.AddedModuleStore>(),
+                registry.All.Select(module => module.Id).Concat(registry.Failed.Select(module => module.Id)).ToHashSet(StringComparer.Ordinal),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+        });
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 
