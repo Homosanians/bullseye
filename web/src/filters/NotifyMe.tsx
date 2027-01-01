@@ -253,8 +253,7 @@ export function useThen({
     }
   };
 
-  // What Save would make of it; null while that is read, or where it could not be.
-  const telling: Telling | null = mine.failed
+  const told: Telling | null = mine.failed
     ? null
     : !notify.on
       ? 'off'
@@ -266,10 +265,13 @@ export function useThen({
               pausedUntil: mine.subscription?.pausedUntil ?? null,
               urgency: mine.urgency,
               delivery: push.delivery,
-              noDevice: push.none,
+              noDevice: push.none || push.refused,
             },
             now,
           );
+  // What Save would make of it; null while that is read, or where it could not be: by push alone,
+  // with my devices refused, nobody knows.
+  const telling = push.refused && told === 'noDevice' ? null : told;
 
   return {
     me,

@@ -35,6 +35,8 @@ export function useNoDevice(
   known: boolean;
   lack: DeviceLack | null;
   none: boolean;
+  /** My devices could not be read: whether push reaches me is not known. */
+  refused: boolean;
   delivery: DeliverySettings | null;
   deliveryRead: boolean;
 } {
@@ -65,6 +67,7 @@ export function useNoDevice(
         }
       : null,
     none,
+    refused: devices === null && failure !== null,
     delivery: settings,
     deliveryRead: read,
   };
