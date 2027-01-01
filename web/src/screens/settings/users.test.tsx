@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -1419,4 +1419,96 @@ test('the question cancelled while the rights are read again takes nothing', asy
   });
   expect(patches()).toEqual([]);
   expect(form).toBeInTheDocument();
+});
+
+test('what was typed or picked back to what it was is no change, and is not sent', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  const mail = within(form).getByRole('textbox', { name: 'E-mail (optional)' });
+  await user.type(mail, 'x');
+  await user.clear(mail);
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { email: 'cleo@example.com' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ email: 'cleo@example.com' });
+});
+
+test('cameras, permissions and features put back to what they were are no change either', async () => {
+  const box = createMockControlPlane(Date.now(), TEAM);
+  await createApiClient({ fetch: box.fetch }).updateUser('ben', {
+    level: 'custom',
+    permissions: ['live', 'playback'],
+    viewScope: { kind: 'allExcept', cameras: [] },
+  });
+  renderShared(box);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ben');
+  const save = screen.getByRole('button', { name: 'Save' });
+  const talk = within(form)
+    .getAllByRole('checkbox')
+    .find((each) => !(each as HTMLInputElement).checked) as HTMLElement;
+  await user.click(talk);
+  expect(save).toBeEnabled();
+  await user.click(talk);
+  expect(save).toBeDisabled();
+
+  const cases = await within(form).findByRole('radiogroup', { name: 'Cases' });
+  const was = within(cases).getByRole('radio', { checked: true });
+  await user.click(
+    within(cases)
+      .getAllByRole('radio')
+      .find((each) => each !== was) as HTMLElement,
+  );
+  expect(save).toBeEnabled();
+  await user.click(was);
+  expect(save).toBeDisabled();
+
+  const watch = within(form).getByRole('radiogroup', {
+    name: 'Cameras they may watch: which cameras',
+  });
+  await user.click(within(watch).getByRole('radio', { name: 'Only' }));
+  expect(save).toBeEnabled();
+  await user.click(within(watch).getByRole('radio', { name: 'All' }));
+  expect(save).toBeDisabled();
+});
+
+test('Enter with nothing changed sends nothing and leaves the panel as it is', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  fireEvent.submit(form);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toEqual([]);
+  expect(form).toBeInTheDocument();
+
+  // Nor after a level that was picked back: there is nothing to save, nor to ask about on leaving.
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  fireEvent.submit(form);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toEqual([]);
+  await user.click(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ben/ }),
+  );
+  expect(await screen.findByRole('form', { name: 'User Ben' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a space after the name is nothing to send: Save closes the panel', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' ');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([]);
 });
