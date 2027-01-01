@@ -311,14 +311,26 @@ public sealed class AddedModuleStoreTests : IDisposable
             Assert.Equal((Start.AddHours(1), new DateOnly(2026, 12, 30), 41), (module.LastSeen, module.CountedDay, module.CountedEvents));
         }
 
-        // As it was sent, spaces and all.
-        Assert.Equal(held.Text, Scalar("SELECT manifest FROM added_modules;"));
-
         AddedModule cleared = _modules.Change(made.Number, module => module with { Asked = null, RefusedRevision = null, Cameras = null })!;
         Assert.Null(cleared.Asked);
         Assert.Null(cleared.RefusedRevision);
         Assert.Null(cleared.Cameras);
         Assert.Equal(held, cleared.Manifest);
+    }
+
+    [Fact]
+    public void New_kinds_in_force_while_a_new_name_waits_are_stored_like_any_other_manifest()
+    {
+        (AddedModule made, _) = _modules.Add(_ann);
+        PackageManifest held = Manifest();
+        PackageManifest sent = Read(Text("2.0.0").Replace("Door contact", "Window contact", StringComparison.Ordinal).Replace("door_open", "window_open", StringComparison.Ordinal));
+        PackageManifest inForce = sent with { Name = held.Name, Author = held.Author, Rights = held.Rights };
+
+        _modules.Change(made.Number, module => module with { Manifest = inForce, Asked = sent });
+
+        AddedModule module = Assert.Single(_modules.List());
+        Assert.Equal((inForce, sent), (module.Manifest, module.Asked));
+        Assert.Equal(("Door contact", "window_open"), (module.NameIn("en"), Assert.Single(module.Manifest!.Events).Kind));
     }
 
     [Fact]
@@ -333,9 +345,9 @@ public sealed class AddedModuleStoreTests : IDisposable
             module => module with { CreatedAt = Start.AddDays(1) },
             module => module with { CreatedByName = "Ben" },
 
-            // Another name than the stored text would give.
-            module => module with { Manifest = read with { Author = "Someone else" } },
-            module => module with { Asked = read with { Text = null } },
+            // What could not be read back.
+            module => module with { Manifest = read with { Author = string.Empty } },
+            module => module with { Asked = read with { Version = "one" } },
 
             // Images need Read; a token's list holds ids as cameras have them.
             module => module with { Rights = TokenRights.Images },

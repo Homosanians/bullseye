@@ -24,6 +24,8 @@ public static class PackageManifestReader
 
     private static readonly ManifestSchema Schema = ManifestSchema.Package();
 
+    public static PackageManifest? ReadWritten(string text) => null;
+
     public static (PackageManifest? Manifest, IReadOnlyList<FieldError> Errors) Read(ReadOnlySpan<byte> json, IReadOnlySet<string> builtinIds)
     {
         ArgumentNullException.ThrowIfNull(builtinIds);

@@ -382,10 +382,99 @@ public class PackageManifestTests
             Assert.All(errors, error => Assert.InRange(error.Path.Length, 1, 120));
             read += manifest is null ? 0 : 1;
             refused += errors.Any(error => error.Path != "$") ? 1 : 0;
+            Assert.True(manifest is null || manifest.Equals(PackageManifestReader.ReadWritten(PackageManifestWriter.Write(manifest))), $"seed {seed}, {i}: not read back as it was");
         }
 
         // Guards the test itself: most of it must get past the parser.
         Assert.True(refused > 750, $"only {refused} were refused by a field, {read} read");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Every_manifest_the_reader_accepts_is_written_and_read_back_equal(int seed)
+    {
+        var random = new Random(seed);
+        for (int i = 0; i < 400; i++)
+        {
+            PackageManifest manifest = Good(Generated(random).ToJsonString());
+
+            Assert.Equal(manifest, PackageManifestReader.ReadWritten(PackageManifestWriter.Write(manifest)));
+        }
+    }
+
+    [Fact]
+    public void One_put_together_of_two_is_read_back_though_it_is_longer_than_a_module_may_send()
+    {
+        PackageManifest held = Good(Long(14));
+        PackageManifest sent = Good(Long(1));
+        PackageEvent[] more = [.. Enumerable.Range(0, 5).Select(i => sent.Events[0] with { Kind = $"more_{i}" })];
+        PackageManifest mixed = sent with { Author = "Someone else", Events = [.. held.Events, .. more] };
+
+        string written = PackageManifestWriter.Write(mixed);
+
+        Assert.True(Encoding.UTF8.GetByteCount(written) > 64 * 1024, "the test means one that is too long to be sent");
+        Assert.Equal(mixed, PackageManifestReader.ReadWritten(written));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("not json")]
+    [InlineData("{\"schema\": 1")]
+    public void What_is_no_manifest_is_read_back_as_none(string text) => Assert.Null(PackageManifestReader.ReadWritten(text));
+
+    /// <summary>A manifest of so many kinds, each named in forty languages with the longest words in letters of four bytes.</summary>
+    private static string Long(int kinds)
+    {
+        string word = string.Concat(Enumerable.Repeat("\U0001F6AA", 20));
+        string words = "{\"en\":\"Door\"" + string.Concat(Enumerable.Range(0, 39).Select(i => $",\"de-x{i:00}\":\"{word}\"")) + "}";
+        string events = string.Join(',', Enumerable.Range(0, kinds).Select(i => $"{{\"kind\":\"kind_{i}\",\"name\":{words}}}"));
+        return $"{{\"schema\":1,\"id\":\"door_contact\",\"version\":\"1.0.0\",\"author\":\"Jane Example\",\"rights\":[],\"name\":{words},\"events\":[{events}]}}";
+    }
+
+    /// <summary>A manifest the reader takes, in as many shapes as the form allows.</summary>
+    private static JsonObject Generated(Random random)
+    {
+        string[] tags = ["de", "de-AT", "fr", "pt-BR", "zh-Hant-TW", "uk"];
+        string[] words = ["Door", "Tür \"offen\"", "門", "back\\slash", "a/b & c's", "\U0001F6AA open", "e\u0301t\u00E9", "\u05D3\u05DC\u05EA", "{\"en\":1}"];
+        JsonObject Words()
+        {
+            var said = new JsonObject { ["en"] = words[random.Next(words.Length)] };
+            foreach (string tag in tags.Where(_ => random.Next(3) == 0))
+            {
+                said[tag] = words[random.Next(words.Length)];
+            }
+
+            return said;
+        }
+
+        var events = new JsonArray();
+        for (int i = random.Next(0, 21); i > 0; i--)
+        {
+            var one = new JsonObject { ["kind"] = $"kind_{i}", ["name"] = Words() };
+            if (random.Next(2) == 0)
+            {
+                one["icon"] = PackageIcons.All[random.Next(PackageIcons.All.Count)];
+            }
+
+            events.Add((JsonNode)one);
+        }
+
+        TokenRights[] closed = [.. Enumerable.Range(0, (int)ModuleRightRules.All + 1).Select(bits => (TokenRights)bits).Where(ModuleRightRules.IsClosed)];
+        string[] rights = [.. ModuleRightRules.NamesOf(closed[random.Next(closed.Length)])];
+        random.Shuffle(rights);
+        return new JsonObject
+        {
+            ["schema"] = 1,
+            ["id"] = $"module_{random.Next(100)}",
+            ["version"] = $"{random.Next(3)}.{random.Next(100)}.{random.Next()}",
+            ["name"] = Words(),
+            ["author"] = words[random.Next(words.Length)],
+            ["rights"] = new JsonArray([.. rights.Select(right => (JsonNode)right)]),
+            ["events"] = events,
+        };
     }
 
     [Fact]
