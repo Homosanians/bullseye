@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Callout } from '../components/Callout';
+import { navigate } from '../navigation';
 import { THIS_DEVICE_HREF } from '../screens/preferences/preferencesAddress';
 import { channelName } from './urgencyWords';
 import type { DeviceLack } from './useNoDevice';
@@ -40,7 +41,7 @@ export function NoDeviceHint({
                   if (onLeave === undefined || elsewhere) return;
                   event.preventDefault();
                   onLeave(() => {
-                    window.location.hash = THIS_DEVICE_HREF;
+                    navigate(THIS_DEVICE_HREF, { force: true });
                   });
                 }}
               >

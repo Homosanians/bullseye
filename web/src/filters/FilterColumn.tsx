@@ -37,7 +37,7 @@ export interface FilterColumnProps {
    * A wide screen edits in the middle column: the row's pencil opens it there.
    * Absent: the editor sits under the row.
    */
-  editingElsewhere?: { id: string | null; onEdit: (id: string | null) => void };
+  editingElsewhere?: { id: string | null; onEdit: (filter: SavedFilter | null) => void };
   /** Edit list: grips, pin and hide on the rows, the hidden ones greyed. */
   arranging?: boolean;
   /** "+ New filter" at the end of the list: an editor for a draft, saved only on Save. */
@@ -194,8 +194,7 @@ export function FilterColumn({
                       editingElsewhere.onEdit(null);
                       return;
                     }
-                    if (!current) onChoose(value);
-                    editingElsewhere.onEdit(filter.id);
+                    editingElsewhere.onEdit(filter);
                   }}
                 >
                   <Icon icon={Pencil} size="sm" />

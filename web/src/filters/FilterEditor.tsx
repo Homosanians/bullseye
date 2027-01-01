@@ -2,10 +2,12 @@ import { Lock, Shapes, Users } from 'lucide-react';
 import {
   Suspense,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
   type SubmitEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +43,7 @@ import { Switch } from '../components/Switch';
 import { useSaveFailures } from '../components/saveFailure';
 import { TextInput } from '../components/TextInput';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
+import { navigate } from '../navigation';
 import type { EventSearchState } from '../screens/search/searchAddress';
 import {
   COUNTED_FROM_CREATION,
@@ -200,7 +203,16 @@ export function mayWrite(
   return filter.visibility === 'public' ? isAdmin : filter.ownerUserId === me?.id;
 }
 
+/** What the page that shows an editor asks of it before it closes it, or puts another in its place. */
+export interface FilterEditorHandle {
+  /** The person changed something since it opened; what a new filter was opened with is no change. */
+  touched: () => boolean;
+  /** Goes on at once, or after the question while the person's changes are not saved. */
+  leave: (way: 'close' | 'page', go: () => void) => void;
+}
+
 export interface FilterEditorProps {
+  ref?: Ref<FilterEditorHandle>;
   filter: SavedFilter;
   /** A new filter that starts with Notify me on: to be told is what it was asked for. */
   notifyMe?: boolean;
@@ -258,6 +270,7 @@ type ListKind = 'source' | 'kind';
  * saved, and the preview follows the draft.
  */
 export function FilterEditor({
+  ref,
   filter,
   notifyMe = false,
   cameras,
@@ -339,8 +352,15 @@ export function FilterEditor({
   // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
   // it opens, in words, and the way there.
   const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
-  // The question whose Save and continue is running; null once the person chose to stay meanwhile.
-  const goingOn = useRef<(() => void) | null>(null);
+  // The Save and continue that is running and where it leads; null once the person chose to stay
+  // meanwhile, or the editor is gone: then it leads nowhere.
+  const goingOn = useRef<{ go: () => void; stays: boolean } | null>(null);
+  useEffect(
+    () => () => {
+      goingOn.current = null;
+    },
+    [],
+  );
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -521,6 +541,8 @@ export function FilterEditor({
       }
       if (then.dirty) await then.save(filter.id);
       if (writable && filterDirty) onChanged();
+      // Asked to close while this Save was on its way: there is nothing left to ask about.
+      setLeaving(null);
       return true;
     } catch (failure) {
       if (failure instanceof ThenRefused)
@@ -553,20 +575,37 @@ export function FilterEditor({
     setRound((was) => was + 1);
   };
 
-  /** Goes to another page, after a question while the filter has changes. */
+  /** Goes to another page, after a question while there is anything to save. */
   const leave = (words: string, go: () => void) => {
     if (dirty) setLeaving({ words, go });
     else go();
   };
+  // A new filter is all to be saved, yet nothing is lost with one that nobody touched. One whose
+  // notifications were refused is made already, and they are still to be written.
+  const touched = changed || renamed || then.touched || created !== null;
+  useImperativeHandle(ref, () => ({
+    touched: () => touched || goingOn.current !== null,
+    leave: (way, go) => {
+      // Asked again while it saves (the browser's Back): the last way asked for is the one it takes.
+      if (goingOn.current !== null) goingOn.current.go = go;
+      else if (touched)
+        setLeaving({
+          words: way === 'close' ? t('filters.leave.close') : t('filters.leave.page'),
+          go,
+        });
+      else go();
+    },
+  }));
   // Conditions I may not write would be left behind by a Save of my notifications alone.
   const savesAll = saveable && (writable || !filterDirty);
   const saveAndGo = async (go: () => void) => {
-    goingOn.current = go;
-    const saved = await save(() => goingOn.current !== go);
-    if (goingOn.current !== go) return;
+    const going = { go, stays: false };
+    goingOn.current = going;
+    const saved = await save(() => going.stays);
+    if (goingOn.current !== going) return;
     goingOn.current = null;
     setLeaving(null);
-    if (saved) go();
+    if (saved) going.go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -967,7 +1006,7 @@ export function FilterEditor({
                 }}
                 onLeave={(route) => {
                   leave(t('filters.leave.page'), () => {
-                    window.location.hash = `#${route}`;
+                    navigate(route, { force: true });
                   });
                 }}
                 action={
@@ -1293,6 +1332,7 @@ export function FilterEditor({
             go();
           }}
           onStay={() => {
+            if (goingOn.current !== null) goingOn.current.stays = true;
             goingOn.current = null;
             setLeaving(null);
           }}

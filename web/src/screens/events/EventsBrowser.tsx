@@ -42,9 +42,10 @@ import {
   namedFilterDraft,
   newFilterDraft,
   zoneFilterDraft,
+  type FilterEditorHandle,
 } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
-import { replaceAddress } from '../../navigation';
+import { navigate, parseRoute, replaceAddress, setNavigationGuard } from '../../navigation';
 import { useNow } from '../useNow';
 import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
@@ -390,14 +391,61 @@ export function EventsBrowser({
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
+  // The one editor on screen, whichever place it stands in. What closes it or puts another in its
+  // place goes through it, so that what a person changed is never dropped without a question.
+  const editorOpen = useRef<FilterEditorHandle>(null);
+  const leaveEditor = (go: () => void) => {
+    if (editorOpen.current === null) go();
+    else editorOpen.current.leave('close', go);
+  };
+  // Whether an address leaves the editor where it is: this page, with no other filter to open, and the
+  // same list (a new filter stays open over any).
+  const keepsEditor = useRef<(to: string) => boolean>(() => false);
+  useEffect(() => {
+    keepsEditor.current = (to) => {
+      const { areaId, path: next } = parseRoute(to);
+      return (
+        areaId === 'events' &&
+        (next === '' || next.startsWith('?')) &&
+        !editsFilter(next) &&
+        draftOf(next, null) === null &&
+        (drafting !== null || parseEvents(next).list === list)
+      );
+    };
+  });
+  // Another address (a link, the rail, the browser's Back) and closing the tab ask too.
+  useEffect(() => {
+    setNavigationGuard({
+      allow: (to) => {
+        const editor = editorOpen.current;
+        if (editor === null || !editor.touched() || keepsEditor.current(to)) return true;
+        editor.leave('page', () => {
+          navigate(to, { force: true });
+        });
+        return false;
+      },
+      dirty: () => editorOpen.current?.touched() ?? false,
+    });
+    return () => {
+      setNavigationGuard(null);
+    };
+  }, []);
+
   // The list is the base and the conditions an unsaved search over it: another list keeps
   // them (a search such as "Person, Gate, Yesterday" stays from Alerts to Detections).
-  const chooseList = (next: FeedChoice) => {
-    // The row of the filter being edited is no way out of its editor, which would lose a draft.
+  const putList = (next: FeedChoice) => {
     if (next !== list) setEditingId(null);
     setAddressList(null);
     setLink(null);
     feedState.choose(next);
+  };
+  const chooseList = (next: FeedChoice) => {
+    const choose = () => {
+      putList(next);
+    };
+    // The row of the filter being edited keeps its editor, and a new filter stays open over any.
+    if (next === list || drafting !== null) choose();
+    else leaveEditor(choose);
   };
   // A filter just saved from the search holds its cameras and kinds now; only the time stays (the
   // range and the hours), as a filter keeps what, and Time picks when.
@@ -524,11 +572,12 @@ export function EventsBrowser({
       : null);
   // Left before the filters are read again, or it would be said for a moment that it is gone.
   const onDeleted = () => {
-    chooseList('detections');
+    putList('detections');
     void filters.reload();
   };
   const editor = selected !== null && (
     <FilterEditor
+      ref={editorOpen}
       key={selected.id}
       filter={selected}
       cameras={sheetCameras}
@@ -546,8 +595,22 @@ export function EventsBrowser({
   );
 
   const draftNew = () => {
-    setEditingId(null);
-    setDrafting({ filter: newFilterDraft(permissions.me), notifyMe: false });
+    leaveEditor(() => {
+      setArranging(false);
+      setEditingId(null);
+      setDrafting({ filter: newFilterDraft(permissions.me), notifyMe: false });
+    });
+  };
+  const closeEditor = () => {
+    leaveEditor(() => {
+      setDrafting(null);
+      setEditingId(null);
+    });
+  };
+  const closeSheet = () => {
+    leaveEditor(() => {
+      setSheet(false);
+    });
   };
 
   // The filters, as a list with the selected one's editor under it.
@@ -563,15 +626,15 @@ export function EventsBrowser({
         ? {
             editingElsewhere: {
               id: drafting === null ? editingId : null,
-              onEdit: (id: string | null) => {
-                setDrafting(null);
-                setEditingId(id);
+              onEdit: (filter: SavedFilter | null) => {
+                leaveEditor(() => {
+                  if (filter !== null && choiceOf(filter) !== list) putList(choiceOf(filter));
+                  setDrafting(null);
+                  setEditingId(filter?.id ?? null);
+                });
               },
             },
-            onNew: () => {
-              setArranging(false);
-              draftNew();
-            },
+            onNew: draftNew,
           }
         : {})}
     />
@@ -592,16 +655,11 @@ export function EventsBrowser({
         editorPane={
           edited !== null ? (
             <div className={styles.eventsEditorPane}>
-              <Button
-                variant="link"
-                onClick={() => {
-                  setDrafting(null);
-                  setEditingId(null);
-                }}
-              >
+              <Button variant="link" onClick={closeEditor}>
                 Back to the results
               </Button>
               <FilterEditor
+                ref={editorOpen}
                 key={drafting === null ? edited.id : `new:${edited.created}`}
                 wide
                 filter={edited}
@@ -725,12 +783,7 @@ export function EventsBrowser({
         }
       />
       {layout !== 'wide' && sheet && (
-        <BottomSheet
-          title="Filters"
-          onClose={() => {
-            setSheet(false);
-          }}
-        >
+        <BottomSheet title="Filters" onClose={closeSheet}>
           <div className={styles.eventsSheetBody}>
             {conditionsColumn(
               true,
@@ -747,20 +800,21 @@ export function EventsBrowser({
                     Edit {selected.name}
                   </Button>
                 ) : (
-                  <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
+                  <EditorFold
+                    filter={selected}
+                    open={sheetEditing}
+                    onOpen={(open) => {
+                      leaveEditor(() => {
+                        setSheetEditing(open);
+                      });
+                    }}
+                  >
                     {editor}
                   </EditorFold>
                 )),
             )}
           </div>
-          <Button
-            variant="primary"
-            block
-            className={styles.eventsTouch}
-            onClick={() => {
-              setSheet(false);
-            }}
-          >
+          <Button variant="primary" block className={styles.eventsTouch} onClick={closeSheet}>
             {search.total === null
               ? 'Show results'
               : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
@@ -768,14 +822,9 @@ export function EventsBrowser({
         </BottomSheet>
       )}
       {layout !== 'wide' && editing !== null && (
-        <Modal
-          title={editing.name}
-          initialFocus="title"
-          onClose={() => {
-            setEditingId(null);
-          }}
-        >
+        <Modal title={editing.name} initialFocus="title" onClose={closeEditor}>
           <FilterEditor
+            ref={editorOpen}
             key={editing.id}
             filter={editing}
             cameras={sheetCameras}
@@ -796,14 +845,9 @@ export function EventsBrowser({
       {layout !== 'wide' && drafting !== null && (
         // A new filter, from the picker or asked for from elsewhere: a screen with no editor column
         // edits it in a dialog of its own, as a phone edits a filter.
-        <Modal
-          title={t('filters.newFilter')}
-          initialFocus="title"
-          onClose={() => {
-            setDrafting(null);
-          }}
-        >
+        <Modal title={t('filters.newFilter')} initialFocus="title" onClose={closeEditor}>
           <FilterEditor
+            ref={editorOpen}
             key={`new:${drafting.filter.created}`}
             filter={drafting.filter}
             notifyMe={drafting.notifyMe}

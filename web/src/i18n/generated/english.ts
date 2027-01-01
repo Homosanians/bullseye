@@ -179,6 +179,7 @@ export const english = {
         title: 'Leave the filter?',
         zones: "Drawing zones opens the camera's page. The changes to this filter are not saved.",
         page: 'This opens another page. The changes to this filter are not saved.',
+        close: 'The changes to this filter are not saved.',
         stay: 'Keep editing',
         discard: 'Discard changes',
         save: 'Save and continue',

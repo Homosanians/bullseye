@@ -181,6 +181,10 @@ export function useThen({
     mine.loaded &&
     (notify.on !== notifyBase.on || (notify.on && !sameNotify(notify.draft, notifyBase.draft)));
 
+  // A new filter that starts with Notify me on: only what the person changed since is a change.
+  const notifyTouched =
+    started === null ? notifyDirty : !notify.on || !sameNotify(notify.draft, started.draft);
+
   const subscribed = audience.theirs.map((one) => one.userId).sort();
   const othersKey = audience.loaded
     ? `${filterId ?? ''}|${String(audience.everyone)}|${subscribed.join(',')}`
@@ -297,6 +301,8 @@ export function useThen({
     },
     errors,
     dirty: notifyDirty || othersDirty,
+    /** The same, without what a new filter starts with. */
+    touched: notifyTouched || othersDirty,
     discard,
     save,
   };
