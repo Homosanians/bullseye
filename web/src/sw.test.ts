@@ -21,20 +21,29 @@ interface Client {
   navigatedTo: string | null;
   visibilityState: string;
   messages: unknown[];
-  postMessage: (message: unknown) => void;
+  postMessage: (message: unknown, transfer?: MessagePort[]) => void;
   focus: () => Promise<Client>;
   navigate: (to: string) => Promise<Client>;
 }
 
-function openClient(url: string, steerable = true, visibilityState = 'visible'): Client {
+function openClient(
+  url: string,
+  {
+    steerable = true,
+    visibilityState = 'visible',
+    /** A page of this version takes the path itself and says so; an older one knows no such message. */
+    answers = false,
+  } = {},
+): Client {
   const client: Client = {
     url,
     focused: false,
     navigatedTo: null,
     visibilityState,
     messages: [],
-    postMessage: (message) => {
+    postMessage: (message, transfer) => {
       client.messages.push(message);
+      if (answers) transfer?.[0]?.postMessage(true);
     },
     focus: () => {
       client.focused = true;
@@ -77,7 +86,14 @@ function load(windows: Client[] = []) {
     },
   };
   const code = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
-  runInNewContext(code, { self: fake, URL });
+  runInNewContext(code, {
+    self: fake,
+    URL,
+    MessageChannel,
+    clearTimeout,
+    // The wait for a page that does not answer, which no test needs to sit out.
+    setTimeout: (then: () => void) => setTimeout(then, 20),
+  });
   const waitUntil = (promise: Promise<unknown>) => {
     waits.push(promise);
   };
@@ -182,7 +198,19 @@ test('sw: a click opens the app at the notice path', async () => {
   expect(worker.opened).toEqual([`${SCOPE}#/devices/gate?at=1`]);
 });
 
-test('sw: a click moves a window that is open to the notice path', async () => {
+test('sw: a click hands the path to the page that is open, which goes there itself', async () => {
+  const app = openClient(`${SCOPE}#/live`, { answers: true });
+  const worker = load([app]);
+
+  await worker.click('#/devices/gate');
+
+  expect(app.focused).toBe(true);
+  expect(app.messages).toEqual([{ open: '#/devices/gate' }]);
+  expect(app.navigatedTo).toBeNull();
+  expect(worker.opened).toEqual([]);
+});
+
+test('sw: a click moves a window whose page does not answer to the notice path', async () => {
   const elsewhere = openClient('https://other.example/');
   const app = openClient(`${SCOPE}#/live`);
   const worker = load([elsewhere, app]);
@@ -196,12 +224,12 @@ test('sw: a click moves a window that is open to the notice path', async () => {
 });
 
 test('sw: a click on a window it cannot steer sends the path to it and opens nothing', async () => {
-  const app = openClient(`${SCOPE}#/live`, false);
+  const app = openClient(`${SCOPE}#/live`, { steerable: false });
   const worker = load([app]);
 
   await worker.click('#/devices/gate');
 
-  expect(app.messages).toEqual([{ path: '#/devices/gate' }]);
+  expect(app.messages).toEqual([{ open: '#/devices/gate' }, { path: '#/devices/gate' }]);
   expect(worker.opened).toEqual([]);
 });
 
@@ -218,7 +246,7 @@ test('sw: a click with no path only brings the app to the front', async () => {
 });
 
 test('sw: a click prefers the window that can be seen', async () => {
-  const hidden = openClient(`${SCOPE}#/live`, true, 'hidden');
+  const hidden = openClient(`${SCOPE}#/live`, { visibilityState: 'hidden' });
   const seen = openClient(`${SCOPE}#/cases`);
   const worker = load([hidden, seen]);
 

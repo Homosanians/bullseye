@@ -350,6 +350,131 @@ test('a step back to the page shown that never arrives does not hold the next on
   await at(page, '#/cases');
 });
 
+/** What the app's own service worker holds, as a press on a notification calls it. */
+interface WorkerScope {
+  openAt: (path: string) => Promise<void>;
+  registration: { scope: string };
+  clients: {
+    matchAll: (of: { type: 'window' }) => Promise<{ navigate: (to: string) => Promise<unknown> }[]>;
+  };
+}
+
+/** The app's service worker, in control of the page as where notifications are on. */
+async function workerOf(page: Page) {
+  await page.evaluate(async () => {
+    const container = navigator.serviceWorker;
+    await container.register('sw.js');
+    if (container.controller === null)
+      await new Promise((resolve) => {
+        container.addEventListener('controllerchange', resolve, { once: true });
+      });
+  });
+  const [worker] = page.context().serviceWorkers();
+  if (worker === undefined) throw new Error('no service worker');
+  return worker;
+}
+
+const NOTICES = {
+  'a notice': async (page: Page, path: string) => {
+    const worker = await workerOf(page);
+    await worker.evaluate((to) => (self as unknown as WorkerScope).openAt(to), path);
+  },
+  // A worker of the version before steers the window itself.
+  'a notice, by an older worker,': async (page: Page, path: string) => {
+    const worker = await workerOf(page);
+    await worker.evaluate(async (to) => {
+      const scope = self as unknown as WorkerScope;
+      const [shown] = await scope.clients.matchAll({ type: 'window' });
+      await shown?.navigate(scope.registration.scope + to);
+    }, path);
+  },
+};
+
+for (const [what, press] of Object.entries(NOTICES)) {
+  test(`${what} opened is a step like any other: Back refused from it loses none`, async ({
+    page,
+  }) => {
+    await page.goto('./#/devices');
+    await rail(page, 'Cases');
+    await at(page, '#/cases');
+    await press(page, '#/settings/system');
+    await at(page, '#/settings/system');
+    await change(page);
+
+    await back(page);
+    await answer(page, 'Cancel');
+    await at(page, '#/settings/system');
+    await putBack(page);
+    await page.goBack();
+    await at(page, '#/cases');
+    await page.goBack();
+    await at(page, '#/devices');
+  });
+
+  test(`${what} refused over unsaved changes leaves no step behind Back`, async ({ page }) => {
+    await openThree(page);
+    await change(page);
+
+    await press(page, '#/devices/gate');
+    await expect(question(page)).toBeVisible();
+    await at(page, '#/settings/system');
+    await answer(page, 'Cancel');
+    await putBack(page);
+    await page.goBack();
+    await at(page, '#/settings');
+
+    // Followed after all, it opens.
+    await page.goForward();
+    await at(page, '#/settings/system');
+    await change(page);
+    await press(page, '#/devices/gate');
+    await answer(page, 'Discard changes');
+    await at(page, '#/devices/gate');
+    await page.goBack();
+    await at(page, '#/settings/system');
+  });
+}
+
+test('a notice opened in a browser that does not number its entries is a step like any other', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'navigation', { value: undefined });
+  });
+  await page.goto('./#/devices');
+  await rail(page, 'Cases');
+  await at(page, '#/cases');
+  await NOTICES['a notice'](page, '#/settings/system');
+  await change(page);
+  await back(page);
+  await answer(page, 'Cancel');
+  await putBack(page);
+  await page.goBack();
+  await at(page, '#/cases');
+});
+
+test('a notice refused adds nothing to the history', async ({ page }) => {
+  await openThree(page);
+  await change(page);
+  const before = await steps(page);
+  await NOTICES['a notice'](page, '#/devices/gate');
+  await answer(page, 'Cancel');
+  expect(await steps(page)).toBe(before);
+});
+
+test('a page of the version before, which does not answer the worker, is still taken to the notice', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      event.stopImmediatePropagation();
+    });
+  });
+  await page.goto('./#/devices');
+  await NOTICES['a notice'](page, '#/cases');
+  await at(page, '#/cases');
+});
+
 test('the camera settings in Live, a tab chosen on the way, go back to the camera', async ({
   page,
 }) => {
