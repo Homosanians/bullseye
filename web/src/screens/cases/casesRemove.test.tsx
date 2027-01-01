@@ -99,7 +99,7 @@ test.each([
   expect(asked).toHaveBeenCalledTimes(2);
 });
 
-test('a refusal that comes after Cancel brings the question back with its reason', async () => {
+test('a refusal that comes after Cancel is said on the page, and opens no question', async () => {
   const user = userEvent.setup();
   const api = renderCase('shed-break-in');
   let refuse: () => void = () => undefined;
@@ -119,10 +119,11 @@ test('a refusal that comes after Cancel brings the question back with its reason
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   refuse();
-  const again = await screen.findByRole('dialog', { name: 'Remove this clip?' });
-  expect(within(again).getByRole('button', { name: 'Remove clip' })).toHaveAccessibleDescription(
-    'The server is busy',
-  );
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(/was not removed\. The server is busy/);
+  });
+  // The question names no clip: one that opened by itself would be taken for the clip being looked at.
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 test("one clip's answer leaves another clip's question alone", async () => {

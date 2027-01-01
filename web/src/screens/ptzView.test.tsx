@@ -2398,3 +2398,28 @@ test("a name that is saved late leaves another preset's question alone", async (
   expect(screen.getByRole('dialog')).toBe(question);
   expect(question).toHaveTextContent('Delete “Gate”?');
 });
+
+test('a preset in use, whose question was cancelled, is said and not asked about again', async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  let refuse: () => void = () => undefined;
+  vi.spyOn(client, 'deletePtzPreset').mockImplementationOnce(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        refuse = () => {
+          reject(problem(PROBLEM_PTZ_PRESET_IN_USE, 409, { uses: [] }));
+        };
+      }),
+  );
+  await user.click(await within(panel).findByRole('button', { name: 'Delete preset Door' }));
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  refuse();
+  await waitFor(() => {
+    expect(panel).toHaveTextContent('“Door” is in use');
+  });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

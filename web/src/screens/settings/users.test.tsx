@@ -1009,8 +1009,7 @@ test('a refusal for a user whose panel is gone is said on the page, by name', as
  */
 
 /** The list with what each change sent, and another administrator's own client on the same server. */
-function renderShared(options: MockOptions = TEAM) {
-  const box = createMockControlPlane(Date.now(), options);
+function renderShared(box = createMockControlPlane(Date.now(), TEAM)) {
   const sent: Record<string, unknown>[] = [];
   const fetch: Fetch = (input, init) => {
     if (init?.method === 'PATCH') {
@@ -1179,4 +1178,47 @@ test('the focus goes to the link that took the place of the one that was pressed
   await waitFor(() => {
     expect(within(form).getByRole('button', { name: 'Disable' })).toHaveFocus();
   });
+});
+
+test('a user deleted late, with their panel open again, leaves nothing unsaved behind', async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const first = await openRow(user, 'Ann');
+  await user.click(within(first).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const again = await openRow(user, 'Ann');
+  await user.click(within(again).getByRole('radio', { name: 'Live only' }));
+  answer();
+  await waitFor(() => {
+    expect(again).not.toBeInTheDocument();
+  });
+  expect(await openRow(user, 'Ben')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a level picked and picked back keeps the access to features that was chosen before', async () => {
+  const box = createMockControlPlane(Date.now(), TEAM);
+  await createApiClient({ fetch: box.fetch }).updateUser('ann', { features: { cases: 'manage' } });
+  const { sent } = renderShared(box);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const cases = await within(form).findByRole('radiogroup', { name: 'Cases' });
+  expect(within(cases).getByRole('radio', { name: 'Manage' })).toBeChecked();
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Cases' })).getByRole('radio', {
+      name: 'Manage',
+    }),
+  ).toBeChecked();
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Ann Lee' }]);
 });
