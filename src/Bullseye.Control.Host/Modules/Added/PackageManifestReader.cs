@@ -14,7 +14,7 @@ namespace Bullseye.Control.Host.Modules.Added;
 /// </summary>
 public static class PackageManifestReader
 {
-    private const int MaxBytes = 64 * 1024;
+    public const int MaxBytes = 64 * 1024;
 
     private const int MostErrors = 50;
 

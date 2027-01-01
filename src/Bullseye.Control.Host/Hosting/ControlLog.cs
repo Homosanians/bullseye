@@ -159,6 +159,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "A request body to {Path} from {Source} was refused: {Reason}")]
     public static partial void BodyRefused(ILogger logger, PathString path, IPAddress? source, string reason);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A request body to {Path} from the added module {ModuleId} was refused: {Reason} ({LeftOut} more of these since the last such line)")]
+    public static partial void ModuleBodyRefused(ILogger logger, string moduleId, string path, string reason, int leftOut);
+
     /// <summary>The category of the media link's lines.</summary>
     public const string MediaCategory = "Bullseye.Control.Media";
 
@@ -658,6 +661,15 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A program's stream of events was closed: the events could not be read ({Error})")]
     public static partial void ProgramStreamFailed(ILogger logger, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The added module {Source} opened its channel ({LeftOut} more times since the last such line)")]
+    public static partial void ModuleChannelOpened(ILogger logger, string source, int leftOut);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The channel of the added module {Source} was closed: where the module stands could not be read ({Error}; {LeftOut} more times since the last such line)")]
+    public static partial void ModuleChannelFailed(ILogger logger, string source, string error, int leftOut);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The channel of the added module {Source} ended: {End}, close code {Code}")]
+    public static partial void ModuleChannelEnded(ILogger logger, string source, string end, int code);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
@@ -1335,6 +1347,9 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the access tokens failed ({ErrorType}); the change is made all the same")]
     public static partial void TokenListenerFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The added module {Number} has to be allowed again, and that could not be written ({ErrorType}); it may do nothing until it is")]
+    public static partial void ModuleAskAgainNotWritten(ILogger logger, long number, string errorType);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the added modules failed ({ErrorType}); the change is made all the same")]
     public static partial void ModuleListenerFailed(ILogger logger, string errorType);

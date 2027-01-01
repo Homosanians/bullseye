@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;

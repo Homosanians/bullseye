@@ -49,12 +49,7 @@ public static class IntegrationApi
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        RouteGroupBuilder api = app.MapGroup("api/integration/" + Version).WithGroupName(DocumentName).WithTags("Integration");
-
-        // Asked before the right of the route: a request that is refused by right counts too.
-        api.AddEndpointFilter(async (context, next) => OverBudget(context.HttpContext) ?? await next(context).ConfigureAwait(false));
-        api.ProducesProblem(StatusCodes.Status429TooManyRequests);
-        api.WithMetadata(new AnswerHeader(StatusCodes.Status429TooManyRequests, HeaderNames.RetryAfter, JsonSchemaType.Integer, "The seconds to wait before asking again."));
+        RouteGroupBuilder api = MapForPrograms(app, "api/integration/" + Version, DocumentName).WithTags("Integration");
         api.MapGet("me", Me)
             .WithDescription("What this token may do.")
             .Produces<IntegrationTokenModel>()
@@ -113,6 +108,18 @@ public static class IntegrationApi
         api.MapMethods("events/stream", ["CONNECT"], StreamAsync)
             .RequireToken(AccessAction.ViewEvents)
             .ExcludeFromDescription();
+    }
+
+    /// <summary>A group of addresses for programs, described in a document of its own. What a program asks at any of them is counted in its one budget.</summary>
+    internal static RouteGroupBuilder MapForPrograms(IEndpointRouteBuilder app, string address, string document)
+    {
+        RouteGroupBuilder api = app.MapGroup(address).WithGroupName(document);
+
+        // Asked before the right of the route: a request that is refused by right counts too.
+        api.AddEndpointFilter(async (context, next) => OverBudget(context.HttpContext) ?? await next(context).ConfigureAwait(false));
+        api.ProducesProblem(StatusCodes.Status429TooManyRequests);
+        api.WithMetadata(new AnswerHeader(StatusCodes.Status429TooManyRequests, HeaderNames.RetryAfter, JsonSchemaType.Integer, "The seconds to wait before asking again."));
+        return api;
     }
 
     /// <summary>The 429 for a program that has made as many requests in the last minute as it may; null, and the request is counted, for one that has not.</summary>

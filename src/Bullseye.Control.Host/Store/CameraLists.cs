@@ -33,6 +33,10 @@ internal static class CameraLists
         }
     }
 
+    /// <summary>Whether the two reach the same cameras, in whatever order they name them.</summary>
+    public static bool AreSame(IReadOnlyList<string>? one, IReadOnlyList<string>? other) =>
+        one is null || other is null ? one is null && other is null : one.ToHashSet(StringComparer.Ordinal).SetEquals(other);
+
     public static string Write(IEnumerable<string> cameras) => JsonSerializer.Serialize(cameras);
 
     /// <summary>

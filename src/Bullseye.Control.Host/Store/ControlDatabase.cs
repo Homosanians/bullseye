@@ -28,7 +28,7 @@ namespace Bullseye.Control.Host.Store;
 /// <c>NORMAL</c> a power cut could take back the last commits without damaging the file, and that
 /// is not enough here: a configuration version that was handed to the media core, which keeps what
 /// it applied, would be handed out a second time for a different configuration. Changes are a
-/// person's clicks, a few a day, so the wait for the disk costs nothing that matters.
+/// person's clicks, a few a day, and what an added module says of itself, one a minute at most, so the wait for the disk costs nothing that matters.
 /// </para>
 /// <para>
 /// Threads. Every operation takes a connection of its own from a small pool

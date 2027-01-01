@@ -36,8 +36,9 @@ public sealed class RoutesTests
         ("DELETE api/integration/v1/mode", TokenRights.SwitchMode),
     ];
 
+    /// <summary>The routes for every program. Those for modules alone are beside them (<see cref="Modules.ModuleAddressesTests"/>).</summary>
     private static RouteEndpoint[] Mapped(ControlHostFixture host) =>
-        [.. RouteRequests.ApiRoutes(host).Where(route => RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal))];
+        [.. RouteRequests.ApiRoutes(host).Where(route => RouteRequests.PathOf(route).StartsWith(Root + "/", StringComparison.Ordinal))];
 
     [Fact]
     public async Task Every_route_names_its_right()
@@ -103,8 +104,9 @@ public sealed class RoutesTests
             clients.Add((user.Name, client));
         }
 
-        RouteEndpoint[] routes = Mapped(world.Host);
-        Assert.NotEmpty(routes);
+        // Those for modules alone too.
+        RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(world.Host).Where(route => RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal))];
+        Assert.True(routes.Length > Mapped(world.Host).Length);
         foreach ((string who, HttpClient client) in clients)
         {
             foreach (RouteEndpoint route in routes.Where(route => RouteRequests.MethodOf(route) != "CONNECT"))
