@@ -115,6 +115,19 @@ test('the refused field has the focus also where Save was clicked', async () => 
   expect(screen.getByLabelText('First')).toHaveFocus();
 });
 
+test('a field marked before the press, by an older refusal, does not take the focus', async () => {
+  const user = userEvent.setup();
+  render(<Form refuses="First" />);
+  const name = screen.getByLabelText('Name');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(screen.getByLabelText('First')).toBeInvalid();
+
+  await user.type(name, 'Gate{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(name).toHaveFocus();
+});
+
 test('a form that names the refused field decides where the focus goes', async () => {
   const user = userEvent.setup();
   render(<Form focusOnRefusal />);
