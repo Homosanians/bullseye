@@ -76,15 +76,19 @@ function open(api: ApiClient, filter: SavedFilter, me = ADMIN_ME) {
   let reread: () => Promise<void> = () => Promise.resolve();
   function Page() {
     const [read, setRead] = useState(filter);
+    const [deleted, setDeleted] = useState(false);
     // The test reads the filter again, as the page does.
     reread = async () => {
       if (read.id === filter.id && filter.id !== newFilterDraft({ id: 'you' }).id)
-        setRead(await api.getFilter(filter.id));
+        await api.getFilter(filter.id).then(setRead, () => {
+          setDeleted(true);
+        });
     };
     return (
       <FilterEditor
         ref={handle}
         filter={read}
+        deleted={deleted}
         cameras={[{ id: 'gate', name: 'Gate' }]}
         search={{ cameras: [], sources: [], types: [] }}
         onSavedAs={onSavedAs}
@@ -139,8 +143,13 @@ test('a newer version that is read leaves my changes as they are, and says so', 
 
   await user.click(screen.getByRole('button', { name: 'Keep mine' }));
   expect(screen.queryByText(CHANGED)).toBeNull();
+  // Mine are kept here; they are written only by Save.
+  expect(screen.getByText(/^Your changes are not saved yet/)).toBeInTheDocument();
   picked('Vehicle');
   await user.click(save());
+  await waitFor(() => {
+    expect(screen.queryByText(/^Your changes are not saved yet/)).toBeNull();
+  });
   await waitFor(async () => {
     expect(await api.getFilter(filter.id)).toMatchObject({
       name: 'Animals',
@@ -157,7 +166,7 @@ test('the newer version can be taken instead of my changes', async () => {
   await user.type(nameField(), ', mine');
   await api.updateFilter(filter.id, { name: 'Animals', conditions: objects('animal') });
   await readAgain();
-  await user.click(screen.getByRole('button', { name: 'Take the new version' }));
+  await user.click(screen.getByRole('button', { name: 'Discard mine, use the new one' }));
 
   picked('Animal');
   expect(screen.getByRole('button', { name: 'Vehicle' })).not.toBePressed();
@@ -434,5 +443,150 @@ test.each(['a built-in filter', 'a public filter of an administrator'])(
     expect(ask.queryByRole('button', { name: 'Save and continue' })).toBeNull();
     await user.click(ask.getByRole('button', { name: 'Discard changes' }));
     expect(gone).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('a condition ticked and unticked again is not mine: theirs is shown, and Save writes the name alone', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user, readAgain } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  await user.click(await chip('Vehicle'));
+  await user.type(nameField(), ', mine');
+  await api.updateFilter(filter.id, { name: 'At night', conditions: objects('animal') });
+  await readAgain();
+
+  picked('Animal');
+  expect(screen.getByRole('button', { name: 'Person' })).not.toBePressed();
+  expect(nameField()).toHaveValue('At night, mine');
+  await user.click(save());
+  await waitFor(async () => {
+    expect(await api.getFilter(filter.id)).toMatchObject({
+      name: 'At night, mine',
+      conditions: objects('animal'),
+    });
+  });
+});
+
+test('with everything put back as it was the newer version is shown, without a word', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user, readAgain } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  await user.click(await chip('Vehicle'));
+  await user.type(nameField(), '!{Backspace}');
+  await api.updateFilter(filter.id, { name: 'Animals', conditions: objects('animal') });
+  await readAgain();
+  picked('Animal');
+  expect(nameField()).toHaveValue('Animals');
+  expect(screen.queryByText(CHANGED)).toBeNull();
+  expect(save()).toBeDisabled();
+});
+
+test.each(['go', 'refuse'] as const)(
+  'a condition put back while it is being saved is mine still (the save: %s)',
+  async (how) => {
+    const api = server();
+    const filter = await made(api);
+    const slow = slowly(api);
+    const { user } = open(slow.api, filter);
+    await settled();
+    await user.click(await chip('Vehicle'));
+    await user.click(save());
+    await user.click(await chip('Vehicle'));
+    await slow.settle(how);
+    await waitFor(() => {
+      expect(save()).not.toHaveAttribute('aria-busy', 'true');
+    });
+    expect(screen.getByRole('button', { name: 'Vehicle' })).not.toBePressed();
+    // Saved with the vehicles, they are to be taken out again; refused, nothing is left to save.
+    if (how === 'go') expect(save()).toBeEnabled();
+    else expect(save()).toBeDisabled();
+  },
+);
+
+const NOT_MINE = /^Only an administrator can change this filter now/;
+
+test.each(['read', 'met by Save'])(
+  'a filter of mine made public says that it is no longer mine to change, and how my changes are kept (%s)',
+  async (how) => {
+    const api = server();
+    const filter = await made(api);
+    const { user, readAgain } = open(api, filter, NO_ADMIN);
+    await user.click(await chip('Vehicle'));
+    await user.type(nameField(), ', mine');
+    await api.updateFilter(filter.id, { name: 'At night', visibility: 'public' });
+    if (how === 'read') await readAgain();
+    else await user.click(save());
+
+    const line = await screen.findByText(NOT_MINE);
+    expect(line).toHaveTextContent('At night, mine');
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull();
+    expect(save()).toBeDisabled();
+    picked('Vehicle');
+
+    // The way out stands beside the words, and takes the name along.
+    const said = line.closest<HTMLElement>('[role="status"]') as HTMLElement;
+    await user.click(within(said).getByRole('button', { name: 'Save as copy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('At night, mine');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const copies = (await api.listFilters()).filters.filter((one) => one.id !== filter.id);
+      expect(copies).toContainEqual(
+        expect.objectContaining({
+          name: 'At night, mine',
+          visibility: 'private',
+          conditions: objects('person', 'vehicle'),
+        }),
+      );
+    });
+  },
+);
+
+test('a copy of a filter starts without a name where I typed none', async () => {
+  const api = server();
+  const { user } = open(api, await made(api));
+  await user.click(await chip('Vehicle'));
+  await user.click(screen.getByRole('button', { name: 'Save as copy' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+  expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('');
+});
+
+const DELETED = /^This filter was deleted elsewhere/;
+
+test.each(['read', 'met by Save'])(
+  'a filter deleted elsewhere keeps my changes, says so and offers a copy (%s)',
+  async (how) => {
+    const api = server();
+    const filter = await made(api);
+    const { user, readAgain, leave } = open(api, filter);
+    await settled();
+    await user.click(await chip('Vehicle'));
+    await api.deleteFilter(filter.id);
+    if (how === 'read') await readAgain();
+    else await user.click(save());
+
+    const line = await screen.findByText(DELETED);
+    picked('Vehicle');
+    expect(save()).toBeDisabled();
+    // Nothing is left to delete.
+    expect(screen.queryByRole('button', { name: 'Delete filter' })).toBeNull();
+    const gone = leave();
+    expect(gone).not.toHaveBeenCalled();
+    await user.click(
+      within(question() as HTMLElement).getByRole('button', { name: 'Keep editing' }),
+    );
+
+    const said = line.closest<HTMLElement>('[role="status"]') as HTMLElement;
+    await user.click(within(said).getByRole('button', { name: 'Save as copy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('At night');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      expect((await api.listFilters()).filters).toContainEqual(
+        expect.objectContaining({ name: 'At night', conditions: objects('person', 'vehicle') }),
+      );
+    });
   },
 );
