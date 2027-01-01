@@ -142,7 +142,6 @@ const SPACING_KNOWN = [
   'components/SplitControl.module.css: margin: -16px',
   'components/SplitControl.module.css: margin-top: -14px',
   'screens/ptz/ptz.module.css: margin: -22px',
-  'screens/events/events.module.css: margin: -10px -12px -10px 0',
   'screens/search/search.module.css: inset: calc(50% - 4px)',
 ];
 
@@ -232,6 +231,8 @@ function innerControlsSizedForAFinger(css: string): string[] {
 
 /** Keep it short: a new entry needs its reason. */
 const INNER_CONTROL_KNOWN = [
+  // The design system's own "Don't" for this rule.
+  'designSystem/designSystem.module.css: .chipStretched button { min-width: var(--size-touch); min-height: var(--size-touch) }',
   // The "⋯" of a phone's control bar: every item of that bar is --size-touch, a little more than a
   // control, and this one is redrawn whole as an item of the bar, not stretched.
   'screens/screens.module.css: .stageMore.stageMore > button { width: var(--size-touch); height: var(--size-touch) }',

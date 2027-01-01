@@ -181,6 +181,35 @@
   min-height: var(--size-control);
 }
 
+/* A chip's finger target, drawn: the room the chip keeps on touch, shown with a mouse too. */
+.chipTarget {
+  position: relative;
+  display: inline-flex;
+  margin: var(--space-3) var(--space-5) var(--space-3) 0;
+}
+
+/* Chip's own margins are on touch only; here the specimen's stand for them. */
+.chipTarget > * {
+  margin: 0;
+}
+
+.chipTarget::after {
+  position: absolute;
+  top: calc(50% - var(--size-touch-target) / 2);
+  right: calc(-1 * var(--space-5));
+  width: var(--size-touch-target);
+  height: var(--size-touch-target);
+  border: var(--border-width) dashed var(--color-border-control);
+  content: '';
+  pointer-events: none;
+}
+
+/* The Don't: what the screens did. */
+.chipStretched button {
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+}
+
 .fieldOverLines button {
   padding-top: var(--space-1);
   padding-bottom: var(--space-1);

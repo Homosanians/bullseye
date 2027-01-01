@@ -195,6 +195,13 @@
   list-style: none;
 }
 
+/* On touch the room a chip keeps for its remove button's target is the gap. */
+@media (pointer: coarse) {
+  .eventsChips {
+    gap: 0;
+  }
+}
+
 /* A line over the results of what the address asked for and is not there. */
 .eventsGone {
   margin-bottom: var(--space-3);
@@ -202,12 +209,6 @@
 
 .eventsChips li {
   display: flex;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.eventsChips li > span {
-  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
 }
@@ -269,23 +270,8 @@
     min-width: 0;
   }
 
-  .eventsTouch,
-  .eventsDetailsActions > a,
-  .eventsDetailsActions > button {
+  .eventsTouch {
     min-height: var(--size-touch);
-  }
-
-  .eventsChips {
-    row-gap: var(--space-5);
-  }
-
-  /* The remove button is a finger's size; the chip keeps its own height around it. */
-  .eventsChips button {
-    min-width: var(--size-touch-target);
-    min-height: var(--size-touch-target);
-    margin: -10px -12px -10px 0;
-    justify-content: center;
-    align-items: center;
   }
 
   .eventsSheetBody li {

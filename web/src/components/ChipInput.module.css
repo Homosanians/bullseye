@@ -40,6 +40,22 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * Touch: the input is a finger's target as well. It is as high as a chip with the room its remove
+ * button's target takes, so the field keeps its height when the first chip comes.
+ */
+@media (pointer: coarse) {
+  .field {
+    /* The room a chip keeps for its target is the gap. */
+    gap: 0;
+    padding-block: 0;
+  }
+
+  .field input {
+    height: var(--size-touch-target);
+  }
+}
+
 .field input::placeholder {
   color: var(--color-text-placeholder);
 }

@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
+import { hitArea } from './hitArea';
 
 /*
  * Settings › Users & Access in the built app with the mocked box. The mock keeps its state for one
@@ -305,7 +306,10 @@ test.describe('on a phone', () => {
     await expectTall(scope.getByRole('combobox'), 'the add-camera list');
     await scope.getByRole('combobox').click();
     await page.getByRole('option').nth(1).click();
-    await expectTall(scope.getByRole('button', { name: /^Remove / }), 'a chip remove button');
+    // Drawn smaller than its target, which is what a finger finds of it.
+    const remove = await hitArea(scope.getByRole('button', { name: /^Remove / }));
+    expect(remove.height, 'a chip remove button is too short').toBeGreaterThanOrEqual(TARGET);
+    expect(remove.width, 'a chip remove button is too narrow').toBeGreaterThanOrEqual(TARGET);
     // The choices stack: none runs off the side.
     for (const group of await form.getByRole('radiogroup').all()) {
       const box = await group.boundingBox();

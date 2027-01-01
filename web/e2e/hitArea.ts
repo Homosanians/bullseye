@@ -34,8 +34,11 @@ export async function hitArea(control: Locator) {
       bottom,
       width: right - left + step,
       height: bottom - top + step,
-      // A neighbour may take a corner and leave the two middle lines whole.
-      corners: [left, right].every((x) => [top, bottom].every((y) => reaches(x, y))),
+      // A neighbour may take a corner and leave the two middle lines whole. 2 px in: a rounded
+      // control has no more of its corner than that.
+      corners: [left + 2, right - 2].every((x) =>
+        [top + 2, bottom - 2].every((y) => reaches(x, y)),
+      ),
     };
   });
 }

@@ -69,6 +69,20 @@
   list-style: none;
 }
 
+/* On touch the room a chip keeps for its remove button's target is the gap. */
+@media (pointer: coarse) {
+  .rankedChips {
+    gap: 0;
+  }
+}
+
+/* A long name gives way in its chip: the line never runs past the results. */
+.rankedChips > li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* "Best matches first" after the count, muted: the order is said once, above the list. */
 .rankedOrder {
   margin-left: var(--space-2);

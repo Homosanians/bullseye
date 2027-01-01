@@ -82,6 +82,20 @@
   list-style: none;
 }
 
+/* On touch the room a chip keeps for its remove button's target is the gap. */
+@media (pointer: coarse) {
+  .chips {
+    gap: 0;
+  }
+}
+
+/* A long name gives way in its chip: the line never runs past the panel. */
+.chips > li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .hint {
   margin: 0;
   color: var(--color-text-tertiary-small);
@@ -122,12 +136,8 @@
   border: 0;
 }
 
-/*
- * A phone's finger: the links of the panel (`.actions`, an ActionLinks row that keeps its own
- * spacing) are as tall as a tap target.
- */
+/* A phone's finger: a link of the screen that stands alone is as tall as a tap target. */
 @media (pointer: coarse), (max-width: 599px) {
-  .actions button,
   .tapLink {
     display: inline-flex;
     align-items: center;
@@ -180,15 +190,9 @@
   gap: var(--space-4);
 }
 
-/* Fingers: the copy button, a chip's remove button and the add-camera list. */
+/* Fingers: the copy button. */
 @media (pointer: coarse), (max-width: 599px) {
-  .dialogActions > *,
-  .scope [role='combobox'] {
-    min-height: var(--size-touch);
-  }
-
-  .chips button {
-    min-width: var(--size-touch);
+  .dialogActions > * {
     min-height: var(--size-touch);
   }
 }

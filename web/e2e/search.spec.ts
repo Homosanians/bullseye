@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
+import { hitArea } from './hitArea';
 import { expectNoSidewaysScroll, resultsTitle } from './layout';
 
 /*
@@ -359,8 +360,11 @@ test.describe('on a phone', () => {
     const check = async (element: Locator, what: string) => {
       if (!(await element.isVisible())) return;
       const box = await element.boundingBox();
-      if (!box || box.width < 43.5 || box.height < 43.5) {
-        sizes.push(`${what} ${box ? `${String(box.width)}x${String(box.height)}` : 'has no box'}`);
+      if (box && box.width >= 43.5 && box.height >= 43.5) return;
+      // Drawn smaller than its target (a chip's remove button): what a finger finds of it counts.
+      const reach = await hitArea(element);
+      if (reach.width < 44 || reach.height < 44) {
+        sizes.push(`${what} ${String(reach.width)}x${String(reach.height)}`);
       }
     };
     for (const role of ['button', 'link', 'searchbox'] as const) {

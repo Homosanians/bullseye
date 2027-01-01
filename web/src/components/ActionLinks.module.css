@@ -32,6 +32,22 @@
   background: var(--color-border-control);
 }
 
+/*
+ * Touch: each link is as tall as a finger, and takes that room, so that the lines of a row that wraps
+ * and the control under the row keep their own targets. The height is the room between the lines.
+ */
+@media (pointer: coarse) {
+  .links {
+    row-gap: 0;
+  }
+
+  .item > :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-touch-target);
+  }
+}
+
 .success {
   color: var(--color-text-success);
 }

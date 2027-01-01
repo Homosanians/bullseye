@@ -1603,6 +1603,33 @@ function Molecules() {
           note="The filter has no conditions: every event is in it."
         />
       </div>
+      <h3 className={styles.sub}>A chip&rsquo;s remove button under a finger</h3>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.row}>
+              {['Gate', 'Front garden'].map((name) => (
+                <span key={name} className={styles.chipTarget}>
+                  <Chip label={name} onRemove={() => undefined} />
+                </span>
+              ))}
+            </div>
+          ),
+          why: 'the chip gives its × a finger’s target by itself (dashed here): it starts after the words, reaches past the chip, and the chip keeps that room free.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.row}>
+              {['Gate', 'Front garden'].map((name) => (
+                <span key={name} className={styles.chipStretched}>
+                  <Chip label={name} onRemove={() => undefined} />
+                </span>
+              ))}
+            </div>
+          ),
+          why: 'a screen that stretches the chip’s button from outside: the × hangs over the edge, and its target lies over the line above.',
+        }}
+      />
       <h3 className={styles.sub}>A refused chip field</h3>
       <DoDont
         good={{

@@ -45,6 +45,36 @@
   outline-offset: 0;
 }
 
+/*
+ * Touch: the remove button's target is a finger's (--size-touch-target), drawn as small as before.
+ * It starts where the words end and reaches past the chip's end, over it and under it. The chip
+ * keeps that much room around itself, so that on any screen, in a row that wraps or alone over
+ * another control, no target lies over words or over another target, and a long name ends in its
+ * ellipsis before the target would leave the line.
+ */
+@media (pointer: coarse) {
+  .removable {
+    --remove-above: calc((var(--size-touch-target) - var(--size-chip)) / 2);
+    /* Inside the chip are the gap after the words, the 16 px cross and the chip's own inset. */
+    --remove-past: calc(var(--size-touch-target) - var(--space-4) - 2 * var(--space-1));
+
+    max-width: calc(100% - var(--remove-past));
+    margin: var(--remove-above) var(--remove-past) var(--remove-above) 0;
+  }
+
+  .remove {
+    position: relative;
+  }
+
+  .remove::after {
+    position: absolute;
+    inset: calc((var(--space-4) - var(--size-touch-target)) / 2)
+      calc(-1 * (var(--remove-past) + var(--space-1)))
+      calc((var(--space-4) - var(--size-touch-target)) / 2) calc(-1 * var(--space-1));
+    content: '';
+  }
+}
+
 .field {
   display: flex;
   align-items: center;
