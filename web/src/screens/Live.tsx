@@ -30,7 +30,7 @@ import {
 import { useMediaQuery } from '../components/useMediaQuery';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
-import { navigate, parseRoute } from '../navigation';
+import { navigate, parseRoute, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LoadFailure } from '../components/LoadFailure';
@@ -180,7 +180,7 @@ const SCROLL_BACK_MS = 1000;
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
-  window.location.hash = hash;
+  navigate(hash);
 }
 
 /** The nearest ancestor that scrolls: the screen area of the shell. */
@@ -606,7 +606,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         setAnnouncement(`${openedDevice?.name ?? stagedId}: playback.`);
         go(withSettings(liveHref(stagedId, atMs), panelTab.current));
       } else {
-        window.location.replace(withSettings(liveHref(stagedId, atMs), panelTab.current));
+        navigate(withSettings(liveHref(stagedId, atMs), panelTab.current), { replace: true });
       }
     },
   });
@@ -760,7 +760,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       playbackPushed.current = false;
       window.history.back();
     } else {
-      window.location.replace(withSettings(liveHref(stagedId ?? undefined), panelTab.current));
+      navigate(withSettings(liveHref(stagedId ?? undefined), panelTab.current), { replace: true });
     }
   };
 
@@ -774,7 +774,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (deletedId === null || addressAt !== null) return;
     let current = true;
     void defaultMoment(api, deletedId, Date.now()).then((at) => {
-      if (current) window.location.replace(liveHref(deletedId, at));
+      if (current) navigate(liveHref(deletedId, at), { replace: true });
     });
     return () => {
       current = false;
@@ -839,7 +839,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       setAnnouncement('All cameras: playback.');
       go(liveHref(undefined, target));
     } else {
-      window.location.replace(liveHref(undefined, target));
+      navigate(liveHref(undefined, target), { replace: true });
     }
   };
 
@@ -936,7 +936,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     lastChosen.current = device.id;
     setPickedId(device.id);
     if (addressAt === null || stagedId === null) {
-      window.location.replace(liveHref(device.id));
+      navigate(liveHref(device.id), { replace: true });
       return;
     }
     // In Playback another camera opens at the same moment, paused or playing as the
@@ -953,11 +953,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pendingSeek.current = null;
     // The camera left keeps the moment it had reached in its own entry (no event: the screen is
     // not to seek again), so that Back comes to it there.
-    window.history.replaceState(
-      window.history.state,
-      '',
-      withSettings(liveHref(stagedId, moment), panelTab.current),
-    );
+    replaceAddress(withSettings(liveHref(stagedId, moment), panelTab.current));
     go(liveHref(device.id, moment));
   };
   const close = () => {
@@ -984,11 +980,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       playbackPushed.current = false;
       if (playback.paused) gridClock.pause();
       else gridClock.resume();
-      window.history.replaceState(
-        window.history.state,
-        '',
-        withSettings(liveHref(stagedId, moment), panelTab.current),
-      );
+      replaceAddress(withSettings(liveHref(stagedId, moment), panelTab.current));
       go(liveHref(undefined, moment));
       return;
     }
@@ -1077,7 +1069,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (left !== null && left.id === was && gridHere !== null && gridHere !== left.at) {
       if (left.paused) gridClock.pause();
       else gridClock.resume();
-      window.location.replace(liveHref(undefined, left.at));
+      navigate(liveHref(undefined, left.at), { replace: true });
     }
     // A pick that was never drawn is no longer waiting for the focus either.
     pickedHere.current = null;
@@ -1624,7 +1616,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           pickThumbnail(next);
                         } else if (addressAt !== null) {
                           // A deleted camera opens at the same moment, in Playback.
-                          window.location.hash = liveHref(id, addressAt);
+                          go(liveHref(id, addressAt));
                         }
                       }}
                     />

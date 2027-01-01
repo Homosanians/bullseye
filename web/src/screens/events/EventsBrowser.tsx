@@ -45,7 +45,13 @@ import {
   type FilterEditorHandle,
 } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
-import { navigate, parseRoute, replaceAddress, setNavigationGuard } from '../../navigation';
+import {
+  currentHash,
+  navigate,
+  parseRoute,
+  replaceAddress,
+  setNavigationGuard,
+} from '../../navigation';
 import { useNow } from '../useNow';
 import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
@@ -291,9 +297,9 @@ export function EventsBrowser({
   useEffect(() => {
     // After every change, and after the shell put an old address's redirect in place; never once
     // the address has left the page (a render that lands after a link to Live must not undo it).
-    if (window.location.hash === addressKey) return;
+    if (currentHash() === addressKey) return;
     // The list and its search only: never the Notifications tab, nor another page.
-    if (!/^#\/events(?:\?|$|\/rules)/.test(window.location.hash)) return;
+    if (!/^#\/events(?:\?|$|\/rules)/.test(currentHash())) return;
     replaceAddress(addressKey);
   });
 

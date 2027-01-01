@@ -48,6 +48,12 @@ A part of a screen that loads later (`lazyPart` in `web/src/screens/lazyPart.tsx
 
 Live's camera settings and replay panels have boundaries of their own, so a failed panel leaves the one-camera view in place.
 
+## Addresses and the browser's history
+
+The address after `#` is the router. `web/src/navigation.ts` is the one place that changes it: `navigate` takes a step or, with `replace`, puts an address in place of the one shown, and `replaceAddress` writes one without the shell hearing of it. The linter refuses `location.hash =`, `location.replace`, `pushState` and `replaceState` anywhere else.
+
+A screen with unsaved changes registers a guard (`setNavigationGuard`), which is asked before the address changes. A link and `navigate` ask first, so a refusal leaves nothing behind. Back and Forward change the address before anyone can be asked. Each entry of the history therefore carries its place in `history.state`, and a refused Back is taken back by the same number of steps. When the person then discards the changes, the page takes the step that was refused. An entry without a place, such as an address typed by hand, is not counted: a refusal there puts the kept address onto that entry.
+
 ## Design tokens
 
 The colours, sizes and spacing come from one file, `design-system/tokens.css`, at the top level of the repository.

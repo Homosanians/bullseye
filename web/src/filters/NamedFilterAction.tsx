@@ -5,6 +5,7 @@ import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { FILTER_NAME_MAX, type SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
+import { navigate } from '../navigation';
 import { filterEditHref, namedFilterHref } from '../screens/events/eventsAddress';
 import { useFilters } from './useFilters';
 import styles from './NamedFilterAction.module.css';
@@ -101,10 +102,11 @@ export function NamedFilterAction({ id, name }: { id: string; name: string }) {
             : t('filters.openFilterFor', { name })
         }
         onClick={() => {
-          window.location.hash =
+          navigate(
             held === undefined
               ? namedFilterHref({ id, name: freeName(name, filters, me?.id ?? null) })
-              : filterEditHref(held.id);
+              : filterEditHref(held.id),
+          );
         }}
       >
         {held === undefined ? t('filters.newFilter') : t('filters.openFilter')}

@@ -49,6 +49,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  // jsdom fails to match :focus-within while a dialog that goes takes the focus from a link in it.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   window.location.hash = '';
 });
 

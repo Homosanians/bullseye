@@ -83,6 +83,28 @@ const DROPPED_ANSWER_BANS = [
   },
 ];
 
+const STEP_MESSAGE =
+  'Change the address with navigate or replaceAddress (navigation.ts): they ask about what is not saved, and count the step, so that a refused Back goes back the right way.';
+
+/** The history's steps are counted in navigation.ts: none is made past it. */
+const STEP_BANS = [
+  {
+    selector:
+      "AssignmentExpression > MemberExpression.left[property.name='hash'][object.property.name='location']",
+    message: STEP_MESSAGE,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='replace'][callee.object.property.name='location']",
+    message: STEP_MESSAGE,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(pushState|replaceState)$/][callee.object.property.name='history']",
+    message: STEP_MESSAGE,
+  },
+];
+
 const EVENT_NAMES = 'getFeed|listEvents|listEventsPage|searchEvents|eventsSocketUrl';
 
 /**
@@ -153,8 +175,21 @@ export default defineConfig(
         ...HTML_SINK_BANS,
         ...EVENT_BYPASS_BANS,
         ...DROPPED_ANSWER_BANS,
+        ...STEP_BANS,
       ],
       'no-restricted-imports': ['error', { paths: [TRANS_BAN], patterns: [LIVE_EVENTS_BAN] }],
+    },
+  },
+  // The one place that makes the steps.
+  {
+    files: ['src/navigation.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...HTML_SINK_BANS,
+        ...EVENT_BYPASS_BANS,
+        ...DROPPED_ANSWER_BANS,
+      ],
     },
   },
   // Event views get their data only through the shared live hook (a view that

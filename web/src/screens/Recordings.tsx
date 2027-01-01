@@ -5,6 +5,7 @@ import type { Device } from '../api/types';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { LoadFailure } from '../components/LoadFailure';
+import { navigate } from '../navigation';
 import { lastCamera } from './lastCamera';
 import { atIn, liveHref, openedIn } from './liveAddress';
 import styles from './screens.module.css';
@@ -88,7 +89,7 @@ export function Recordings({ path }: ScreenProps) {
   useEffect(() => {
     let current = true;
     const go = (hash: string) => {
-      if (current) window.location.replace(hash);
+      if (current) navigate(hash, { replace: true });
     };
     (async () => {
       const asked = openedIn(path);

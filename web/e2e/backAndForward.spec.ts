@@ -143,23 +143,6 @@ test('a link followed after the question is one step', async ({ page }) => {
   await at(page, '#/settings/system');
 });
 
-test('Back pressed twice at once asks once, and staying stays', async ({ page }) => {
-  await openThree(page);
-  await change(page);
-  await page.evaluate(() => {
-    window.history.back();
-    window.history.back();
-  });
-  await expect(question(page)).toBeVisible();
-  await at(page, '#/settings/system');
-  await answer(page, 'Cancel');
-  await putBack(page);
-  await page.goBack();
-  await at(page, '#/settings');
-  await page.goBack();
-  await at(page, '#/cases');
-});
-
 test('after a reload the steps before it are still counted', async ({ page }) => {
   await openThree(page);
   await page.reload();
@@ -217,6 +200,37 @@ test('the camera panel in Devices goes back one step, not two', async ({ page })
 
   await back(page);
   await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await at(page, '#/devices');
+  await page.goBack();
+  await at(page, '#/cases');
+});
+
+test('Back pressed twice at once stays where it was refused', async ({ page }) => {
+  await page.goto('./#/cases');
+  await rail(page, 'Devices');
+  await page.getByRole('button', { name: 'Gate', exact: true }).first().click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const volume = panel.getByRole('spinbutton', { name: 'Talk volume' });
+  await volume.fill('40');
+  const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+
+  for (let round = 0; round < 3; round += 1) {
+    await page.evaluate(() => {
+      window.history.back();
+      window.history.back();
+    });
+    await expect(ask).toBeVisible();
+    await at(page, '#/devices/gate');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    // Nothing is still on its way: the address stays.
+    await page.waitForTimeout(300);
+    await at(page, '#/devices/gate');
+    await expect(ask).toBeHidden();
+    await expect(volume).toHaveValue('40');
+  }
+  await volume.fill('100');
+  await page.goBack();
   await at(page, '#/devices');
   await page.goBack();
   await at(page, '#/cases');

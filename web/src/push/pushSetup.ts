@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient } from '../api/client';
 import type { PushDevice } from '../api/types';
+import { navigate } from '../navigation';
 
 /**
  * Whether this browser can get push from the box, in the words the Notifications page explains:
@@ -181,7 +182,7 @@ export function listenForNotificationClicks(): void {
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent<unknown>) => {
     const data = event.data as { path?: unknown } | null;
     if (typeof data?.path === 'string' && data.path.startsWith('#/')) {
-      window.location.hash = data.path;
+      navigate(data.path);
     }
   });
 }

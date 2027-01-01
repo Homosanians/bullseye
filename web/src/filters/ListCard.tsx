@@ -13,6 +13,7 @@ import { MenuButton } from '../components/MenuButton';
 import { useSaveFailures } from '../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
+import { navigate } from '../navigation';
 import { filterHref } from '../screens/events/eventsAddress';
 import { notifyDraftOf, pausedUntilWords } from './notifyDraft';
 import { NoDeviceHint } from './NoDeviceHint';
@@ -167,7 +168,7 @@ export function ListCard({
       : [{ value: DELETE, label: t('listCard.delete'), divider: true }]),
   ];
   const choose = (value: string) => {
-    if (value === FILTER && filterId !== null) window.location.hash = filterHref(filterId);
+    if (value === FILTER && filterId !== null) navigate(filterHref(filterId));
     else if (value === DELETE) {
       deletion.succeed(DELETE);
       setAsking(true);

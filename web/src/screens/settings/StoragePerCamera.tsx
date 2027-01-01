@@ -18,6 +18,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { SearchField } from '../../components/SearchField';
 import { Table, type SortState, type TableColumn } from '../../components/Table';
 import { UsageDot } from '../../components/UsageBar';
+import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
@@ -60,7 +61,7 @@ export function goToPerCamera(): void {
     return;
   }
   openPerCameraAndGo();
-  window.location.hash = `${areaHref('settings')}/storage/retention`;
+  navigate(`${areaHref('settings')}/storage/retention`);
 }
 
 /** Brings the section to the top of the view; a page without scrolling (a test's) leaves it be. */

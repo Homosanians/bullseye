@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
-import { navigate, parseRoute } from './navigation';
+import { currentHash, navigate, parseRoute, replaceAddress } from './navigation';
 import styles from './App.module.css';
 import { ConnectionAnnouncer, ConnectionBar } from './components/ConnectionBar';
 import { UpdateNotice } from './components/UpdateNotice';
@@ -170,7 +170,7 @@ export function App({
   const fullscreen = useSyncExternalStore(subscribeToFullscreen, () =>
     Boolean(document.fullscreenElement),
   );
-  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
+  const hash = useSyncExternalStore(subscribeToHash, currentHash);
   const route = parseRoute(hash);
   // An old address (a renamed area, the Alerts and Search pages Events replaced) opens the new
   // one, and the address says so: the same results, without a new history entry.
@@ -184,7 +184,7 @@ export function App({
   // list) has the last word.
   useLayoutEffect(() => {
     if (redirect === null) return;
-    window.history.replaceState(window.history.state, '', redirect);
+    replaceAddress(redirect);
   }, [redirect]);
   // The gallery has a route but no rail entry.
   const showGallery = Gallery !== null && areaId === 'gallery';
