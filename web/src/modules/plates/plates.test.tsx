@@ -381,3 +381,33 @@ test('deleting a vehicle says what comes of any filter that names it, whatever i
     cleanup();
   }
 });
+
+/** The server, one write of it never answered. */
+const unanswered = (api: ApiClient, write: keyof ApiClient): ApiClient => ({
+  ...api,
+  [write]: () => new Promise(() => undefined),
+});
+
+test('a dialog that closes on its answer takes nothing while it saves, so nothing goes with it', async () => {
+  const { api } = await box();
+  const user = renderPlates(unanswered(api, 'createVehicle'), 'vehicles');
+  await user.click(await screen.findByRole('button', { name: 'New vehicle' }));
+  const vehicle = await screen.findByRole('dialog', { name: 'New vehicle' });
+  const name = within(vehicle).getByRole('textbox', { name: 'Name' });
+  await user.type(name, 'Red truck');
+  await user.type(within(vehicle).getByRole('textbox', { name: 'Plates' }), 'KT3030{Enter}');
+  await user.click(within(vehicle).getByRole('button', { name: 'Create' }));
+  await user.type(name, ' 2');
+  expect(name).toHaveValue('Red truck');
+  expect(within(vehicle).getByRole('textbox', { name: 'Plates' })).toBeDisabled();
+  cleanup();
+
+  const again = renderPlates(unanswered(api, 'createPlateList'), 'lists');
+  await again.click(await screen.findByRole('button', { name: 'New list' }));
+  const list = await screen.findByRole('dialog', { name: 'New list' });
+  const called = within(list).getByRole('textbox', { name: 'Name' });
+  await again.type(called, 'Neighbours');
+  await again.click(within(list).getByRole('button', { name: 'Create' }));
+  await again.type(called, ' 2');
+  expect(called).toHaveValue('Neighbours');
+});

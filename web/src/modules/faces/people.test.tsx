@@ -151,6 +151,9 @@ test('Save is disabled until there is an edit, busy while saving, and the card c
   await user.click(save);
   expect(save).toHaveAttribute('aria-busy', 'true');
   expect(saving).toHaveBeenCalledWith('person-b', { name: 'Person C' });
+  // It closes on the answer, so it takes nothing that would go with it.
+  await user.type(name, ', later');
+  expect(name).toHaveValue('Person C');
   answer();
 
   // Closed on success: back on the list, with the new name.
@@ -602,4 +605,17 @@ test("a person's page offers New filter to one who only views faces, and Open fi
   const again = await open(renderFaces(api), 'Person A');
   await user.click(await within(again).findByRole('button', { name: 'Open filter for Person A' }));
   expect(window.location.hash).toBe(`#/events?filter=${made.id}&edit=1`);
+});
+
+test('the dialog of a new person takes nothing while it saves, so nothing goes with it', async () => {
+  const api = await box();
+  const user = renderFaces({ ...api, createFaceIdentity: () => new Promise(() => undefined) });
+  await peopleList();
+  await user.click(screen.getByRole('button', { name: 'New person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New person' });
+  const name = within(dialog).getByRole('textbox', { name: 'Name' });
+  await user.type(name, 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+  await user.type(name, ' 2');
+  expect(name).toHaveValue('Person C');
 });

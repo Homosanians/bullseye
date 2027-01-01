@@ -164,6 +164,28 @@ test('the newer version can be taken instead of my changes', async () => {
   expect(save()).toBeDisabled();
 });
 
+test('a part I left alone is shown as the newer version has it, and takes the next choice', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user, readAgain } = open(api, filter);
+  await chip('Vehicle');
+  await user.type(nameField(), ', mine');
+  await api.updateFilter(filter.id, {
+    name: 'At night',
+    conditions: { version: 1, all: [{ kind: 'label', include: [], leaveOut: ['animal'] }] },
+  });
+  await readAgain();
+  const card = screen.getByRole('region', { name: 'Objects' });
+  expect(within(card).getByRole('radio', { name: 'All except' })).toBeChecked();
+  await user.click(await chip('Vehicle'));
+  await user.click(save());
+  await waitFor(async () => {
+    expect((await api.getFilter(filter.id)).conditions?.all).toEqual([
+      expect.objectContaining({ include: [], leaveOut: ['animal', 'vehicle'] }),
+    ]);
+  });
+});
+
 test('with nothing changed the newer version is shown, without a word', async () => {
   const api = server();
   const filter = await made(api);
@@ -277,6 +299,28 @@ test('what I change while a new filter is being made keeps its editor, and the n
   });
   const mine = (await api.listFilters()).filters.filter((one) => one.name === 'New filter');
   expect(mine.map((one) => one.conditions)).toEqual([objects('vehicle', 'animal')]);
+});
+
+test('Notify me turned off while a new filter is being made is off once it is saved', async () => {
+  const api = server();
+  const slow = slowly(api);
+  const { user } = open(slow.api, newFilterDraft({ id: 'you' }));
+  const notify = await settled();
+  await user.click(notify);
+  await user.click(save());
+  await slow.settle();
+  // The filter is made; its subscription is on its way.
+  await user.click(screen.getByRole('switch', { name: 'Notify me' }));
+  await slow.settle();
+  await waitFor(() => {
+    expect(save()).not.toHaveAttribute('aria-busy', 'true');
+  });
+  expect(screen.getByRole('switch', { name: 'Notify me' })).not.toBeChecked();
+  await user.click(save());
+  const mine = (await api.listFilters()).filters.find((one) => one.name === 'New filter');
+  await waitFor(async () => {
+    expect(await api.getMyFilterSubscription(mine?.id ?? '')).toBeNull();
+  });
 });
 
 test.each(['a filter', 'a new filter'])(

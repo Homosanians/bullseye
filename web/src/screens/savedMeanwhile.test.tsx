@@ -21,6 +21,7 @@ import { ModeAutotrackCard } from './settings/ModeAutotrackCard';
 import { ModesSection } from './settings/ModesSection';
 import { MyEmailRow } from './settings/NotificationsSection';
 import { StreamTunePanel } from './StreamTune';
+import { useSettingsScope } from './settings/useSettingsScope';
 import { useZoneDraft } from './zones/zoneDraft';
 
 /*
@@ -68,6 +69,39 @@ const show = (api: ApiClient, ui: ReactNode) => {
   return userEvent.setup();
 };
 const button = (name: string) => screen.getByRole('button', { name });
+
+test('a setting changed again while its first change is being saved keeps the newer value', async () => {
+  const path = 'events.pre_roll';
+  const { api, answer } = server('updateSettings');
+  const { result } = renderHook(
+    () =>
+      useSettingsScope({
+        layer: 'global',
+        load: () => api.getSettings(),
+        update: (request) => api.updateSettings(request),
+        ownPaths: [path],
+        inheritedValue: () => undefined,
+      }),
+    { wrapper: around(api) },
+  );
+  await waitFor(() => {
+    expect(result.current.settings).not.toBeNull();
+  });
+  const change = (wire: number) => {
+    act(() => {
+      result.current.setDraft(path, { wire, complete: true });
+    });
+  };
+  change(7);
+  act(() => {
+    result.current.save();
+  });
+  change(9);
+  await answer();
+  expect(result.current.stored(path)?.value).toBe(7);
+  expect(result.current.draft[path]?.wire).toBe(9);
+  expect(result.current.changed()).toEqual([path]);
+});
 
 test('hours painted while the schedule is being saved stay', async () => {
   const { api, answer } = server('saveModeSchedule');
@@ -135,6 +169,7 @@ test('a zone drawn or renamed while the zones are being saved stays, and none is
     expect(result.current.status).toBe('ready');
   });
   const before = result.current.zones.length;
+  const { version } = result.current;
   act(() => {
     result.current.add();
   });
@@ -157,6 +192,8 @@ test('a zone drawn or renamed while the zones are being saved stays, and none is
   expect(zones[before]?.id).not.toBe('');
   expect(zones[before + 1]?.id).toBe('');
   expect(result.current.changed).toBe(true);
+  // The form being typed in is not drawn afresh.
+  expect(result.current.version).toBe(version);
 });
 
 test('a sound setting chosen while another is being applied stays', async () => {
