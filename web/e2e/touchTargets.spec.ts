@@ -325,7 +325,7 @@ test('a person’s Remove for the samples picked is as tall as a finger', async 
 test('Edit and Remove of a plate format stand at the end of its row, also under a long name', async ({
   page,
 }) => {
-  await page.goto('./?modules=plates&ownFormats=1#/settings/intelligence');
+  await page.goto('./?modules=plates&samples=1#/settings/intelligence');
   await page.getByRole('tab', { name: /plates/i }).click();
   const removes = page.getByRole('button', { name: /^Remove (Vans|Yard)/ });
   await expect(removes).toHaveCount(2);
@@ -464,7 +464,7 @@ const LINK_PLACES: {
   },
   {
     where: 'the plate formats of one’s own',
-    address: './?modules=plates&ownFormats=1#/settings/intelligence',
+    address: './?modules=plates&samples=1#/settings/intelligence',
     opens: openTab(/plates/i),
   },
   { where: 'Settings, Cameras', address: './#/settings/cameras' },

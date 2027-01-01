@@ -94,7 +94,8 @@ async function start() {
     // ?updates=<state> starts Settings › System › Updates and the update notice in that state (mockUpdates.ts).
     const { isUpdatesDemoState } = await import('./api/mockUpdates');
     const updatesState = new URLSearchParams(window.location.search).get('updates');
-    const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
+    const { createMockControlPlane, sampleSettingsOf } = await import('./api/mock');
+    const box = createMockControlPlane(Date.now(), {
       ...(startOn.length > 0 ? { modelsFor: startOn } : {}),
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(signedInAs !== null ? { as: signedInAs } : {}),
@@ -125,9 +126,9 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('modeFilters') === '1'
         ? { modeFilters: true }
         : {}),
-      // ?ownFormats=1 starts with two plate formats of the admin's own.
-      ...(new URLSearchParams(window.location.search).get('ownFormats') === '1'
-        ? { ownPlateFormats: true }
+      // ?samples=1 saves the sample settings of the modules it starts with (their mockSamples.ts).
+      ...(new URLSearchParams(window.location.search).get('samples') === '1'
+        ? { settings: sampleSettingsOf(startOn) }
         : {}),
       // ?retention=demo: events kept in a share and Gate's regular high quality capped at 12 h.
       ...(new URLSearchParams(window.location.search).get('retention') === 'demo'
