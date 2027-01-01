@@ -233,7 +233,9 @@ export function ListCard({
             {note !== null && <span>{note}</span>}
           </div>
         )}
-        {filterId !== null && <FollowSwitch follow={follow} noDevice={follow.on && push.noDevice} />}
+        {filterId !== null && (
+          <FollowSwitch follow={follow} noDevice={follow.on && push.noDevice} />
+        )}
         {unread !== null ? (
           <LoadFailure {...unread} inline>
             <Unread words={t('listCard.unread')} onRetry={unread.onRetry} />

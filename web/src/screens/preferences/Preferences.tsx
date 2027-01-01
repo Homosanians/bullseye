@@ -1,5 +1,5 @@
 import { Cloud, Smartphone, type LucideIcon } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '../../api/permissions';
 import { TalkSettingsPanel } from '../../audio/talk/TalkSettingsPanel';
@@ -14,6 +14,7 @@ import { Slider } from '../../components/Slider';
 import { Switch } from '../../components/Switch';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { chooseTheme, useTheme, useThemeSaveFailure, type ThemeChoice } from '../../theme';
+import type { ScreenProps } from '../areas';
 import { useKeepSubOpen } from '../keepSubOpen';
 import { EVENTS_OPEN_INFO, KEEP_SUB_OPEN_INFO } from '../liveOptions';
 import { COLUMNS_CHOICES, parseColumnsChoice } from '../live/layout';
@@ -29,7 +30,9 @@ import {
 } from '../settings/NotificationsSection';
 import { useTalkSettings } from '../../audio/talk/talkSettings';
 import { readStep, STEPS, writeStep, type StepId } from '../stepping';
+import { asksThisDevice } from './preferencesAddress';
 import styles from './preferences.module.css';
+import { useLanding } from './useLanding';
 
 /*
  * Preferences, opened from the avatar menu (More on a phone): what follows one
@@ -43,18 +46,21 @@ function Section({
   icon,
   title,
   caption,
+  heading,
   children,
 }: {
   icon: LucideIcon;
   title: string;
   caption: string;
+  /** The heading, where an address of the page can land (`useLanding`). */
+  heading?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className={styles.section}>
       <div className={styles.sectionHead}>
-        <h2 id={id} className={styles.sectionTitle}>
+        <h2 id={id} ref={heading} tabIndex={-1} className={styles.sectionTitle}>
           <Icon icon={icon} size="sm" />
           {title}
         </h2>
@@ -348,15 +354,17 @@ function PlaybackCard() {
   );
 }
 
-export function Preferences() {
+/** `#/preferences`; `#/preferences/device` opens it at This device, where push is set up. */
+export function Preferences({ path = '' }: Partial<ScreenProps>) {
   const { t } = useTranslation('core');
   const permissions = usePermissions();
   // One state for push: this browser's row (This device) and the person's devices (Account).
   const push = usePushDevices();
   const phone = useMediaQuery(PHONE_QUERY);
+  const landing = useLanding(asksThisDevice(path));
   return (
-    <div className={styles.page}>
-      <div className={styles.content}>
+    <div ref={landing.box} className={styles.page}>
+      <div ref={landing.content} className={styles.content}>
         <h2 className={styles.title}>{t('preferences.title')}</h2>
         <Section
           icon={Cloud}
@@ -375,6 +383,7 @@ export function Preferences() {
           icon={Smartphone}
           title={t('preferences.device')}
           caption={t('preferences.deviceCaption')}
+          heading={landing.heading}
         >
           <PushThisDeviceCard push={push} />
           {permissions.has('talk') && <TalkCard phone={phone} />}

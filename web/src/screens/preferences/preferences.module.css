@@ -42,6 +42,8 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
+  /* An address that opens the page here leaves the heading the page's own room above it. */
+  scroll-margin-top: var(--space-4);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
