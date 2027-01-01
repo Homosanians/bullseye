@@ -392,11 +392,11 @@ export function PtzPresets({
     setDialog((now) => (now === own ? null : now));
   };
   /**
-   * Something uses it: the person sees what, and decides. Only then is `force` sent. Not in the place
-   * of another question that was opened since: then it is only said.
+   * Something uses it: the person sees what, and decides. Only then is `force` sent. Where the
+   * question was cancelled, or another one opened since, it is only said.
    */
   const askAgain = (own: Dialog, next: Dialog, words: string) => {
-    if (openNow.current === null || openNow.current === own) setDialog(next);
+    if (openNow.current === own) setDialog(next);
     else say(words);
   };
   const [adding, setAdding] = useState(false);

@@ -379,6 +379,8 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           }}
           onDeleted={(id) => {
             setUsers((list) => list?.filter((u) => u.id !== id) ?? list);
+            // Any panel of theirs goes with them, also one that was opened again since.
+            setPanel((now) => (now?.target.id === id ? null : now));
           }}
           onInvite={(invite, userName, email) => {
             setShown({ invite, userName, email });

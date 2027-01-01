@@ -422,8 +422,6 @@ export function CasePage({ caseId }: { caseId: string }) {
       const { title, detail } = describeError(error);
       const reason = detail ? `${title}. ${detail}` : title;
       setRefusals((was) => ({ ...was, [key]: { reason, words: words(reason), marked: true } }));
-      // Cancelled while it ran: the question comes back with the reason, where no other is open.
-      setQuestion((now) => now ?? asked);
     } finally {
       setRunning((was) => new Set([...was].filter((each) => each !== key)));
     }

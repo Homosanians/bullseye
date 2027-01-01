@@ -270,14 +270,15 @@ export function UserPanel({
   function chooseLevel(next: AccessLevel) {
     // A preset shows what it holds; Custom starts from what the person has now.
     // Picked back to what they have: no change of this panel's, so a later Save does not send it.
+    const back = next !== 'custom' && next === user?.level;
     change(
-      next !== 'custom' && next === user?.level
+      back
         ? { level: undefined, permissions: undefined }
         : { level: next, permissions: next === 'custom' ? permissions : PRESETS[next] },
     );
-    // A level shows its defaults for every feature, as the box will hold them.
+    // Another level shows its defaults for every feature, as the box will hold them.
     setChosenFeatures({});
-    setFeaturesFromPreset(true);
+    setFeaturesFromPreset(!back);
   }
 
   async function act(run: () => Promise<void>) {
