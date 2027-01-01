@@ -246,6 +246,11 @@
   margin: var(--space-2) 0 max(var(--space-group), var(--pane-end, 0px));
 }
 
+/* Where the editor stands (`editorPlace.tsx`): no box of its own, the pane lays the editor out itself. */
+.filtersPlace {
+  display: contents;
+}
+
 /* A hint among a card's rows, which bring their own room: as much over it as under it. */
 .filtersHint {
   margin: var(--space-2) 0;
@@ -262,8 +267,20 @@
 }
 
 /* Last in its pane (a dialog, the middle column), its foot ends where the pane does. */
-:not(.filtersFold) > .filtersEditor:last-child {
+.filtersEditor:last-child {
   margin-bottom: 0;
+}
+
+/* In a fold more follows it. */
+.filtersFold .filtersEditor:last-child {
+  margin-bottom: max(var(--space-group), var(--pane-end, 0px));
+}
+
+/* On a phone the dialog's title brings the only space over it. */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .filtersEditor[data-place='dialog'] {
+    margin-top: 0;
+  }
 }
 
 .filtersField,

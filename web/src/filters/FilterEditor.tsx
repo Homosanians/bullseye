@@ -211,6 +211,8 @@ export interface FilterEditorHandle {
   leave: (way: 'close' | 'page', go: () => void) => void;
 }
 
+export type EditorPlaceName = 'column' | 'dialog' | 'fold';
+
 export interface FilterEditorProps {
   ref?: Ref<FilterEditorHandle>;
   filter: SavedFilter;
@@ -223,10 +225,15 @@ export interface FilterEditorProps {
     EventSearchState,
     'cameras' | 'sources' | 'types' | 'text' | 'lists' | 'people' | 'unknownFaces'
   >;
-  /** Drawn in the middle column of a wide screen, in place of the results. */
-  wide?: boolean;
+  /**
+   * Where it stands: the middle column of a wide screen, in place of the results; a dialog of its own;
+   * a fold of the Filters sheet. It may change while the editor is open (a tablet that is turned).
+   */
+  place?: EditorPlaceName;
   /** A filter was saved as new (Save as copy): the page shows it. */
   onSavedAs: (filter: SavedFilter) => void;
+  /** Whether there is anything to lose, as it changes: a page that draws by it. */
+  onTouched?: (touched: boolean) => void;
   /** The filter was saved or deleted: the list is read again. */
   onChanged: () => void;
   onDeleted: () => void;
@@ -276,10 +283,12 @@ export function FilterEditor({
   cameras,
   search,
   onSavedAs,
+  onTouched,
   onChanged,
   onDeleted,
-  wide = false,
+  place = 'fold',
 }: FilterEditorProps) {
+  const wide = place === 'column';
   const { t } = useTranslation('core');
   const api = useApi();
   const detecting = useDetectionShown();
@@ -583,6 +592,10 @@ export function FilterEditor({
   // A new filter is all to be saved, yet nothing is lost with one that nobody touched. One whose
   // notifications were refused is made already, and they are still to be written.
   const touched = changed || renamed || then.touched || created !== null;
+  useEffect(() => {
+    onTouched?.(touched);
+    return () => onTouched?.(false);
+  }, [touched, onTouched]);
   useImperativeHandle(ref, () => ({
     touched: () => touched || goingOn.current !== null,
     leave: (way, go) => {
@@ -1205,6 +1218,7 @@ export function FilterEditor({
       aria-label={`${filter.name}: conditions`}
       role="region"
       data-wide={wide || undefined}
+      data-place={place}
     >
       {head}
       {/* A column, not a settings page: each row's label at the left, its control at the right end. */}
@@ -1306,6 +1320,7 @@ export function FilterEditor({
 
       {previewOpen && (
         <Modal
+          key={place}
           title="Matches in the last 24 h"
           onClose={() => {
             setPreviewOpen(false);
@@ -1314,8 +1329,11 @@ export function FilterEditor({
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </Modal>
       )}
+      {/* A dialog over the editor opens anew with the editor's place: one left open would lie under the
+          dialog the editor now stands in, out of reach. What it holds is kept here. */}
       {leaving !== null && (
         <LeaveFilter
+          key={place}
           words={leaving.words}
           saving={busy}
           onSave={
@@ -1340,6 +1358,7 @@ export function FilterEditor({
       )}
       {savingAs && copy !== null && (
         <SaveAsDialog
+          place={place}
           conditions={copy}
           leftOut={leftOut.map(({ kind, ids }) => ({ kind, count: ids?.length ?? 0 }))}
           admin={isAdmin}
@@ -1403,12 +1422,14 @@ export function useZones(cameras: readonly SheetCamera[]): FoundZones {
 
 /** "Save as copy": a name (and, for an administrator, who sees it); the 422s at their fields. */
 function SaveAsDialog({
+  place,
   conditions,
   leftOut,
   admin,
   onCancel,
   onSaved,
 }: {
+  place: EditorPlaceName;
   conditions: FilterConditions;
   /** How many lists, and people or things, I am not shown the copy goes without. */
   leftOut: readonly { kind: NamedKind; count: number }[];
@@ -1440,7 +1461,7 @@ function SaveAsDialog({
       });
   };
   return (
-    <Modal title="Save as copy" onClose={onCancel} compact>
+    <Modal key={place} title="Save as copy" onClose={onCancel} compact>
       <form onSubmit={submit} className={styles.filtersForm}>
         <TextInput
           label="Name"

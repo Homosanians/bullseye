@@ -111,6 +111,8 @@ export function useFocusTrap(
     // accessibility tree; the Tab handling below stays for browsers without `inert`. A layer drawn
     // inside the element in full screen (a `BottomSheet` there) makes the siblings inert at each
     // level up to `<body>`, never the elements that hold it.
+    // A layer that opens in the same moment as the one under it was just made inert by that one.
+    layer.current?.removeAttribute('inert');
     const behind: Element[] = [];
     for (let at = layer.current; at !== null && at !== document.body; at = at.parentElement) {
       const parent: HTMLElement | null = at.parentElement;

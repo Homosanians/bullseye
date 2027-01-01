@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { cx } from './cx';
@@ -54,26 +54,36 @@ export function Modal({
   children,
 }: ModalProps) {
   const titleId = useId();
-  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearSettle = () => {
-    if (settle.current !== null) clearTimeout(settle.current);
-    settle.current = null;
-  };
-  useEffect(() => clearSettle, []);
-  const keepInView = (event: FocusEvent<HTMLElement>) => {
-    const field = event.target;
-    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
-    clearSettle();
-    settle.current = setTimeout(() => {
-      settle.current = null;
-      if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
-        field.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }, 300);
-  };
   const isOpeningPress = useOpeningPress();
   const scrim = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  // On the page's own events, not React's: content that is drawn into an element the dialog only holds
+  // (the filter editor) tells its React parents, which the dialog is not. Before the trap, which
+  // gives the first field the focus.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (element === null) return;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const clearSettle = () => {
+      clearTimeout(settle);
+    };
+    const keepInView = ({ target: field }: globalThis.FocusEvent) => {
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+      clearSettle();
+      settle = setTimeout(() => {
+        if (document.activeElement === field && typeof field.scrollIntoView === 'function') {
+          field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      }, 300);
+    };
+    element.addEventListener('focusin', keepInView);
+    element.addEventListener('focusout', clearSettle);
+    return () => {
+      clearSettle();
+      element.removeEventListener('focusin', keepInView);
+      element.removeEventListener('focusout', clearSettle);
+    };
+  }, []);
   useFocusTrap(scrim, dialog, {
     onEscape: onClose,
     initialFocus: initialFocus === 'content' ? 'content' : 'container',
@@ -103,8 +113,6 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cx(styles.modal, compact && styles.compact, size === 'wide' && styles.wide)}
-        onFocus={keepInView}
-        onBlur={clearSettle}
       >
         {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
         <div className={cx(styles.title, headerActions !== undefined && styles.withActions)}>
