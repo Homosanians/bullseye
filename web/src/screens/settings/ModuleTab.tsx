@@ -636,7 +636,12 @@ export function ModuleTab({
   const api = useApi();
   const { t } = useTranslation('core');
   const modules = useModules();
-  const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
+  // By module: the tab stays drawn from one module to the next, and an answer may come after the change.
+  const [deleteFailures, setDeleteFailures] = useState<Readonly<Record<string, string | null>>>({});
+  const deleteFailure = deleteFailures[module.id] ?? null;
+  const setDeleteFailure = (words: string | null) => {
+    setDeleteFailures((was) => ({ ...was, [module.id]: words }));
+  };
   // What other modules lose with this one's data, said in the confirmation before anything goes.
   const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
@@ -776,6 +781,7 @@ export function ModuleTab({
       {module.tables.length > 0 && (
         <SettingGroup title="Data">
           <ConfirmAction
+            key={module.id}
             label="Delete this module's data"
             destructive
             disabled={module.on}

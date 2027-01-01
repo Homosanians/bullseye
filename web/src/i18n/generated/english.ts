@@ -1349,6 +1349,10 @@ export const english = {
       offlineName: '{name}, offline',
       deleted: 'Deleted cameras',
     },
+    ptzPresets: {
+      inUse: '“{name}” is in use, so it stays as it was.',
+      homeInUse: 'Home is in use, so it stays as it was.',
+    },
     usersList: {
       notAdded: '{name} was not added. {reason}',
       notChanged: '{name} was not changed. {reason}',

@@ -3,9 +3,8 @@ import { useApi } from '../../api/context';
 import { MAIL_SECURITIES, type MailServer } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { Button, useConfirmation } from '../../components/Button';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ConfirmAction } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
-import { useSaveFailures } from '../../components/saveFailure';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
@@ -23,9 +22,6 @@ const SECURITY_CHOICES = [
   { value: 'starttls', label: 'STARTTLS' },
   { value: 'tls', label: 'TLS' },
 ] as const;
-
-/** The one confirmed action here whose refusal is kept, on its question's button. */
-const REMOVE = 'remove';
 
 const EMPTY: MailServer = {
   configured: false,
@@ -57,8 +53,6 @@ export function MailServerCard() {
   const [result, setResult] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const saving = useConfirmation();
-  const [removing, setRemoving] = useState(false);
-  const removal = useSaveFailures();
 
   function take(server: MailServer) {
     setSaved(server);
@@ -155,16 +149,7 @@ export function MailServerCard() {
 
   const remove = () =>
     run(async () => {
-      removal.succeed(REMOVE);
-      try {
-        await api.deleteMailServer();
-      } catch (refused) {
-        removal.fail(REMOVE, 'Remove', describeError(refused).title);
-        // Cancelled while it ran: the question comes back with the reason.
-        setRemoving(true);
-        return;
-      }
-      setRemoving(false);
+      await api.deleteMailServer();
       take(EMPTY);
       setSaid('The mail server was removed.');
     });
@@ -197,16 +182,18 @@ export function MailServerCard() {
             Send a test e-mail
           </Button>
           {saved?.configured === true && (
-            <Button
-              variant="linkDanger"
+            <ConfirmAction
+              label="Remove"
+              title="Remove the mail server?"
+              confirmLabel="Remove"
+              destructive
               className={styles.action}
               disabled={busy}
-              onClick={() => {
-                setRemoving(true);
-              }}
+              onConfirm={remove}
             >
-              Remove
-            </Button>
+              The server stops sending e-mail, and e-mail notices and invites go no further until a
+              mail server is set again.
+            </ConfirmAction>
           )}
         </>
       }
@@ -354,25 +341,6 @@ export function MailServerCard() {
       <Status className={styles.result}>{result}</Status>
       <Status className="sr-only">{said}</Status>
       <ErrorAlert>{error}</ErrorAlert>
-      {removing && (
-        <ConfirmDialog
-          title="Remove the mail server?"
-          confirmLabel="Remove"
-          destructive
-          busy={busy}
-          saveFailure={removal.of(REMOVE)}
-          onCancel={() => {
-            setRemoving(false);
-          }}
-          onConfirm={() => {
-            void remove();
-          }}
-        >
-          The server stops sending e-mail, and e-mail notices and invites go no further until a mail
-          server is set again.
-          {removal.announcer}
-        </ConfirmDialog>
-      )}
     </SettingGroup>
   );
 }
