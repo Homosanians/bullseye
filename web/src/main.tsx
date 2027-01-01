@@ -316,6 +316,23 @@ async function start() {
     const reaching = mockFetch;
     mockFetch = (input, init) =>
       down ? Promise.reject(new TypeError('Failed to fetch')) : reaching(input, init);
+    // A browser test holds the answers to what the page sends (`window.__holdSaves(true)`), and lets them
+    // go (`false`), to see a form while it saves.
+    let held: (() => void)[] | null = null;
+    (window as unknown as { __holdSaves: (hold: boolean) => void }).__holdSaves = (hold) => {
+      const waiting = held ?? [];
+      held = hold ? waiting : null;
+      if (!hold) for (const answer of waiting) answer();
+    };
+    const sending = mockFetch;
+    mockFetch = (input, init) =>
+      held === null || (init?.method ?? 'GET') === 'GET'
+        ? sending(input, init)
+        : new Promise((resolve, reject) => {
+            held?.push(() => {
+              sending(input, init).then(resolve, reject);
+            });
+          });
     const mockLive = await import('./video/mockLive');
     mockSocket = mockLive.createMockLiveSocket;
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
