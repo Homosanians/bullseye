@@ -56,7 +56,8 @@ public sealed class ModuleAddressesTests
         Assert.Equal(paths, world.Modules.Look(source)!.Mistakes.Select(mistake => mistake.Path));
         JsonElement state = await StateAsync(program);
         Assert.Equal("broken", Standing(state).Status);
-        Assert.Equal(problem.GetProperty("errors").GetRawText(), state.GetProperty("problems").GetRawText());
+        Assert.Equal(Mistakes(problem, "errors"), Mistakes(state, "problems"));
+        Assert.All(state.GetProperty("problems").EnumerateArray(), mistake => Assert.Equal(["path", "message"], mistake.EnumerateObject().Select(field => field.Name)));
         Assert.Null(world.Find(number).Asked);
 
         // What cannot be read at all is a mistake too, in the whole text.
@@ -66,6 +67,9 @@ public sealed class ModuleAddressesTests
         await SendAsync(program, Text());
         Assert.Empty(world.Modules.Look(source)!.Mistakes);
         Assert.Equal("asking", Standing(await StateAsync(program)).Status);
+
+        static (string?, string?)[] Mistakes(JsonElement holder, string property) =>
+            [.. holder.GetProperty(property).EnumerateArray().Select(each => (each.GetProperty("path").GetString(), each.GetProperty("message").GetString()))];
     }
 
     [Fact]

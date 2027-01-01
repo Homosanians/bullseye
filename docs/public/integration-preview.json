@@ -218,27 +218,6 @@
   },
   "components": {
     "schemas": {
-      "FieldError": {
-        "required": [
-          "path",
-          "message"
-        ],
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "cameraId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
       "ModuleCamera": {
         "required": [
           "id",
@@ -263,6 +242,21 @@
           "requestsPerMinute": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "ModuleProblem": {
+        "required": [
+          "path",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -325,7 +319,7 @@
           "problems": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FieldError"
+              "$ref": "#/components/schemas/ModuleProblem"
             }
           }
         }

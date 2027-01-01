@@ -90,6 +90,6 @@ public static class ModuleAddresses
 
             // No address takes an event of a module yet.
             [],
-            look.Mistakes);
+            [.. look.Mistakes.Select(mistake => new ModuleProblem(mistake.Path, mistake.Message))]);
     }
 }

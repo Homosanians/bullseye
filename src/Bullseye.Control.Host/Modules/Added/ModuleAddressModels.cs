@@ -1,5 +1,3 @@
-using Bullseye.Control.Host.Api;
-
 namespace Bullseye.Control.Host.Modules.Added;
 
 /// <summary>Where a module stands, as its program is told.</summary>
@@ -23,7 +21,12 @@ public sealed record ModuleState(
     IReadOnlyList<ModuleCamera> Cameras,
     ModuleLimitsModel Limits,
     IReadOnlyList<OpenModuleEvent> OpenEvents,
-    IReadOnlyList<FieldError> Problems);
+    IReadOnlyList<ModuleProblem> Problems);
+
+/// <summary>A mistake in the manifest.</summary>
+/// <param name="Path">The field it is in, such as events[0].kind; $ for the whole text.</param>
+/// <param name="Message">What is wrong, for who writes the module.</param>
+public sealed record ModuleProblem(string Path, string Message);
 
 /// <summary>A camera the module was given.</summary>
 public sealed record ModuleCamera(string Id, string Name);
