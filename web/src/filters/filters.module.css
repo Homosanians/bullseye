@@ -571,16 +571,18 @@ button.filtersSettingRow .filtersSettingValue {
   flex: 1;
 }
 
-/* One foot, kept in sight while the page scrolls: a hairline over it, the page's surface. It reaches
-   down over the scrolling pane's own bottom padding (--space-4), so no row shows under it. */
+/* One foot, kept in sight while its pane scrolls: a hairline over it, the pane's surface. It reaches
+   down over the pane's own bottom padding, so no row shows under it: a dialog and a sheet say theirs
+   (--pane-end, --pane-surface), the page's column is --space-4 in the page's surface. */
 .filtersEditorFoot {
+  --foot-end: var(--pane-end, var(--space-4));
   position: sticky;
-  bottom: calc(-1 * var(--space-4));
+  bottom: calc(-1 * var(--foot-end));
   z-index: 1;
-  padding: var(--space-3) 0 calc(var(--space-3) + var(--space-4));
-  margin-bottom: calc(-1 * var(--space-4));
+  padding: var(--space-3) 0 calc(var(--space-3) + var(--foot-end));
+  margin-bottom: calc(-1 * var(--foot-end));
   border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-surface-page);
+  background: var(--pane-surface, var(--color-surface-page));
 }
 
 /* The editor's fold: its toggle over the editor, the column's width, never a row. */
