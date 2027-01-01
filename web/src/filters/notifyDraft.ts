@@ -111,7 +111,7 @@ export function reachOf(
 ): { on: string[]; reaching: string[] } {
   const on = channelsOf(draft, urgency, delivery);
   const reaching = on.filter((one) =>
-    one === 'push' ? !noDevice : !delivery.unreachable.some(({ channel }) => channel === one),
+    one === 'push' ? !noDevice : !delivery.unreachable?.some(({ channel }) => channel === one),
   );
   return { on, reaching };
 }

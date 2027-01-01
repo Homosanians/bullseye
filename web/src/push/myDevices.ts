@@ -98,7 +98,8 @@ function readAfresh(api: ApiClient, store: Store) {
 
 /**
  * Reads again when the page comes back into view and every `WATCH_MS`, while anything on screen says
- * that I have no device: one set up on a phone meanwhile makes it untrue.
+ * that I have no device, or said so until a read was refused: one set up on a phone meanwhile makes it
+ * untrue.
  */
 function watch(api: ApiClient, store: Store): () => void {
   store.watchers += 1;

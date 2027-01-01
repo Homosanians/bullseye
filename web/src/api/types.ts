@@ -2337,8 +2337,11 @@ export interface DeliverySettings {
   pausedUntil: string | null;
   /** Every channel the box sends by, in the grid's order: push, email, then any added later. */
   available: string[];
-  /** Those of `available` that cannot reach me now: no device, no mail server, no address. */
-  unreachable: UnreachableChannel[];
+  /**
+   * Those of `available` that cannot reach me now: no device, no mail server, no address. An older
+   * server does not say.
+   */
+  unreachable?: UnreachableChannel[];
 }
 export interface DeliverySettingsRequest {
   channels?: Partial<DeliveryChannels>;

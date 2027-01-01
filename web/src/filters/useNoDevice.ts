@@ -42,7 +42,9 @@ export function useNoDevice(
 } {
   const { devices, failure, watchNone } = useMyDevices();
   const none = devices?.length === 0;
-  const { settings, read } = useDeliveryRead(always || none);
+  const refused = devices === null && failure !== null;
+  const [said, setSaid] = useState(false);
+  const { settings, read } = useDeliveryRead(always || none || said);
   const byPush =
     settings === null
       ? []
@@ -50,12 +52,13 @@ export function useNoDevice(
           .map(({ draft, urgency }) => reachOf(draft, urgency, settings, none))
           .filter(({ on }) => on.includes('push'));
   const due = none && byPush.length > 0;
-  const [said, setSaid] = useState(false);
   // What I change myself takes the line away with its room; what changed elsewhere leaves the room.
   const keeps = due || (said && byPush.length > 0);
   if (said !== keeps) setSaid(keeps);
 
-  useEffect(() => (due ? watchNone() : undefined), [due, watchNone]);
+  // A refusal (a laptop awake before its network) is asked again too: the next good answer decides.
+  const watches = keeps && (none || refused);
+  useEffect(() => (watches ? watchNone() : undefined), [watches, watchNone]);
 
   const others = byPush.map(({ reaching }) => reaching.filter((one) => one !== 'push'));
   return {
@@ -67,7 +70,7 @@ export function useNoDevice(
         }
       : null,
     none,
-    refused: devices === null && failure !== null,
+    refused,
     delivery: settings,
     deliveryRead: read,
   };
