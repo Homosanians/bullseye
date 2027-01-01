@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Hosting;
@@ -382,37 +381,9 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
     internal static IReadOnlyList<AccessToken> RevokeMadeBy(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now) =>
         RevokeWhere(connection, transaction, "created_by = $key", userId, now);
 
-    /// <summary>
-    /// Takes a camera's id out of every token's list, in the caller's transaction, so that a later camera with the id is not reached. A list
-    /// left empty is no camera. One that cannot be read is left alone: it reaches no camera as it is.
-    /// </summary>
-    internal static void ForgetCamera(SqliteConnection connection, SqliteTransaction transaction, string cameraId)
-    {
-        var lists = new List<(string Id, string[] Cameras)>();
-        using (SqliteCommand read = connection.CreateCommand())
-        {
-            read.Transaction = transaction;
-            read.CommandText = "SELECT id, cameras FROM access_tokens WHERE cameras IS NOT NULL;";
-            using SqliteDataReader reader = read.ExecuteReader();
-            while (reader.Read())
-            {
-                if (TryReadCameras(reader.GetString(1), out string[] cameras) && cameras.Contains(cameraId, StringComparer.Ordinal))
-                {
-                    lists.Add((reader.GetString(0), cameras));
-                }
-            }
-        }
-
-        foreach ((string id, string[] cameras) in lists)
-        {
-            using SqliteCommand write = connection.CreateCommand();
-            write.Transaction = transaction;
-            write.CommandText = "UPDATE access_tokens SET cameras = $cameras WHERE id = $id;";
-            write.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(cameras.Where(camera => !string.Equals(camera, cameraId, StringComparison.Ordinal))));
-            write.Parameters.AddWithValue("$id", id);
-            write.ExecuteNonQuery();
-        }
-    }
+    /// <summary>Takes a camera's id out of every token's list, in the caller's transaction (<see cref="CameraLists.Forget"/>).</summary>
+    internal static void ForgetCamera(SqliteConnection connection, SqliteTransaction transaction, string cameraId) =>
+        CameraLists.Forget(connection, transaction, "access_tokens", "id", cameraId);
 
     /// <summary>The id of the token with this hash, whatever has become of it. Every stored hash is compared.</summary>
     private string? IdOf(byte[] hash)
@@ -487,7 +458,7 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         insert.Parameters.AddWithValue("$name", token.Name);
         insert.Parameters.AddWithValue("$hash", Convert.ToHexStringLower(TokenKey.Hash(key)));
         insert.Parameters.AddWithValue("$rights", (int)token.Rights);
-        insert.Parameters.AddWithValue("$cameras", token.Cameras is null ? DBNull.Value : JsonSerializer.Serialize(token.Cameras));
+        insert.Parameters.AddWithValue("$cameras", token.Cameras is null ? DBNull.Value : CameraLists.Write(token.Cameras));
         insert.Parameters.AddWithValue("$by", token.CreatedBy);
         insert.Parameters.AddWithValue("$byName", token.CreatedByName);
         insert.Parameters.AddWithValue("$created", Text(token.Created));
@@ -569,7 +540,7 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
                 reader.GetString(0),
                 reader.GetString(1),
                 (TokenRights)reader.GetInt32(2),
-                reader.IsDBNull(3) ? null : TryReadCameras(reader.GetString(3), out string[] cameras) ? cameras : [],
+                reader.IsDBNull(3) ? null : CameraLists.TryRead(reader.GetString(3), out string[] cameras) ? cameras : [],
                 reader.GetString(4),
                 reader.GetString(5),
                 Time(reader.GetString(6)),
@@ -581,29 +552,6 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
         }
 
         return tokens;
-    }
-
-    /// <summary>
-    /// The ids of a stored list; false for anything but an array of canonical ids. The JSON text <c>null</c> is such a thing: only a column
-    /// that is null means all cameras.
-    /// </summary>
-    private static bool TryReadCameras(string text, out string[] cameras)
-    {
-        cameras = [];
-        try
-        {
-            if (JsonSerializer.Deserialize<string?[]>(text) is not { } ids || !ids.All(CameraIds.IsCanonical))
-            {
-                return false;
-            }
-
-            cameras = [.. ids.OfType<string>()];
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 
     /// <summary>An expiry that cannot be read has passed: a token must not outlive the one it was given.</summary>

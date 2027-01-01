@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 41;
+    public const int SchemaVersion = 42;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1080,6 +1080,38 @@ public sealed class ControlDatabase : IDisposable
         INSERT INTO moved SELECT (SELECT COUNT(*) FROM mode_tokens) = (SELECT COUNT(*) FROM access_tokens);
         DROP TABLE moved;
         DROP TABLE mode_tokens;
+        """,
+
+        // 42: The modules people add. The number is AUTOINCREMENT, which never gives one twice, not even that of a row that is gone: a module's
+        // events and filters name it. Its manifests are the texts it sent. rights and cameras are as in access_tokens (cameras null: all, later
+        // ones too; an empty array: none). One key each, lower-case hex of SHA-256 over the whole key, and none once the module is being removed;
+        // who made it is not a reference, as the module outlives them.
+        """
+        CREATE TABLE added_modules (
+            number INTEGER PRIMARY KEY AUTOINCREMENT,
+            manifest TEXT,
+            asked TEXT,
+            revision INTEGER NOT NULL DEFAULT 0 CHECK (revision BETWEEN 0 AND 2147483647),
+            refused_revision INTEGER CHECK (refused_revision BETWEEN 0 AND 2147483647),
+            old_kinds TEXT NOT NULL DEFAULT '{}',
+            rights INTEGER NOT NULL DEFAULT 0 CHECK (rights BETWEEN 0 AND 2147483647),
+            cameras TEXT,
+            allowed INTEGER NOT NULL DEFAULT 0 CHECK (allowed IN (0, 1)),
+            switched_on INTEGER NOT NULL DEFAULT 1 CHECK (switched_on IN (0, 1)),
+            ordinal INTEGER CHECK (ordinal BETWEEN 1 AND 2147483647),
+            key_hash TEXT UNIQUE,
+            key_maker_id TEXT NOT NULL,
+            key_maker_name TEXT NOT NULL,
+            key_made_ms INTEGER NOT NULL CHECK (typeof(key_made_ms) = 'integer'),
+            key_first_used_ms INTEGER CHECK (typeof(key_first_used_ms) IN ('integer', 'null')),
+            key_ended TEXT,
+            created_ms INTEGER NOT NULL CHECK (typeof(created_ms) = 'integer'),
+            created_by_name TEXT NOT NULL,
+            last_seen_ms INTEGER CHECK (typeof(last_seen_ms) IN ('integer', 'null')),
+            counted_day TEXT,
+            counted_events INTEGER NOT NULL DEFAULT 0 CHECK (counted_events BETWEEN 0 AND 2147483647),
+            stage TEXT NOT NULL DEFAULT 'live' CHECK (stage IN ('live', 'removing', 'remains'))
+        );
         """,
     ];
 

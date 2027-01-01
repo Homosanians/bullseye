@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules.Added;
@@ -56,7 +57,7 @@ public static class PackageManifestReader
             // What a schema cannot say. A field the schema refused already has its error.
             HashSet<string> refused = [.. errors.Select(error => error.Path)];
             errors.AddRange(BeyondTheSchema(root, builtinIds, refused).Where(error => !refused.Contains(error.Path)).Take(MostErrors - errors.Count));
-            return errors.Count > 0 ? (null, errors) : (ManifestOf(root), errors);
+            return errors.Count > 0 ? (null, errors) : (ManifestOf(root) with { Text = Encoding.UTF8.GetString(json) }, errors);
         }
     }
 

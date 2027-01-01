@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules.Added;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -932,6 +933,7 @@ public sealed class AccountStore
         ArgumentNullException.ThrowIfNull(change);
         RequireRules(change.Name ?? "x", change.ClearEmail ? null : change.Email, password: null);
         IReadOnlyList<Tokens.AccessToken> revoked = [];
+        IReadOnlyList<long> endedKeys = [];
         (UserRecord updated, int ended) = _database.Write((connection, transaction) =>
         {
             (UserRecord current, string hash) = ReadWithHash(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
@@ -1000,6 +1002,7 @@ public sealed class AccountStore
             int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
             if (current.Role == Role.Admin && role != Role.Admin)
             {
+                endedKeys = AddedModuleStore.EndKeysOf(connection, transaction, userId, ModuleKeys.MakerDemoted);
                 revoked = Tokens.AccessTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             }
 
@@ -1031,7 +1034,7 @@ public sealed class AccountStore
         }
         finally
         {
-            TellOfTokens(revoked);
+            TellOfKeys(revoked, endedKeys, ModuleKeys.MakerDemoted);
         }
 
         return updated;
@@ -1050,6 +1053,7 @@ public sealed class AccountStore
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         IReadOnlyList<Tokens.AccessToken> revoked = [];
+        IReadOnlyList<long> endedKeys = [];
         (bool deleted, int ended) = _database.Write((connection, transaction) =>
         {
             if (ReadOne(connection, transaction, userId) is not { } current)
@@ -1064,6 +1068,7 @@ public sealed class AccountStore
 
             int sessions = Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId));
             Execute(connection, transaction, "DELETE FROM users WHERE id = $user;", ("$user", userId));
+            endedKeys = AddedModuleStore.EndKeysOf(connection, transaction, userId, ModuleKeys.MakerDeleted);
             revoked = Tokens.AccessTokens.RevokeMadeBy(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             return (true, sessions);
         });
@@ -1086,7 +1091,7 @@ public sealed class AccountStore
             }
             finally
             {
-                TellOfTokens(revoked);
+                TellOfKeys(revoked, endedKeys, ModuleKeys.MakerDeleted);
             }
         }
 
@@ -1104,11 +1109,27 @@ public sealed class AccountStore
     /// </summary>
     public event Action? TokensRevoked;
 
-    private void TellOfTokens(IReadOnlyList<Tokens.AccessToken> revoked)
+    /// <summary>
+    /// Raised after a change that ended the keys a user made for added modules is committed, with the modules' numbers and why; it becomes
+    /// <see cref="AddedModuleStore.Changed"/>.
+    /// </summary>
+    public event Action<IReadOnlyList<long>, string>? ModuleKeysEnded;
+
+    private void TellOfKeys(IReadOnlyList<Tokens.AccessToken> revoked, IReadOnlyList<long> endedKeys, string why)
     {
-        if (revoked.Count > 0)
+        try
         {
-            TokensRevoked?.Invoke();
+            if (revoked.Count > 0)
+            {
+                TokensRevoked?.Invoke();
+            }
+        }
+        finally
+        {
+            if (endedKeys.Count > 0)
+            {
+                ModuleKeysEnded?.Invoke(endedKeys, why);
+            }
         }
     }
 

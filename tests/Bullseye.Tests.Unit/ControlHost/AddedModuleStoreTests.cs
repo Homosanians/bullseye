@@ -430,6 +430,23 @@ public sealed class AddedModuleStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_row_that_no_longer_reads_is_logged_once_without_what_it_holds()
+    {
+        var logs = new CapturedLogs();
+        var modules = new AddedModuleStore(_database, _time, _audit, logs.CreateLogger("test"));
+        modules.Add(_ann);
+        Run("UPDATE added_modules SET manifest = 'what a program sent';");
+
+        modules.List();
+        modules.List();
+
+        CapturedLogs.Line line = Assert.Single(logs.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("manifest", line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("what a program sent", logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_module_goes_on_when_a_later_version_of_Bullseye_has_a_module_of_its_id()
     {
         (AddedModule made, _) = _modules.Add(_ann);
@@ -500,6 +517,7 @@ public sealed class AddedModuleStoreTests : IDisposable
     public async Task The_server_tells_and_logs_the_end_of_a_key_that_goes_with_its_maker()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
         AccountStore accounts = host.Services.GetRequiredService<AccountStore>();
         UserRecord[] admins = [.. Names.Select(name =>
             accounts.CreateUser(new NewUser(name, null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password)))];
@@ -580,7 +598,7 @@ public sealed class AddedModuleStoreTests : IDisposable
     private bool FilesHold(string text)
     {
         byte[] sought = Encoding.UTF8.GetBytes(text);
-        return Directory.GetFiles(_directory.Path).Where(path => !path.EndsWith("-shm", StringComparison.Ordinal)).Any(path =>
+        return new[] { DatabasePath, DatabasePath + "-wal" }.Any(path =>
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var all = new MemoryStream();
