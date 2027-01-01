@@ -57,3 +57,12 @@ test('Tab goes on to Cancel while it saves, and Escape closes the dialog', async
   await expect(dialog(page)).toHaveCount(0);
   await hold(page, false);
 });
+
+test('a second Enter while it saves does not press Cancel', async ({ page }) => {
+  await sendCase(page);
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page)).toBeFocused();
+  await hold(page, false);
+  await expect(page).toHaveURL(/#\/cases\/.+/);
+});
