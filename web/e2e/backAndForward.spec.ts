@@ -236,6 +236,120 @@ test('Back pressed twice at once stays where it was refused', async ({ page }) =
   await at(page, '#/cases');
 });
 
+/** Gate's panel, Devices, and Gate's panel again: two entries of one address around another. */
+async function openGateTwice(page: Page) {
+  await page.goto('./#/cases');
+  await rail(page, 'Devices');
+  const gate = page.getByRole('button', { name: 'Gate', exact: true }).first();
+  await gate.click();
+  await at(page, '#/devices/gate');
+  await rail(page, 'Devices');
+  await at(page, '#/devices');
+  await gate.click();
+  await at(page, '#/devices/gate');
+}
+
+async function changeVolume(page: Page) {
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const volume = panel.getByRole('spinbutton', { name: 'Talk volume' });
+  await volume.fill('40');
+  return volume;
+}
+
+const PRESSES = {
+  'in one task': async (page: Page, by: number) => {
+    await page.evaluate((count) => {
+      window.history.go(count);
+      window.history.go(count);
+    }, by);
+  },
+  'one after the other': async (page: Page, by: number) => {
+    await page.evaluate(
+      (count) =>
+        new Promise<void>((resolve) => {
+          window.history.go(count);
+          setTimeout(() => {
+            window.history.go(count);
+            resolve();
+          }, 0);
+        }),
+      by,
+    );
+  },
+};
+
+for (const [how, press] of Object.entries(PRESSES)) {
+  for (const way of ['Back', 'Forward'] as const) {
+    test(`${way} pressed twice, ${how}, over an entry of the same address leaves the app usable`, async ({
+      page,
+    }) => {
+      await openGateTwice(page);
+      if (way === 'Forward') {
+        await back(page, -2);
+        // The same address: nothing tells of the arrival but the entry's own place.
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () => (window.history.state as { bullseyePlace: { at: number } }).bullseyePlace.at,
+            ),
+          )
+          .toBe(2);
+      }
+      const volume = await changeVolume(page);
+      const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+
+      await press(page, way === 'Back' ? -1 : 1);
+      await expect(ask).toBeVisible();
+      await at(page, '#/devices/gate');
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await page.waitForTimeout(500);
+      await expect(volume).toHaveValue('40');
+
+      // Every way on still works: a link, and the question's answer.
+      await rail(page, 'Cases');
+      await ask.getByRole('button', { name: 'Discard changes' }).click();
+      await at(page, '#/cases');
+      await rail(page, 'Devices');
+      await at(page, '#/devices');
+    });
+
+    test(`${way} pressed twice, ${how}, and the changes discarded, leaves the page`, async ({
+      page,
+    }) => {
+      await openGateTwice(page);
+      if (way === 'Forward') {
+        await back(page, -2);
+        await page.waitForTimeout(300);
+      }
+      await changeVolume(page);
+      const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+      await press(page, way === 'Back' ? -1 : 1);
+      await ask.getByRole('button', { name: 'Discard changes' }).click();
+      await at(page, '#/devices');
+      await expect(page.getByRole('complementary', { name: 'Gate' })).toBeHidden();
+    });
+  }
+}
+
+test('a step back to the page shown that never arrives does not hold the next one', async ({
+  page,
+}) => {
+  await openGateTwice(page);
+  await changeVolume(page);
+  const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+  await page.evaluate(() => {
+    const go = window.history.go.bind(window.history);
+    go(-1);
+    // What a browser may do to a page that makes many steps: it drops them.
+    window.history.go = () => undefined;
+  });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await rail(page, 'Cases');
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await at(page, '#/cases');
+});
+
 test('the camera settings in Live, a tab chosen on the way, go back to the camera', async ({
   page,
 }) => {
