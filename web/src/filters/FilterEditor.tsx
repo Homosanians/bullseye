@@ -1191,11 +1191,10 @@ export function FilterEditor({
     </Section>
   );
 
-  /** Save as copy: in the foot, and beside the words where it is the one way to keep the changes. */
-  const copyButton = (variant: 'link' | 'secondary') => (
+  const copyButton = (
     <Button
-      variant={variant}
-      className={variant === 'link' ? undefined : styles.filtersCopyLink}
+      variant="secondary"
+      className={styles.filtersCopyLink}
       disabled={busy || unreadable || cut || copy === null}
       onClick={() => {
         setSavingAs(true);
@@ -1339,7 +1338,7 @@ export function FilterEditor({
         {/* In the foot, which is always in sight: Save beside it is what it is about. */}
         <div role="status" className={styles.filtersElsewhere}>
           {deleted || (elsewhere !== null && !writable && filterDirty) ? (
-            <Callout tone="warning" action={copyButton('link')}>
+            <Callout tone="warning">
               {t(deleted ? 'filters.elsewhere.deleted' : 'filters.elsewhere.notMine')}
               {held.name !== null && ` ${t('filters.elsewhere.copyName', { name: held.name })}`}
             </Callout>
@@ -1376,7 +1375,7 @@ export function FilterEditor({
           aria-label="Save"
           // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
           // Where the conditions cannot be saved (a built-in), Save as copy is the way to keep them.
-          data-saving={(dirty && (writable || !filterDirty)) || undefined}
+          data-saving={(dirty && !deleted && (writable || !filterDirty)) || undefined}
         >
           {/* Only where I may delete it (a built-in and a module's never; a public filter an administrator's). */}
           {writable &&
@@ -1403,7 +1402,7 @@ export function FilterEditor({
                 Discard
               </Button>
             )}
-            {!isNew && copyButton('secondary')}
+            {!isNew && copyButton}
             {/* Save states live on the button: off with nothing to save, busy
               while saving, never a status line. */}
             <Button
