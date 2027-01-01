@@ -924,14 +924,14 @@ public sealed class AccountStore
 
     /// <summary>
     /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the access tokens they made, revoked in
-    /// the same transaction, whose names <paramref name="revokedTokens"/> gives.
+    /// the same transaction, which <paramref name="revokedTokens"/> gives.
     /// </summary>
-    public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<string> revokedTokens)
+    public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<Tokens.AccessToken> revokedTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
         ArgumentNullException.ThrowIfNull(change);
         RequireRules(change.Name ?? "x", change.ClearEmail ? null : change.Email, password: null);
-        IReadOnlyList<string> revoked = [];
+        IReadOnlyList<Tokens.AccessToken> revoked = [];
         (UserRecord updated, int ended) = _database.Write((connection, transaction) =>
         {
             (UserRecord current, string hash) = ReadWithHash(connection, transaction, userId) ?? throw new KeyNotFoundException("There is no such user.");
@@ -1044,12 +1044,12 @@ public sealed class AccountStore
 
     /// <summary>
     /// <see cref="DeleteUser(string)"/>, revoking the access tokens the user made in the same transaction (their rows stay, for
-    /// the audit); <paramref name="revokedTokens"/> gives their names.
+    /// the audit); <paramref name="revokedTokens"/> gives them.
     /// </summary>
-    public bool DeleteUser(string userId, out IReadOnlyList<string> revokedTokens)
+    public bool DeleteUser(string userId, out IReadOnlyList<Tokens.AccessToken> revokedTokens)
     {
         ArgumentException.ThrowIfNullOrEmpty(userId);
-        IReadOnlyList<string> revoked = [];
+        IReadOnlyList<Tokens.AccessToken> revoked = [];
         (bool deleted, int ended) = _database.Write((connection, transaction) =>
         {
             if (ReadOne(connection, transaction, userId) is not { } current)
@@ -1104,7 +1104,7 @@ public sealed class AccountStore
     /// </summary>
     public event Action? TokensRevoked;
 
-    private void TellOfTokens(IReadOnlyList<string> revoked)
+    private void TellOfTokens(IReadOnlyList<Tokens.AccessToken> revoked)
     {
         if (revoked.Count > 0)
         {

@@ -6,6 +6,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -309,7 +310,7 @@ public static class UsersApi
         }
 
         UserRecord updated;
-        IReadOnlyList<string> revokedTokens;
+        IReadOnlyList<AccessToken> revokedTokens;
         try
         {
             updated = accounts.UpdateUser(
@@ -390,10 +391,10 @@ public static class UsersApi
         string what = fields.Count == 0 ? "nothing" : string.Join(", ", fields);
         context.Record(context.Audit(AuditActions.UserChanged, $"{admin.Name} changed {updated.Name}: {what}.", target: updated.Name));
 
-        // An admin no more: the access tokens they made were revoked in the same change.
-        foreach (string revoked in revokedTokens)
+        // An admin no more: the access tokens they made were revoked in the same change. Each has its end in its own Activity, found by its id.
+        foreach (AccessToken revoked in revokedTokens)
         {
-            context.Record(AuditActions.SettingsChanged, $"{updated.Name} is no longer an admin, so the access token {revoked} was revoked.");
+            context.Record(context.Audit(AuditActions.SettingsChanged, $"{updated.Name} is no longer an admin, so the access token {revoked.Name} was revoked.", target: revoked.Id));
         }
 
         return Results.Ok(UserSummaryModel.Of(updated, admin.Id, registry.Features));
@@ -410,7 +411,7 @@ public static class UsersApi
         }
 
         string? deletedName = accounts.FindUser(userId)?.Name;
-        IReadOnlyList<string> revokedTokens;
+        IReadOnlyList<AccessToken> revokedTokens;
         try
         {
             if (!accounts.DeleteUser(userId, out revokedTokens))
@@ -428,9 +429,9 @@ public static class UsersApi
         context.Record(context.Audit(AuditActions.UserDeleted, $"{admin.Name} deleted {deletedName ?? "a user"}.", target: deletedName));
 
         // The access tokens the user made went with them, in the same transaction: revoked, their rows kept for the audit.
-        foreach (string revoked in revokedTokens)
+        foreach (AccessToken revoked in revokedTokens)
         {
-            context.Record(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the access token {revoked}.");
+            context.Record(context.Audit(AuditActions.SettingsChanged, $"Deleting {deletedName ?? "a user"} revoked the access token {revoked.Name}.", target: revoked.Id));
         }
 
         return Results.NoContent();
