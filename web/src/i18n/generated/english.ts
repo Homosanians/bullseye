@@ -1349,6 +1349,10 @@ export const english = {
       offlineName: '{name}, offline',
       deleted: 'Deleted cameras',
     },
+    usersList: {
+      notAdded: '{name} was not added. {reason}',
+      notChanged: '{name} was not changed. {reason}',
+    },
     cases: {
       clipNotRemoved: 'The clip from {camera} at {time} was not removed. {reason}',
       notDeleted: 'The case was not deleted. {reason}',

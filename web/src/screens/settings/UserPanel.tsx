@@ -94,6 +94,8 @@ export interface UserPanelProps {
   onDeleted: (userId: string) => void;
   /** An invite was made: the page shows its link once. */
   onInvite: (invite: Invite, userName: string, email: string | null) => void;
+  /** The server refused something after this panel was gone: the page says it, whole. */
+  onRefusedLate: (words: string) => void;
   /** Whether the panel holds unsaved changes, for the page's guard. */
   onDirty: (dirty: boolean) => void;
 }
@@ -197,6 +199,7 @@ export function UserPanel({
   onChanged,
   onDeleted,
   onInvite,
+  onRefusedLate,
   onDirty,
 }: UserPanelProps) {
   const { t } = useTranslation('core');
@@ -224,6 +227,13 @@ export function UserPanel({
   useEffect(() => {
     unsaved.current = touched;
   });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // Permissions layer 1: the features the box offers, the levels picked in this panel, and whether
   // a new level was picked, so every feature shows (and is saved as) that level's default.
   const features = useUserFeatures();
@@ -265,7 +275,16 @@ export function UserPanel({
     try {
       await run();
     } catch (error) {
-      setFailures(failuresOf(error));
+      const found = failuresOf(error);
+      setFailures(found);
+      if (!mounted.current) {
+        const reason = Object.values(found).join(' ');
+        onRefusedLate(
+          user === null
+            ? t('usersList.notAdded', { name: name.trim(), reason })
+            : t('usersList.notChanged', { name: user.name, reason }),
+        );
+      }
     } finally {
       setPending(false);
     }
