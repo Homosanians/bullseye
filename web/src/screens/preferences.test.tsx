@@ -360,3 +360,20 @@ test('while the signed-in user is not known yet, a Settings address shows no Not
 
   expect(screen.queryByText('Page not found')).toBeNull();
 });
+
+test('the address of This device lands on its push, with the focus on the heading', async () => {
+  window.location.hash = '#/preferences/device';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+  const heading = await screen.findByRole('heading', { name: 'This device', level: 2 });
+  await waitFor(() => {
+    expect(heading).toHaveFocus();
+  });
+  const section = screen.getByRole('region', { name: 'This device' });
+  expect(within(section).getByText('Push notifications')).toBeVisible();
+});
+
+test('Preferences on its own moves no focus to a part of it', async () => {
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+  expect(await screen.findByRole('heading', { name: 'This device', level: 2 })).not.toHaveFocus();
+});
