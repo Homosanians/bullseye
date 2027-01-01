@@ -6,6 +6,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { AREAS, type Area } from '../screens/areas';
+import { Events } from '../screens/events/Events';
 import { NotificationsList } from '../screens/events/NotificationsTab';
 import { CameraNotificationRows } from '../screens/settings/CameraNotifications';
 import { PushDevicesCard } from '../screens/settings/NotificationsSection';
@@ -41,7 +43,7 @@ function server(answers: Record<string, () => Response | Promise<Response>> = {}
     const answer = answers[route];
     return answer === undefined ? box.fetch(input, init) : Promise.resolve(answer());
   };
-  return { api: createApiClient({ fetch }), asked };
+  return { api: createApiClient({ fetch }), asked, fetch };
 }
 
 const made = (api: ApiClient, name = 'Gate cars') =>
@@ -117,8 +119,12 @@ test('another device of mine is enough: nothing is said of this one', async () =
   const { api, asked } = server();
   const { id } = await made(api);
   await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
-  await addDevice(api);
   show(api, card(id));
+  expect(await screen.findByText(WORDS)).toBeInTheDocument();
+  cleanup();
+
+  await addDevice(api);
+  show({ ...api }, card(id));
   await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
   expect(asked).toContain(`GET ${DEVICES}`);
@@ -136,10 +142,16 @@ test('a list that tells me by e-mail alone needs no device', async () => {
 });
 
 test('devices that could not be read are not said to be none', async () => {
-  const { api } = server({ [`GET ${DEVICES}`]: () => new Response('', { status: 500 }) });
+  const answers: Record<string, () => Response> = {};
+  const { api } = server(answers);
   const { id } = await made(api);
   await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
   show(api, card(id));
+  expect(await screen.findByText(WORDS)).toBeInTheDocument();
+  cleanup();
+
+  answers[`GET ${DEVICES}`] = () => new Response('', { status: 500 });
+  show({ ...api }, card(id));
   await notifyRead();
   expect(await screen.findByText('Person A')).toBeInTheDocument();
   expect(screen.queryByText(WORDS)).toBeNull();
@@ -283,6 +295,70 @@ test('kept editing while it saves, the filter is saved and the page stays', asyn
   expect(window.location.hash).toBe('');
 });
 
+/** A new filter whose Save waits until it is told to answer. */
+function slowly(api: ApiClient) {
+  const create = api.createFilter.bind(api);
+  const waiting: (() => void)[] = [];
+  return {
+    api: {
+      ...api,
+      createFilter: (draft: Parameters<ApiClient['createFilter']>[0]) =>
+        new Promise<Awaited<ReturnType<ApiClient['createFilter']>>>((resolve, reject) => {
+          waiting.push(() => {
+            create(draft).then(resolve, reject);
+          });
+        }),
+    },
+    answer: () => {
+      waiting.forEach((one) => {
+        one();
+      });
+    },
+  };
+}
+const isSaved = (api: ApiClient) =>
+  waitFor(async () => {
+    expect((await api.listFilters()).filters.some((one) => one.name === 'New filter')).toBe(true);
+  });
+const saveAndContinue = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole('link', { name: LINK }));
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save and continue' }));
+};
+
+test('an editor that is gone before its Save and continue ends leads nowhere', async () => {
+  const { api } = server();
+  const slow = slowly(api);
+  const user = show(slow.api, editor());
+  await saveAndContinue(user);
+  cleanup();
+  slow.answer();
+  await isSaved(api);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(window.location.hash).toBe('');
+});
+
+test('Back during a slow Save and continue: the filter is saved, and the page is the one Back leads to', async () => {
+  stubViewportWidth(375);
+  window.location.hash = '#/events?newFilter=notify';
+  const { api } = server();
+  const slow = slowly(api);
+  const user = show(
+    slow.api,
+    <Events area={AREAS.find(({ id }) => id === 'events') as Area} path="?newFilter=notify" />,
+  );
+  await saveAndContinue(user);
+  window.location.hash = '#/live';
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  slow.answer();
+  await isSaved(api);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(window.location.hash).toBe('#/live');
+});
+
 test('conditions that cannot be saved are not offered to be', async () => {
   const { api } = server();
   const all = (await api.listFilters()).filters.find((one) => one.builtIn === 'all_events');
@@ -375,6 +451,52 @@ test('a refused refresh hides the line: none a while ago is not known to be none
   document.dispatchEvent(new Event('visibilitychange'));
   await waitFor(() => {
     expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+  });
+});
+
+test.each([
+  ['a card', (id: string) => card(id)],
+  ['the Notifications tab', () => <NotificationsList devices={[]} />],
+])('on %s a refused refresh is asked again: the line comes back in its room', async (_, ui) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let refuse = false;
+    const { api } = server();
+    const list = api.listPushDevices.bind(api);
+    const { id } = await made(api);
+    await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+    show(
+      { ...api, listPushDevices: () => (refuse ? Promise.reject(new Error('away')) : list()) },
+      ui(id),
+    );
+    expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
+    // A laptop that wakes before its network does.
+    refuse = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+    refuse = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('an older server, which does not say what cannot reach me, leaves the page standing', async () => {
+  const { api } = server();
+  const { unreachable: _, ...older } = await api.getDelivery();
+  show(
+    createApiClient({
+      fetch: server({ 'GET notifications/delivery': () => Response.json(older) }).fetch,
+    }),
+    editor(),
+  );
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Every event, on any camera. Notifies me.');
   });
 });
 

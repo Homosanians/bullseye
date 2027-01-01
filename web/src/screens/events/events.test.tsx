@@ -677,6 +677,198 @@ test('choosing the filter that is being edited keeps its editor, another one clo
   expect(back()).toBeNull();
 });
 
+const asksToLeave = () => screen.queryByRole('dialog', { name: 'Leave the filter?' });
+const answerLeaving = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  expect(ask).toHaveTextContent('The changes to this filter are not saved.');
+  await user.click(within(ask).getByRole('button', { name }));
+};
+const inEditor = (name: string) => screen.queryByRole('region', { name: `${name}: conditions` });
+const renamed = async (user: ReturnType<typeof userEvent.setup>, editor: string) => {
+  const region = await screen.findByRole('region', { name: `${editor}: conditions` });
+  await user.type(within(region).getByRole('textbox', { name: 'Name' }), ' at night');
+};
+/** The dialog the editor of a phone stands in, by its title. */
+const close = (title: string) =>
+  within(screen.getByRole('dialog', { name: title })).getAllByRole('button', { name: 'Close' })[0];
+const MINE_EDIT = '?filter=mine&edit=1';
+type User = ReturnType<typeof userEvent.setup>;
+
+test.each<[string, string, number, string, (user: User) => Promise<void>]>([
+  [
+    'Back to the results',
+    MINE_EDIT,
+    1600,
+    'My cars',
+    (user) => user.click(screen.getByRole('button', { name: 'Back to the results' })),
+  ],
+  [
+    'Back to the results, a new filter',
+    '?newFilter=notify',
+    1600,
+    'New filter',
+    (user) => user.click(screen.getByRole('button', { name: 'Back to the results' })),
+  ],
+  ['the ×', MINE_EDIT, 375, 'My cars', (user) => user.click(close('My cars') as HTMLElement)],
+  [
+    'the × of a new filter',
+    '?newFilter=notify',
+    375,
+    'New filter',
+    (user) => user.click(close('New filter') as HTMLElement),
+  ],
+  ['Escape', '?newFilter=notify', 375, 'New filter', (user) => user.keyboard('{Escape}')],
+  [
+    'a press outside',
+    '?newFilter=notify',
+    820,
+    'New filter',
+    (user) => user.click(screen.getByTestId('scrim')),
+  ],
+])(
+  '%s asks before a changed filter is closed, and Discard changes saves nothing',
+  async (_, path, width, name, leave) => {
+    const { user, box } = renderEvents(path, width);
+    await renamed(user, name);
+    await leave(user);
+    await answerLeaving(user, 'Keep editing');
+    expect(
+      within(inEditor(name) as HTMLElement).getByRole('textbox', { name: 'Name' }),
+    ).toHaveValue(`${name} at night`);
+
+    await leave(user);
+    await answerLeaving(user, 'Discard changes');
+    await waitFor(() => {
+      expect(inEditor(name)).toBeNull();
+    });
+    expect(asksToLeave()).toBeNull();
+    expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
+    expect(box.asked.some((one) => one.method === 'PUT' && /^filters\//.test(one.path))).toBe(
+      false,
+    );
+  },
+);
+
+test.each([375, 1600])(
+  'at %i px Save and continue on the way out saves the filter and closes it',
+  async (width) => {
+    const { user, box } = renderEvents('?newFilter=notify', width);
+    await renamed(user, 'New filter');
+    await user.click(
+      width === 375
+        ? (close('New filter') as HTMLElement)
+        : screen.getByRole('button', { name: 'Back to the results' }),
+    );
+    await answerLeaving(user, 'Save and continue');
+    await waitFor(() => {
+      expect(inEditor('New filter')).toBeNull();
+    });
+    expect(asksToLeave()).toBeNull();
+    expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(true);
+  },
+);
+
+test.each([
+  ['the empty Notifications tab', '?newFilter=notify', 'New filter'],
+  ['a vehicle', '?newFilterFor=vehicle-van&newFilterName=Grey%20van', 'Grey van'],
+  ['a zone', '?newFilterCamera=gate&newFilterZone=zone-gate&newFilterName=Gate', 'Gate'],
+])('a new filter from %s that nobody touched closes at once', async (_, path, name) => {
+  const phone = renderEvents(path, 375);
+  await screen.findByRole('region', { name: `${name}: conditions` });
+  await within(inEditor(name) as HTMLElement).findByRole('switch', { name: 'Notify me' });
+  await phone.user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  phone.unmount();
+
+  const wide = renderEvents(path, 1600);
+  await screen.findByRole('region', { name: `${name}: conditions` });
+  await wide.user.click(screen.getByRole('button', { name: 'Back to the results' }));
+  expect(inEditor(name)).toBeNull();
+  expect(asksToLeave()).toBeNull();
+});
+
+test('turning off Notify me of a new filter that starts with it on is a change', async () => {
+  const { user } = renderEvents('?newFilter=notify', 375);
+  const editor = await screen.findByRole('region', { name: 'New filter: conditions' });
+  await user.click(await within(editor).findByRole('switch', { name: 'Notify me' }));
+  await user.keyboard('{Escape}');
+  await answerLeaving(user, 'Discard changes');
+  await waitFor(() => {
+    expect(inEditor('New filter')).toBeNull();
+  });
+});
+
+test.each<[string, RegExp | string, string | null]>([
+  ['another filter', /^Detections/, null],
+  ['the pencil of another filter', 'Edit Front door people', 'Front door people'],
+  ['New filter', 'New filter', 'New filter'],
+  ['its own pencil', 'Edit My cars', null],
+])(
+  '%s in the column asks before it takes the place of a changed filter',
+  async (_, button, next) => {
+    const { user } = renderEvents(MINE_EDIT, 1600);
+    await renamed(user, 'My cars');
+    const press = () => user.click(within(filtersNav()).getByRole('button', { name: button }));
+    await press();
+    await answerLeaving(user, 'Keep editing');
+    expect(inEditor('My cars')).toBeInTheDocument();
+    await press();
+    await answerLeaving(user, 'Discard changes');
+    await waitFor(() => {
+      expect(inEditor('My cars')).toBeNull();
+    });
+    if (next !== null)
+      expect(
+        await screen.findByRole('region', { name: `${next}: conditions` }),
+      ).toBeInTheDocument();
+  },
+);
+
+test.each(['Hide the conditions', 'Close', /^Show .*results?$/])(
+  "in a tablet's Filters sheet, %s asks before a changed filter goes",
+  async (button) => {
+    const { user } = renderEvents('?filter=mine', 768);
+    await screen.findByText('Results');
+    await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
+    await renamed(user, 'My cars');
+    const sheet = screen.getByRole('dialog', { name: 'Filters' });
+    await user.click(within(sheet).getAllByRole('button', { name: button })[0] as HTMLElement);
+    await answerLeaving(user, 'Discard changes');
+    await waitFor(() => {
+      expect(inEditor('My cars')).toBeNull();
+    });
+  },
+);
+
+test("another address, such as the browser's Back, asks before a changed filter is left", async () => {
+  const { user } = renderEvents('?newFilter=notify', 375);
+  await renamed(user, 'New filter');
+  const here = window.location.hash;
+  window.location.hash = '#/live';
+  await answerLeaving(user, 'Keep editing');
+  expect(window.location.hash).toBe(here);
+  expect(inEditor('New filter')).toBeInTheDocument();
+
+  window.location.hash = '#/live';
+  await answerLeaving(user, 'Discard changes');
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live');
+  });
+  expect(asksToLeave()).toBeNull();
+});
+
+test('another address leaves a new filter that nobody touched without a question', async () => {
+  renderEvents('?newFilter=notify', 375);
+  await screen.findByRole('region', { name: 'New filter: conditions' });
+  window.location.hash = '#/live';
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(window.location.hash).toBe('#/live');
+  expect(asksToLeave()).toBeNull();
+});
+
 test('New filter by name with Notify me turned off is saved without telling me', async () => {
   const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);
   const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });
