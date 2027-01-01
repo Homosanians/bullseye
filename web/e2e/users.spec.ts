@@ -250,6 +250,21 @@ test('the docked panel leaves the table readable beside it', async ({ page }) =>
   expect(after.width).toBeLessThan(before.width);
 });
 
+test.describe('in a narrow window with a mouse', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('the list that adds a camera stays inside its field, its words whole', async ({ page }) => {
+    await page.goto('./#/settings/users');
+    await page.getByRole('button', { name: /^Ben/ }).click();
+    const list = page.getByRole('group', { name: 'Cameras they may watch' }).getByRole('combobox');
+    await expect(list).toBeVisible();
+    await fontsReady(page);
+    const field = await settledBox(list.locator('xpath=..'));
+    const button = await settledBox(list);
+    expect(button.y + button.height).toBeLessThanOrEqual(field.y + field.height + 0.5);
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 

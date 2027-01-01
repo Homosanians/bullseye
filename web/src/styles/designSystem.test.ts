@@ -206,6 +206,67 @@ test('a finger-sized target is --size-touch-target: no 44 px written out', () =>
   expect(found).toEqual([]);
 });
 
+/** The control a selector ends in, when it is named bare inside something else: `.chips button`, `.scope [role='combobox']`. */
+const INNER_CONTROL =
+  /[\s>+~](?:(?:button|input|select)(?![\w-])|\[role=['"]?combobox['"]?\]|:(?:is|where)\([^)]*\b(?:button|input|select)\b[^)]*\))[^\s>+~.]*$/;
+
+/** The rules of a sheet that give a control inside something else a finger's size. */
+function innerControlsSizedForAFinger(css: string): string[] {
+  const rules = css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .matchAll(/(?<selectors>[^{};]+)\{(?<body>[^{}]*)\}/g);
+  return [...rules].flatMap(({ groups }) => {
+    const sizes = [
+      ...(groups?.body ?? '').matchAll(
+        /(?:^|[;\s])((?:min-|max-)?(?:width|height|inline-size|block-size)\s*:[^;]*var\(--size-touch(?:-target)?\)[^;]*)/g,
+      ),
+    ].map((m) => (m[1] ?? '').replace(/\s+/g, ' ').trim());
+    if (sizes.length === 0) return [];
+    return (groups?.selectors ?? '')
+      .split(/,(?![^(]*\))/)
+      .map((selector) => selector.replace(/\s+/g, ' ').trim())
+      .filter((selector) => INNER_CONTROL.test(selector))
+      .map((selector) => `${selector} { ${sizes.join('; ')} }`);
+  });
+}
+
+/** Keep it short: a new entry needs its reason. */
+const INNER_CONTROL_KNOWN = [
+  // The "⋯" of a phone's control bar: every item of that bar is --size-touch, a little more than a
+  // control, and this one is redrawn whole as an item of the bar, not stretched.
+  'screens/screens.module.css: .stageMore.stageMore > button { width: var(--size-touch); height: var(--size-touch) }',
+];
+
+/**
+ * A shared component gives its own button a finger's target (foundations.md, Sizes). A screen that
+ * stretches it from outside moves what it cannot see: the chip's remove button hung over the
+ * camera's name, the select's words were cut.
+ */
+test('no screen sizes the button inside a shared component for a finger: the component does', () => {
+  const found = sheets
+    .map((path) => ({ path, file: relative(SRC, path).replaceAll('\\', '/') }))
+    .filter(({ file }) => !file.startsWith('components/'))
+    .flatMap(({ path, file }) =>
+      innerControlsSizedForAFinger(readFileSync(path, 'utf8')).map((rule) => `${file}: ${rule}`),
+    )
+    .filter((line) => !INNER_CONTROL_KNOWN.includes(line));
+  expect(found).toEqual([]);
+});
+
+test('the check sees an inner control in a list, behind a combinator and inside a media query', () => {
+  const sizes = '{ min-height: var(--size-touch-target); }';
+  const seen = (css: string) => innerControlsSizedForAFinger(css).length;
+  expect(seen(`.chips button ${sizes}`)).toBe(1);
+  expect(seen(`.chips > button:hover ${sizes}`)).toBe(1);
+  expect(seen(`.scope [role='combobox'] ${sizes}`)).toBe(1);
+  expect(seen(`.caption :is(a, button) ${sizes}`)).toBe(1);
+  expect(seen(`@media (pointer: coarse) { .own,\n  .tabs button ${sizes} }`)).toBe(1);
+  // A screen's own class, an element that is the class itself, and a rule that sizes nothing.
+  expect(seen(`.own ${sizes}`)).toBe(0);
+  expect(seen(`.list button.own ${sizes}`)).toBe(0);
+  expect(seen('.overlay button { pointer-events: auto; }')).toBe(0);
+});
+
 /**
  * Counts named like one that are not a count after a title or at a row's end: a badge, a readout,
  * a chip's figure, a sentence. Keep it short: a new entry needs its reason.
