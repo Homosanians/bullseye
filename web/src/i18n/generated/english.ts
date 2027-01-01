@@ -1356,6 +1356,8 @@ export const english = {
     usersList: {
       notAdded: '{name} was not added. {reason}',
       notChanged: '{name} was not changed. {reason}',
+      rightsChanged:
+        'Nothing was saved: the rights of {name} were changed meanwhile, and are shown here as they are now.',
     },
     cases: {
       clipNotRemoved: 'The clip from {camera} at {time} was not removed. {reason}',
