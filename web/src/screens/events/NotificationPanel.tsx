@@ -21,7 +21,9 @@ import { PanelRow, SwitchRow } from '../../filters/SettingRows';
 import { CHANNEL_WORDS, CRITICAL_KEEPS_ONE, MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
 import { asksFor } from '../../filters/filterDraft';
 import { NAME_BREAK_SECONDS } from '../../filters/notifyDraft';
+import { NoDeviceHint } from '../../filters/NoDeviceHint';
 import { refusalWords } from '../../filters/problems';
+import { useNoDevice } from '../../filters/useNoDevice';
 import { filterHref } from './eventsAddress';
 import {
   activityText,
@@ -112,6 +114,7 @@ export function NotificationPanel({
   const pausedNow = subscription !== null && isPaused(subscription, now);
   const editable = systemTriggerOf(filter) === null;
   const locked = subscription !== null && !subscription.mayLeave;
+  const push = useNoDevice(subscription === null ? [] : [subscription]);
 
   useEffect(() => {
     let live = true;
@@ -193,6 +196,8 @@ export function NotificationPanel({
     <SidePanel title={row.name} mode={docks ? 'docked' : 'modal'} onClose={onClose}>
       <div className={tab.panel}>
         <p className={tab.panelActivity}>{activityText(row.activity, now)}</p>
+        {/* Docked, the list beside it says so already. */}
+        {!docks && push.noDevice && <NoDeviceHint />}
         <ul className={tab.list} aria-label="How it notifies me">
           <li className={tab.item}>
             <SwitchRow

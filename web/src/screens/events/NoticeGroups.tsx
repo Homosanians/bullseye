@@ -26,7 +26,9 @@ import { IconTile, type IconTileTone } from '../../components/IconTile';
 import { useSaveFailures } from '../../components/saveFailure';
 import { SwitchRow } from '../../filters/SettingRows';
 import { MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
+import { NoDeviceHint } from '../../filters/NoDeviceHint';
 import { refusalWords } from '../../filters/problems';
+import { useNoDevice } from '../../filters/useNoDevice';
 import {
   lastFiredText,
   valueText,
@@ -132,15 +134,20 @@ export function useMyNotices() {
  * The groups of rows, each heading over one bordered list (`SwitchRow`'s list form): the box's
  * notices' icon tile, the name in plain words, the urgency (and an override's channels) under it,
  * when it last fired and the switch. `more` adds to the line under the name ("2 others
- * subscribed"); a press on the name opens the row (`onOpen`).
+ * subscribed"); a press on the name opens the row (`onOpen`). Over them, once, that no device of
+ * mine is set up while a row that is on goes by push, or with none on one turned on would: so the
+ * first switch pressed does not move. They are drawn once that is known, never pushed down by it.
  */
 export function NoticeGroups({
+  rows,
   groups,
   now,
   notices,
   onOpen,
   more,
 }: {
+  /** Every row, whatever a search leaves of the groups. */
+  rows: readonly NoticeRow[];
   groups: readonly RowGroup[];
   now: number;
   notices: Pick<ReturnType<typeof useMyNotices>, 'flip' | 'failures'>;
@@ -148,7 +155,12 @@ export function NoticeGroups({
   more?: (row: NoticeRow) => string | null;
 }) {
   const { t } = useTranslation('core');
-  return groups.map((group) => (
+  const push = useNoDevice(
+    rows.flatMap((row) => row.subscription ?? []),
+    { orNew: true },
+  );
+  if (rows.length === 0 || !push.known) return null;
+  const drawn = groups.map((group) => (
     <div key={group.key} className={tab.group}>
       <h3 className={tab.groupTitle}>{group.label}</h3>
       <ul className={tab.list} aria-label={group.label}>
@@ -186,4 +198,10 @@ export function NoticeGroups({
       </ul>
     </div>
   ));
+  return (
+    <>
+      {push.noDevice && <NoDeviceHint />}
+      {drawn}
+    </>
+  );
 }

@@ -238,7 +238,8 @@ test('an empty list says so once, with the one way to begin', async () => {
     add: { label: 'Add a person', onClick: add },
   });
 
-  expect(screen.getByText('No one on this list yet')).toBeInTheDocument();
+  // Drawn once what the switch says over it is known, so that it never moves.
+  expect(await screen.findByText('No one on this list yet')).toBeInTheDocument();
   expect(screen.queryByText('0 people')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Add a person' }));
   expect(add).toHaveBeenCalledOnce();

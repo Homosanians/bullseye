@@ -208,6 +208,7 @@ export const english = {
         notifies: 'Notifies me.',
         notNotifies: 'Does not notify me.',
         noChannel: 'Does not notify me: no channel is on.',
+        noDevice: 'Does not notify me: no device is set up.',
         paused: 'Paused until {until}.',
         not: 'not {what}',
         or: '{first} or {last}',
@@ -316,6 +317,10 @@ export const english = {
       openFilter: 'Open filter',
       openFilterFor: 'Open filter for {name}',
       namedStay: 'Any filter that names {name} stays, and finds nothing new for that name.',
+    },
+    noDevice: {
+      words: 'None of your devices gets notifications.',
+      link: 'Set up a device',
     },
     listCard: {
       more: 'More for {name}',

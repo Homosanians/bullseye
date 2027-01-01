@@ -1021,6 +1021,9 @@ export function FilterEditor({
         then={then}
         lists={asksFor('list_match', all)}
         names={asksFor('identity_match', all)}
+        onLeave={(go) => {
+          leave(t('filters.leave.page'), go);
+        }}
       />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (

@@ -11,8 +11,11 @@ import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
+import { useMyDevices } from '../push/myDevices';
 import { useNow } from '../screens/useNow';
+import { NoDeviceHint } from './NoDeviceHint';
 import {
+  channelsOf,
   NEW_NOTIFY,
   notifyDraftOf,
   sameNotify,
@@ -23,7 +26,7 @@ import {
 } from './notifyDraft';
 import { errorsByPath, fieldErrorsOf } from './problems';
 import { SubscriptionFields } from './SubscriptionFields';
-import { useDeliveryRead } from './SubscriptionForm';
+import { useDeliveryRead } from './useDelivery';
 import styles from './filters.module.css';
 
 /** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
@@ -159,6 +162,9 @@ export function useThen({
   const mine = useMySubscription(filterId);
   const audience = useAudience(filterId, others);
   const delivery = useDeliveryRead(true);
+  const myDevices = useMyDevices();
+  const noDevice = myDevices.devices?.length === 0;
+  const devicesRead = myDevices.devices !== null || myDevices.failure !== null;
   // A pause ends, and one chosen for some hours counts from the save: by the minute is enough.
   const now = useNow(60_000);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -263,6 +269,7 @@ export function useThen({
               pausedUntil: mine.subscription?.pausedUntil ?? null,
               urgency: mine.urgency,
               delivery: delivery.settings,
+              noDevice,
             },
             now,
           );
@@ -274,8 +281,16 @@ export function useThen({
     /** What comes to me of its matches, and whether that is read (or refused). */
     telling: {
       tells: telling,
-      read: mine.failed || (mine.loaded && (!notify.on || delivery.read)),
+      read: mine.failed || (mine.loaded && (!notify.on || (delivery.read && devicesRead))),
     },
+    /** Notify me as it stands goes by push, and no device of mine is set up (`NoDeviceHint`). */
+    noDevice:
+      noDevice &&
+      notify.on &&
+      delivery.settings !== null &&
+      channelsOf(notify.draft, mine.urgency, delivery.settings).includes('push'),
+    /** All that Notify me's card shows is read or refused, so that it is drawn once and whole. */
+    settled: (mine.loaded || mine.failed) && delivery.read && devicesRead,
     notify,
     setNotify: (next: Omit<NotifyHeld, 'key'>) => {
       setNotifyHeld({ key: notifyKey, ...next });
@@ -302,16 +317,19 @@ export function NotifyMeGroup({
   then,
   lists,
   names,
+  onLeave,
 }: {
   then: ThenState;
   /** The filter asks for lists, whose matches keep their list's break. */
   lists: boolean;
   /** The filter asks for names, each with a break of its own. */
   names: boolean;
+  /** Opens another page, after a question while the filter has changes. */
+  onLeave: (go: () => void) => void;
 }) {
   const { t } = useTranslation('core');
   const { mine, notify } = then;
-  if (!mine.loaded && !mine.failed) return null;
+  if (!then.settled) return null;
   const subscription = mine.subscription;
   const locked = subscription !== null && !subscription.mayLeave;
   return (
@@ -338,6 +356,7 @@ export function NotifyMeGroup({
         />
       }
     >
+      {then.noDevice && <NoDeviceHint onLeave={onLeave} />}
       {notify.on && (
         <SubscriptionFields
           draft={notify.draft}

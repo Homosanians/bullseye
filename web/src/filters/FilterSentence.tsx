@@ -230,6 +230,7 @@ export function FilterSentence(props: FilterSentenceProps) {
     // Names I am not shown, or that are gone, find nothing new: it is not said that anything comes.
     if (all !== null && !unread && findsNoOne(all, thingName)) return null;
     if (notifies === 'on') return t('filters.sentence.notifies');
+    if (notifies === 'noDevice') return t('filters.sentence.noDevice');
     return notifies === 'noChannel'
       ? t('filters.sentence.noChannel')
       : t('filters.sentence.paused', { until: untilWords(notifies.pausedUntil) });

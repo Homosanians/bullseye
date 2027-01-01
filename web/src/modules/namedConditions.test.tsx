@@ -66,6 +66,12 @@ async function renderEditor({
   const box = createMockControlPlane(Date.now(), {
     catalogued: [...faces.models, ...plates.models],
   });
+  // A device of mine is set up: what the sentence says without one is filters/noDevice.test.tsx's.
+  await createApiClient({ fetch: box.fetch }).addPushDevice({
+    endpoint: 'https://push.example/one',
+    keys: { p256dh: 'a', auth: 'b' },
+    label: 'Chrome on Android',
+  });
   await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
     values: { 'analysis.plates': true, 'analysis.face_recognition': !platesOnly },
   });

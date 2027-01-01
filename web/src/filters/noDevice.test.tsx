@@ -8,7 +8,9 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { NotificationsList } from '../screens/events/NotificationsTab';
 import { CameraNotificationRows } from '../screens/settings/CameraNotifications';
+import { PushDevicesCard } from '../screens/settings/NotificationsSection';
 import { AsAdmin } from '../test/asAdmin';
+import { stubViewportWidth } from '../test/viewport';
 import { FilterEditor, newFilterDraft } from './FilterEditor';
 import { ListCard } from './ListCard';
 
@@ -21,6 +23,7 @@ import { ListCard } from './ListCard';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.location.hash = '';
 });
 
@@ -233,7 +236,11 @@ test('a filter that also goes by e-mail still notifies me, and says what push la
   expect(sentence()).toHaveTextContent('Notifies me.');
 });
 
-test('the Notifications tab says it once, over the rows, and in the panel of a row', async () => {
+test.each([
+  ['beside the list, the list says it', 1440],
+  ['over the list, the panel says it too', 375],
+])('the Notifications tab says it over the rows; with a row opened %s', async (_, width) => {
+  stubViewportWidth(width);
   const { api } = server();
   const { id } = await made(api);
   await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
@@ -242,8 +249,13 @@ test('the Notifications tab says it once, over the rows, and in the panel of a r
   expect(screen.getAllByText(WORDS)).toHaveLength(1);
 
   await user.click(row);
-  const panel = await screen.findByRole('dialog', { name: 'Gate cars' });
-  expect(await within(panel).findByText(WORDS)).toBeInTheDocument();
+  if (width === 1440) {
+    expect(await screen.findByRole('button', { name: 'Send a test' })).toBeInTheDocument();
+    expect(screen.getAllByText(WORDS)).toHaveLength(1);
+  } else {
+    const panel = await screen.findByRole('dialog', { name: 'Gate cars' });
+    expect(await within(panel).findByText(WORDS)).toBeInTheDocument();
+  }
 });
 
 test("a camera's Notifications tab says it over its rows", async () => {
@@ -256,4 +268,26 @@ test("a camera's Notifications tab says it over its rows", async () => {
   expect(await screen.findByRole('list', { name: 'Mine' })).toBeInTheDocument();
   expect(screen.getAllByText(WORDS)).toHaveLength(1);
   expect(screen.getByRole('link', { name: LINK })).toBeInTheDocument();
+});
+
+test('the last device removed in Preferences is known at once wherever Notify me is on', async () => {
+  const { api, asked } = server();
+  const { id } = await made(api);
+  await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+  await addDevice(api);
+  const user = show(
+    api,
+    <>
+      <PushDevicesCard />
+      {card(id)}
+    </>,
+  );
+  await notifyRead();
+  const remove = await screen.findByRole('button', { name: 'Remove Chrome on Android' });
+  expect(screen.queryByText(WORDS)).toBeNull();
+
+  await user.click(remove);
+
+  expect(await screen.findByText(WORDS)).toBeInTheDocument();
+  expect(asked.filter((route) => route === `GET ${DEVICES}`)).toHaveLength(1);
 });

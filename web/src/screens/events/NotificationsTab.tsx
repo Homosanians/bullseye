@@ -159,6 +159,7 @@ export function NotificationsList({
         </EmptyState>
       )}
       <NoticeGroups
+        rows={rows}
         groups={shown}
         now={now}
         notices={notices}
