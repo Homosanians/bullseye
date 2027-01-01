@@ -749,7 +749,6 @@ function DatasetCard({
 }) {
   const api = useApi();
   const [failure, setFailure] = useState<string | null>(null);
-  const [clearing, setClearing] = useState(false);
   if (status === null) return null;
   const { count, bytes } = status.wrongDetections;
   const counted = `${String(count)} detection${count === 1 ? '' : 's'}`;
@@ -766,21 +765,13 @@ function DatasetCard({
           title="Clear the dataset?"
           confirmLabel="Clear the dataset"
           destructive
-          disabled={count === 0 || clearing}
+          disabled={count === 0}
           onConfirm={() => {
-            setClearing(true);
             setFailure(null);
-            api.clearWrongDetections().then(
-              () => {
-                setClearing(false);
-                onCleared();
-              },
-              (error: unknown) => {
-                setClearing(false);
-                const problem = describeError(error);
-                setFailure([problem.title, problem.detail].filter(Boolean).join('. '));
-              },
-            );
+            return api.clearWrongDetections().then(onCleared, (error: unknown) => {
+              const problem = describeError(error);
+              setFailure([problem.title, problem.detail].filter(Boolean).join('. '));
+            });
           }}
         >
           The {counted} marked as wrong ({formatBytes(bytes)}) and their pictures are deleted from

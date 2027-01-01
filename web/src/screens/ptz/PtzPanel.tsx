@@ -834,6 +834,7 @@ export function PtzPresets({
             title={dialog.uses === null ? 'Delete preset' : 'This preset is in use'}
             confirmLabel={dialog.uses === null ? 'Delete' : 'Delete anyway'}
             destructive
+            busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
               void remove(dialog.preset, dialog.uses !== null);
@@ -884,6 +885,7 @@ export function PtzPresets({
             title={dialog.uses === null ? 'Set home here' : 'Home is in use'}
             confirmLabel={dialog.uses === null ? 'Set home' : 'Replace anyway'}
             destructive={dialog.uses !== null}
+            busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
               void setHome(dialog.uses !== null);

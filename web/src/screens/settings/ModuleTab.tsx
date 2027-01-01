@@ -637,7 +637,6 @@ export function ModuleTab({
   const { t } = useTranslation('core');
   const modules = useModules();
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
   // What other modules lose with this one's data, said in the confirmation before anything goes.
   const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
@@ -650,7 +649,6 @@ export function ModuleTab({
   const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
 
   async function deleteData() {
-    setDeleting(true);
     setDeleteFailure(null);
     try {
       await api.deleteModuleData(
@@ -665,8 +663,6 @@ export function ModuleTab({
         dependents.reload();
       }
       setDeleteFailure(describeError(error).title);
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -782,12 +778,9 @@ export function ModuleTab({
           <ConfirmAction
             label="Delete this module's data"
             destructive
-            disabled={module.on || deleting}
-            busy={deleting}
+            disabled={module.on}
             confirmLabel="Delete"
-            onConfirm={() => {
-              void deleteData();
-            }}
+            onConfirm={deleteData}
           >
             <p>{t('moduleData.deletes', { module: module.name })}</p>
             {dependents.list.map((one) => (

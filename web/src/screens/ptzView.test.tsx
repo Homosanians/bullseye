@@ -1381,7 +1381,7 @@ test.each([
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
-  expect(within(panel).getByText('Nope')).toBeInTheDocument();
+  expect(screen.getByText('Nope')).toBeInTheDocument();
 });
 
 test('a camera that has not been tested and will not remove the preset says so, and the preset stays', async () => {

@@ -506,12 +506,12 @@ export function UserPanel({
                   label={invited ? 'Resend invite' : 'Send reset link'}
                   title={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
                   confirmLabel="Send invite"
-                  onConfirm={() => {
-                    void act(async () => {
+                  onConfirm={() =>
+                    act(async () => {
                       const invite = await api.reinviteUser(user.id);
                       onInvite(invite, user.name, user.email);
-                    });
-                  }}
+                    })
+                  }
                 >
                   {invited
                     ? 'The link they were sent stops working. A new link is made.'
@@ -555,14 +555,14 @@ export function UserPanel({
                   title={`Delete ${user.name}?`}
                   confirmLabel="Delete"
                   destructive
-                  onConfirm={() => {
-                    void act(async () => {
+                  onConfirm={() =>
+                    act(async () => {
                       await api.deleteUser(user.id);
                       onDeleted(user.id);
                       onDirty(false);
                       onClose();
-                    });
-                  }}
+                    })
+                  }
                 >
                   {user.name} is removed and can no longer sign in. This cannot be undone.
                   {madeTokens.ended !== null && ` ${madeTokens.ended}`}

@@ -104,11 +104,12 @@ export interface ConfirmActionProps extends Omit<
    */
   disabledReason?: string;
   /**
-   * The confirmed action. One that returns a promise keeps the dialog open, its button busy, until
-   * the box answers (README rule 23); then the dialog closes either way, a refusal marked on the
-   * link (`saveFailure`) by the caller.
+   * The confirmed action, as the promise of the server's answer: the dialog stays open, its button
+   * busy, until it settles (README rule 23); then the dialog closes either way, and the caller says
+   * a refusal (`saveFailure` marks it on the link). A question whose answer asks nothing of the
+   * server is a `ConfirmDialog`, which its caller closes.
    */
-  onConfirm: () => unknown;
+  onConfirm: () => Promise<unknown>;
   /** The action's refusal, marked on the link (README rule 23). */
   saveFailure?: SaveFailure | null;
   className?: string;
@@ -159,17 +160,12 @@ export function ConfirmAction({
           destructive={destructive}
           busy={busy || running}
           onConfirm={() => {
-            const done = onConfirm();
-            if (!(done instanceof Promise)) {
-              setOpen(false);
-              return;
-            }
             setBusy(true);
             const close = () => {
               setBusy(false);
               setOpen(false);
             };
-            done.then(close, close);
+            onConfirm().then(close, close);
           }}
           onCancel={() => {
             setOpen(false);

@@ -180,7 +180,7 @@ export function SettingsGallery() {
                   label="Restore"
                   confirmLabel="Restore"
                   destructive
-                  onConfirm={() => undefined}
+                  onConfirm={() => Promise.resolve()}
                 >
                   The current settings are replaced by the backup.
                 </ConfirmAction>

@@ -32,6 +32,7 @@ import { formatClock } from '../../time/boxTime';
 import { AREAS, areaHref } from '../areas';
 import { describeError } from '../errors';
 import { LoadFailure } from '../../components/LoadFailure';
+import { useSaveFailures } from '../../components/saveFailure';
 import { ErrorAlert } from '../ErrorAlert';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { ClipPlayer } from '../search/QuickPlayer';
@@ -272,6 +273,9 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [infoShown, setInfoShown] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState<CaseClip | null>(null);
+  /** The confirmed question whose answer is on its way; its refusal is marked on its button. */
+  const [running, setRunning] = useState<'removeClip' | 'deleteCase' | null>(null);
+  const refusals = useSaveFailures();
   /** The clip played in place, by id; null: none. */
   const [playing, setPlaying] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -379,24 +383,36 @@ export function CasePage({ caseId }: { caseId: string }) {
 
   async function removeClip(clip: CaseClip) {
     setProblem(null);
+    refusals.succeed('removeClip');
+    setRunning('removeClip');
     try {
       await api.removeClip(caseId, clip.id);
+      setRemoving(null);
       setData((was) =>
         was === null ? was : { ...was, clips: was.clips.filter((each) => each.id !== clip.id) },
       );
     } catch (error) {
-      setProblem(describeError(error).title);
+      refusals.fail('removeClip', 'Remove clip', describeError(error).title);
+      // Cancelled while it ran: the question comes back with the reason.
+      setRemoving(clip);
+    } finally {
+      setRunning(null);
     }
   }
 
   async function deleteCase() {
-    setDeleting(false);
     setProblem(null);
+    refusals.succeed('deleteCase');
+    setRunning('deleteCase');
     try {
       await api.deleteCase(caseId);
+      setDeleting(false);
       navigate('#/cases');
     } catch (error) {
-      setProblem(describeError(error).title);
+      refusals.fail('deleteCase', 'Delete case', describeError(error).title);
+      setDeleting(true);
+    } finally {
+      setRunning(null);
     }
   }
 
@@ -634,18 +650,17 @@ export function CasePage({ caseId }: { caseId: string }) {
           title="Remove this clip?"
           confirmLabel="Remove clip"
           destructive
+          busy={running === 'removeClip'}
+          saveFailure={refusals.of('removeClip')}
           onCancel={() => {
             setRemoving(null);
           }}
-          onConfirm={() => {
-            const clip = removing;
-            setRemoving(null);
-            void removeClip(clip);
-          }}
+          onConfirm={() => void removeClip(removing)}
         >
           {open
             ? "The footage is no longer kept for this case, and the clip's note is dropped."
             : "The clip's note is dropped."}
+          {refusals.announcer}
         </ConfirmDialog>
       )}
       {deleting && (
@@ -653,6 +668,8 @@ export function CasePage({ caseId }: { caseId: string }) {
           title="Delete this case?"
           confirmLabel="Delete case"
           destructive
+          busy={running === 'deleteCase'}
+          saveFailure={refusals.of('deleteCase')}
           onCancel={() => {
             setDeleting(false);
           }}
@@ -661,6 +678,7 @@ export function CasePage({ caseId }: { caseId: string }) {
           {open
             ? 'The case, its notes and its share links are deleted, and the footage it kept is no longer kept.'
             : 'The case, its notes and its share links are deleted.'}
+          {refusals.announcer}
         </ConfirmDialog>
       )}
     </div>
