@@ -1,0 +1,284 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * The browser's Back and Forward over a page with something unsaved. The question never costs a step of
+ * the history: staying leaves it as it was, and going on arrives where Back or Forward was going.
+ */
+
+const DAYS = 'Keep events for';
+
+const rail = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click();
+const at = (page: Page, hash: string) => expect.poll(() => new URL(page.url()).hash).toBe(hash);
+const steps = (page: Page) => page.evaluate(() => window.history.length);
+const back = (page: Page, by = -1) =>
+  page.evaluate((count) => {
+    window.history.go(count);
+  }, by);
+
+const question = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+const answer = (page: Page, name: 'Cancel' | 'Discard changes') =>
+  question(page).getByRole('button', { name }).click();
+
+const days = (page: Page) => page.getByRole('spinbutton', { name: DAYS });
+async function change(page: Page) {
+  await days(page).fill('14');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+}
+async function putBack(page: Page) {
+  await expect(days(page)).toHaveValue('14');
+  await days(page).fill('90');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+}
+
+/** Devices, Cases, then the System page of Settings, each a step. */
+async function openThree(page: Page) {
+  await page.goto('./#/devices');
+  await rail(page, 'Cases');
+  await at(page, '#/cases');
+  await rail(page, 'Settings');
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: 'System', exact: true })
+    .click();
+  await at(page, '#/settings/system');
+}
+
+/** From the System page back to Cases: over the first page of Settings. */
+const TO_CASES = -2;
+
+test('Back refused leaves the history as it was', async ({ page }) => {
+  await openThree(page);
+  const before = await steps(page);
+  await change(page);
+
+  await back(page, TO_CASES);
+  await expect(question(page)).toBeVisible();
+  await at(page, '#/settings/system');
+  await answer(page, 'Cancel');
+  await putBack(page);
+
+  expect(await steps(page)).toBe(before);
+  await page.goBack();
+  await at(page, '#/settings');
+  await page.goBack();
+  await at(page, '#/cases');
+  await page.goBack();
+  await at(page, '#/devices');
+  for (const hash of ['#/cases', '#/settings', '#/settings/system']) {
+    await page.goForward();
+    await at(page, hash);
+  }
+});
+
+test('Back, and the changes discarded, arrives where Back was going, with the way forward kept', async ({
+  page,
+}) => {
+  await openThree(page);
+  const before = await steps(page);
+  await change(page);
+
+  await back(page, TO_CASES);
+  await answer(page, 'Discard changes');
+  await at(page, '#/cases');
+  expect(await steps(page)).toBe(before);
+
+  await back(page, 2);
+  await at(page, '#/settings/system');
+  await expect(days(page)).toHaveValue('90');
+  await back(page, TO_CASES);
+  await at(page, '#/cases');
+  await page.goBack();
+  await at(page, '#/devices');
+});
+
+test('Forward refused, and then followed, goes forward', async ({ page }) => {
+  await openThree(page);
+  await rail(page, 'Devices');
+  await at(page, '#/devices');
+  await page.goBack();
+  await change(page);
+
+  await back(page, 1);
+  await answer(page, 'Cancel');
+  await at(page, '#/settings/system');
+  await expect(days(page)).toHaveValue('14');
+  await back(page, 1);
+  await answer(page, 'Discard changes');
+  await at(page, '#/devices');
+  await page.goBack();
+  await at(page, '#/settings/system');
+});
+
+test('a link refused leaves no step behind, and Forward still goes where it went', async ({
+  page,
+}) => {
+  await openThree(page);
+  await rail(page, 'Devices');
+  await at(page, '#/devices');
+  await page.goBack();
+  const before = await steps(page);
+  await change(page);
+
+  await rail(page, 'Events');
+  await answer(page, 'Cancel');
+  await at(page, '#/settings/system');
+  await putBack(page);
+  expect(await steps(page)).toBe(before);
+  await page.goForward();
+  await at(page, '#/devices');
+  await page.goBack();
+  await page.goBack();
+  await at(page, '#/settings');
+});
+
+test('a link followed after the question is one step', async ({ page }) => {
+  await openThree(page);
+  await change(page);
+  await rail(page, 'Devices');
+  await answer(page, 'Discard changes');
+  await at(page, '#/devices');
+  await page.goBack();
+  await at(page, '#/settings/system');
+});
+
+test('Back pressed twice at once asks once, and staying stays', async ({ page }) => {
+  await openThree(page);
+  await change(page);
+  await page.evaluate(() => {
+    window.history.back();
+    window.history.back();
+  });
+  await expect(question(page)).toBeVisible();
+  await at(page, '#/settings/system');
+  await answer(page, 'Cancel');
+  await putBack(page);
+  await page.goBack();
+  await at(page, '#/settings');
+  await page.goBack();
+  await at(page, '#/cases');
+});
+
+test('after a reload the steps before it are still counted', async ({ page }) => {
+  await openThree(page);
+  await page.reload();
+  await change(page);
+  await back(page, TO_CASES);
+  await answer(page, 'Discard changes');
+  await at(page, '#/cases');
+  await back(page, 2);
+  await at(page, '#/settings/system');
+});
+
+test('a step of an older version, which counted none, is refused without leaving the app', async ({
+  page,
+}) => {
+  await openThree(page);
+  await back(page, TO_CASES);
+  await at(page, '#/cases');
+  await page.evaluate(() => {
+    window.history.replaceState(null, '');
+  });
+  await page.reload();
+  await page.evaluate(() => {
+    window.history.replaceState(null, '');
+  });
+  await back(page, 2);
+  await at(page, '#/settings/system');
+  await change(page);
+
+  await back(page, TO_CASES);
+  await expect(question(page)).toBeVisible();
+  await at(page, '#/settings/system');
+  await answer(page, 'Cancel');
+  await expect(days(page)).toHaveValue('14');
+  // Discarded, it still arrives.
+  await rail(page, 'Cases');
+  await answer(page, 'Discard changes');
+  await at(page, '#/cases');
+});
+
+test('the camera panel in Devices goes back one step, not two', async ({ page }) => {
+  await page.goto('./#/cases');
+  await rail(page, 'Devices');
+  await page.getByRole('button', { name: 'Gate', exact: true }).first().click();
+  await at(page, '#/devices/gate');
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  const volume = panel.getByRole('spinbutton', { name: 'Talk volume' });
+  await volume.fill('40');
+  const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+
+  await back(page);
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await at(page, '#/devices/gate');
+  await expect(volume).toHaveValue('40');
+
+  await back(page);
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await at(page, '#/devices');
+  await page.goBack();
+  await at(page, '#/cases');
+});
+
+test('the camera settings in Live, a tab chosen on the way, go back to the camera', async ({
+  page,
+}) => {
+  await page.goto('./#/live');
+  await page
+    .getByRole('figure', { name: 'Gate' })
+    .getByRole('button', { name: 'Show Gate large' })
+    .click();
+  await at(page, '#/live/gate');
+  await page.getByRole('button', { name: 'Camera settings' }).click();
+  const panel = page.getByRole('complementary', { name: 'Gate' });
+  // A tab takes the address of the one before it: no step of its own.
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  await at(page, '#/live/gate?settings=settings');
+  const volume = panel.getByRole('spinbutton', { name: 'Talk volume' });
+  await volume.fill('40');
+  const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
+
+  await back(page);
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await at(page, '#/live/gate?settings=settings');
+  await expect(volume).toHaveValue('40');
+
+  await back(page);
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await at(page, '#/live/gate');
+  await page.goBack();
+  await at(page, '#/live');
+  await page.goForward();
+  await at(page, '#/live/gate');
+});
+
+for (const way of ['Discard changes', 'Save and continue'] as const) {
+  test(`a changed filter left by Back with ${way} arrives where Back was going`, async ({
+    page,
+  }) => {
+    await page.goto('./#/cases');
+    await rail(page, 'Devices');
+    await rail(page, 'Events');
+    await page.getByRole('button', { name: 'New filter' }).click();
+    const editor = page.getByRole('region', { name: 'New filter: conditions' });
+    const name = editor.getByRole('textbox', { name: 'Name' });
+    await name.fill('Back gate');
+    const ask = page.getByRole('dialog', { name: 'Leave the filter?' });
+
+    await back(page);
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect.poll(() => page.url()).toContain('#/events');
+    await expect(name).toHaveValue('Back gate');
+
+    await back(page);
+    await ask.getByRole('button', { name: way }).click();
+    await at(page, '#/devices');
+    await page.goBack();
+    await at(page, '#/cases');
+    await page.goForward();
+    await page.goForward();
+    await expect.poll(() => page.url()).toContain('#/events');
+  });
+}
