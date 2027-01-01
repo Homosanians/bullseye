@@ -83,7 +83,7 @@ public sealed record Principal(User User, ApiToken? Token = null, ModuleActor? M
     /// True for a signed-in person: no token, no module, no stand-in. Ask this, never for a missing token alone, where something is a
     /// person's own or is for people only.
     /// </summary>
-    public bool IsPerson => User is not null && Token is null;
+    public bool IsPerson => User is { IsNobody: false } && Token is null && Module is null;
 
     /// <summary>A module asking. Its user is <see cref="User.Nobody"/>, so code that forgets the module is refused.</summary>
     public static Principal Of(ModuleActor module)

@@ -305,8 +305,8 @@ public static class ModesApi
         return new ModeActor(ModeActor.User, user.Id, user.Name, ClientAddress.Of(context)?.ToString());
     }
 
-    /// <summary>The modes for whoever asks. A token is not told who switched: that is a user's or another token's name.</summary>
-    private static IResult Answer(HttpContext context, ModeClock clock) => Results.Ok(Model(clock, tellsWho: context.TokenPrincipal() is null));
+    /// <summary>The modes for whoever asks. Only a person is told who switched: that is a user's or another token's name.</summary>
+    private static IResult Answer(HttpContext context, ModeClock clock) => Results.Ok(Model(clock, tellsWho: context.Principal() is { IsPerson: true }));
 
     private static ModesModel Model(ModeClock clock, bool tellsWho)
     {
