@@ -369,6 +369,7 @@ up the next, and check again that an event is [still news](#act-only-on-what-is-
 | Code | Why | What to do |
 | --- | --- | --- |
 | 4401 | The token was revoked or has expired, or its administrator was disabled. It takes a few seconds at most | Stop, and tell someone: the next request answers 401 |
+| 4403 | An added module, not a token, may not read now: an administrator switched it off or took the right away, for example | Open it again after some minutes: an administrator can change this at any time, and until then the answer is 403 with the `reason` |
 | 4002 | The program read too slowly | Read faster, then open it again |
 | 1001 | The server stops, for an update for example | Open it again after some seconds |
 | 1011 | Something failed on the server | Open it again after some seconds |

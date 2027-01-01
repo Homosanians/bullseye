@@ -56,7 +56,7 @@ public static class TokenGate
     /// <summary>The access token of the request; null when it came with none, as an added module's does (<see cref="Program"/>).</summary>
     public static AccessToken? Token(this HttpContext context) => context.Program()?.Token;
 
-    /// <summary>A watch over the program of the request, for as long as its stream is open.</summary>
+    /// <summary>A watch over the program of the request, for as long as its stream of events is open.</summary>
     internal static IProgramWatch WatchProgram(this HttpContext context)
     {
         LetInProgram who = Who(context);
@@ -65,7 +65,7 @@ public static class TokenGate
         TimeProvider time = services.GetRequiredService<TimeProvider>();
         return who.Program.Token is { } token
             ? new TokenWatch(services.GetRequiredService<AccessTokens>(), accounts, token.Id, time)
-            : new ModuleWatch(services.GetRequiredService<AddedModuleStore>(), accounts, who.Key, time);
+            : new ModuleEventsWatch(services.GetRequiredService<AddedModuleStore>(), accounts, who.Key, time);
     }
 
     /// <summary>
@@ -338,6 +338,12 @@ public static class TokenGate
         }
 
         TokenRights right = ModuleRightRules.NeededFor(needed);
+        if (right == TokenRights.None)
+        {
+            return RefuseModule(context, module, "no module may do it", cameraId: null, Problems.Of(
+                StatusCodes.Status403Forbidden, Problems.Forbidden, "This module may not do this", "No module may do this."));
+        }
+
         string name = ModuleRightRules.NamesOf(right)[0];
         return RefuseModule(
             context,

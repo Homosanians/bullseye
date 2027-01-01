@@ -7,8 +7,11 @@ namespace Bullseye.Control.Host.Integration;
 
 /// <summary>What the token that asks may do.</summary>
 /// <param name="Rights">The rights by their wire names.</param>
-/// <param name="AllCameras">It may read every camera, later ones too; <paramref name="Cameras"/> is null then.</param>
-/// <param name="Cameras">The ids of the cameras it may read. An empty list is none, as for a token without the right to read.</param>
+/// <param name="AllCameras">It reaches every camera, later ones too; <paramref name="Cameras"/> is null then.</param>
+/// <param name="Cameras">
+/// The ids of the cameras it reaches. An empty list is none, as for a token without the right to read. An added module is told them whatever its
+/// rights, as it sends events of them too.
+/// </param>
 /// <param name="Expires">When it ends; null for never.</param>
 /// <param name="Version">The version of this API.</param>
 public sealed record IntegrationTokenModel(string Name, IReadOnlyList<string> Rights, bool AllCameras, IReadOnlyList<string>? Cameras, DateTimeOffset? Expires, string Version);

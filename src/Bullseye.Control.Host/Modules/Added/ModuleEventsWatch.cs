@@ -6,16 +6,16 @@ using Bullseye.Control.Host.Tokens;
 namespace Bullseye.Control.Host.Modules.Added;
 
 /// <summary>
-/// Watches the added module a stream was opened by. It goes by the key the stream was opened with, so a stream ends with its key though the module
+/// Watches the added module a stream of events was opened by: the stream ends when the module may not read them, now or for good. It goes by the key the stream was opened with, so a stream ends with its key though the module
 /// goes on with another. What a person changes is told at once (<see cref="AddedModuleStore.Changed"/>); a maker who is disabled is found at the
 /// next look.
 /// </summary>
-internal sealed class ModuleWatch : IProgramWatch
+internal sealed class ModuleEventsWatch : IProgramWatch
 {
     private readonly AddedModuleStore _modules;
     private readonly ProgramWatch _watch;
 
-    public ModuleWatch(AddedModuleStore modules, AccountStore accounts, string key, TimeProvider time)
+    public ModuleEventsWatch(AddedModuleStore modules, AccountStore accounts, string key, TimeProvider time)
     {
         _modules = modules;
         _watch = new ProgramWatch(

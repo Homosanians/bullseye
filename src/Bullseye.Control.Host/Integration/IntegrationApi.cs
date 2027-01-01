@@ -78,7 +78,7 @@ public static class IntegrationApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequireToken(AccessAction.ViewEvents);
         api.MapGet("events/stream", StreamAsync)
-            .WithDescription("A WebSocket that sends live events, each whenever it changes. With after it sends first what was missed since that cursor. Events that were never live and corrections of the past are only in GET events with after. Each message is an `IntegrationMessage`.")
+            .WithDescription("A WebSocket that sends live events, each whenever it changes. With after it sends first what was missed since that cursor. Events that were never live and corrections of the past are only in GET events with after. Each message is an `IntegrationMessage`. It closes with 4401 when the key is no good any more, and with 4403 when an added module may not read now: that can change, so ask again later.")
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -152,8 +152,9 @@ public static class IntegrationApi
     {
         ProgramCaller program = context.Program()!;
 
-        // The store keeps null for a token without the right to read, and here null would say all cameras.
-        IReadOnlyList<string>? cameras = program.Rights.HasFlag(TokenRights.Read) ? program.Cameras : [];
+        // The store keeps null for a token without the right to read, and here null would say all cameras. A module has its cameras whatever its
+        // rights: it sends events of them too.
+        IReadOnlyList<string>? cameras = program.Module is not null || program.Rights.HasFlag(TokenRights.Read) ? program.Cameras : [];
         return Results.Ok(new IntegrationTokenModel(program.Name, program.RightNames, cameras is null, cameras, program.Token?.Expires, Version));
     }
 

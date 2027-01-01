@@ -29,6 +29,12 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <summary>How long a program may take over one message before it is let go as too slow.</summary>
     public static readonly TimeSpan SendWithin = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Closes the stream of an added module whose key is good and that may not read now: a person can change that at any time, so it is to ask
+    /// again later. <see cref="VideoRelay.SessionEndedCode"/> says that the key is no good, which asking again does not mend.
+    /// </summary>
+    public const int NotNowCode = 4403;
+
     /// <summary>How many changes are read at once.</summary>
     public const int PageSize = 200;
 
@@ -82,7 +88,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
             stopListening,
             _time,
             () => pass.TooSlow ? (EventsApi.TooSlowCode, "too slow")
-                : watch.Reason is { } ended ? (VideoRelay.SessionEndedCode, ended)
+                : watch.Reason is { } ended ? (ended is TokenWatch.Expired or TokenWatch.Revoked ? VideoRelay.SessionEndedCode : NotNowCode, ended)
                 : stopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away")
                 : failed ? ((int)WebSocketCloseStatus.InternalServerError, "internal error")
                 : ((int)WebSocketCloseStatus.NormalClosure, string.Empty),
