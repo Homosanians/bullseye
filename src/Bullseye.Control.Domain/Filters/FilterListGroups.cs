@@ -1,3 +1,5 @@
+using Bullseye.Control.Domain.Modules.Added;
+
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
@@ -10,7 +12,7 @@ public sealed record FilterListGroup(string Id, string Label, int Order, string?
 /// <summary>
 /// The filter groups (an additive extension point, so modules add groups side by side): the core's four, and any a module adds beside them. A module's
 /// group comes in through its manifest (<see cref="Modules.ModuleContributions.FilterGroup"/>), never by core code naming the module; the core here
-/// names none. Pure: the host builds it once from what is registered.
+/// names none. Pure: the host builds it anew for each request, as the modules people add come and go while it runs.
 /// </summary>
 public sealed class FilterListGroups
 {
@@ -35,7 +37,7 @@ public sealed class FilterListGroups
         new(Other, "Other people's", 300),
     ];
 
-    /// <summary>The core's groups with the ones added beside them. A group id taken twice (or an empty one) refuses the start.</summary>
+    /// <summary>The core's groups with the ones added beside them. A group id taken twice, or an empty one, is refused.</summary>
     public FilterListGroups(IEnumerable<FilterListGroup> added)
     {
         ArgumentNullException.ThrowIfNull(added);
@@ -58,7 +60,8 @@ public sealed class FilterListGroups
 
     /// <summary>
     /// The group <paramref name="filter"/> is listed under for <paramref name="viewerUserId"/>: the built-ins under System, a module's filter under
-    /// its module's group (under Shared when that group is not registered: a module this build does not have, or whose manifest failed), another
+    /// its module's group (under Shared when that group is not registered: a module this build does not have, or whose manifest failed), that of a
+    /// module a person added under that module's always, known or not, as it is never taken for something a person made, another
     /// public filter under Shared, the viewer's own private one under Mine and anyone else's under Other.
     /// </summary>
     public string GroupOf(Filter filter, string viewerUserId)
@@ -70,7 +73,8 @@ public sealed class FilterListGroups
             return System;
         }
 
-        if (filter.Module is { } module && Ordered.Any(group => string.Equals(group.Id, module, StringComparison.Ordinal)))
+        if (filter.Module is { } module
+            && (module.StartsWith(ModuleSource.Prefix, StringComparison.Ordinal) || Ordered.Any(group => string.Equals(group.Id, module, StringComparison.Ordinal))))
         {
             return module;
         }

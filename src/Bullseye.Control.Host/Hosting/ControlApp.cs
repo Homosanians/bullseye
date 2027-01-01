@@ -552,9 +552,14 @@ public static class ControlApp
         // The filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
-        // The filter groups: the core's four, each module's from its manifest, and any registered beside them (an additive extension point).
-        builder.Services.AddSingleton(services => new FilterListGroups(
-            [.. services.GetRequiredService<ModuleRegistry>().FilterGroups, .. services.GetServices<FilterListGroup>()]));
+        // The filter groups: the core's four, each module's from its manifest, and any registered beside them (an additive extension point). Made anew
+        // each time they are asked for: a module a person adds has its group from then on.
+        builder.Services.AddTransient(services => new FilterListGroups(
+            [
+                .. services.GetRequiredService<ModuleRegistry>().FilterGroups,
+                .. services.GetRequiredService<Modules.Added.AddedModules>().FilterGroups,
+                .. services.GetServices<FilterListGroup>(),
+            ]));
         builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
@@ -2084,7 +2089,8 @@ public static class ControlApp
             app.Services.GetRequiredService<SignInService>();
 
             // Listens from now on: a key that ends with its maker is told and logged, though no module was asked for yet.
-            app.Services.GetRequiredService<Modules.Added.AddedModuleStore>();
+            // And the list of them hears of each change before anyone else does.
+            app.Services.GetRequiredService<Modules.Added.AddedModules>();
 
             // Existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());

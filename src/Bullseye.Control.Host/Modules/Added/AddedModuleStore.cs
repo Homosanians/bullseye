@@ -15,8 +15,8 @@ namespace Bullseye.Control.Host.Modules.Added;
 /// <summary>There are as many added modules as there may be. Nothing was written.</summary>
 public sealed class TooManyModulesException() : Exception($"There are {AddedModuleStore.Most} added modules already.");
 
-/// <summary>Whoever asked is no active administrator at the moment the key is written. Nothing was written.</summary>
-public sealed class NotAnAdministratorException() : Exception("Only an active administrator makes a module's key.");
+/// <summary>Whoever asked is no active administrator at the moment it is written. Nothing was written.</summary>
+public sealed class NotAnAdministratorException() : Exception("Only an active administrator makes a module's key or allows a module.");
 
 /// <summary>
 /// The modules people added, in <c>added_modules</c>, each with its key. The key says only which module asks: what the module may do is its
@@ -250,6 +250,36 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     public AddedModule? Change(long number, Func<AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null)
     {
         ArgumentNullException.ThrowIfNull(change);
+        return Write(number, (_, _, module) => change(module), with).Module;
+    }
+
+    /// <summary>
+    /// Changes a module as <see cref="Change"/> does, when an administrator allows it something, and logs that they did; nothing is logged when
+    /// nothing was changed. <paramref name="change"/> is given the other modules too, as they are in the same write, for its name is told from theirs.
+    /// </summary>
+    /// <exception cref="NotAnAdministratorException"><paramref name="by"/> is no active administrator any more.</exception>
+    public AddedModule? Allow(long number, UserRecord by, Func<AddedModule, IReadOnlyList<AddedModule>, AddedModule> change)
+    {
+        ArgumentNullException.ThrowIfNull(by);
+        ArgumentNullException.ThrowIfNull(change);
+        (AddedModule? module, bool written) = Write(number, (connection, transaction, held) =>
+        {
+            RequireAdmin(connection, transaction, by);
+            using SqliteCommand command = Command(connection, transaction, $"SELECT {Columns} FROM added_modules WHERE number <> $number;", ("$number", number));
+            return change(held, ReadAll(command, time.GetUtcNow()));
+        });
+        if (module is not null && written)
+        {
+            string rights = string.Join(", ", ModuleRightRules.NamesOf(module.Rights));
+            Record(by, module, $"{by.Name} allowed {Named(module)}{(rights.Length > 0 ? ": " : string.Empty)}{rights}.");
+        }
+
+        return module;
+    }
+
+    private (AddedModule? Module, bool Written) Write(
+        long number, Func<SqliteConnection, SqliteTransaction, AddedModule, AddedModule> change, Action<SqliteConnection, SqliteTransaction, AddedModule>? with = null)
+    {
         DateTimeOffset now = time.GetUtcNow();
         (AddedModule? module, bool written) = database.Write<(AddedModule?, bool)>((connection, transaction) =>
         {
@@ -258,9 +288,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
                 return (null, false);
             }
 
-            AddedModule after = change(before);
-            using SqliteCommand rights = Command(connection, transaction, "SELECT rights FROM added_modules WHERE number = $number;", ("$number", number));
-            List<(string Column, object? Value)> changes = Differences(before, after, (TokenRights)(long)rights.ExecuteScalar()!);
+            AddedModule after = change(connection, transaction, before);
+            List<(string Column, object? Value)> changes = Differences(before, after, StoredRights(connection, transaction, number));
             if (changes.Count > 0)
             {
                 string sets = string.Join(", ", changes.Select(each => $"{each.Column} = ${each.Column}"));
@@ -282,7 +311,13 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             Tell();
         }
 
-        return module;
+        return (module, written);
+    }
+
+    private static TokenRights StoredRights(SqliteConnection connection, SqliteTransaction transaction, long number)
+    {
+        using SqliteCommand command = Command(connection, transaction, "SELECT rights FROM added_modules WHERE number = $number;", ("$number", number));
+        return (TokenRights)(long)command.ExecuteScalar()!;
     }
 
     public void SetDeveloperMode(bool on)
@@ -369,13 +404,17 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// Calls every listener, one that fails or not: the change is committed by then, and a new key is known nowhere else, so a failure that got
     /// out would lose it for good.
     /// </summary>
-    internal void Tell()
+    internal void Tell() => Tell(Changed, listener => listener(), logger);
+
+    /// <summary>Calls every one of <paramref name="listeners"/>; one that fails is logged and keeps it from no other.</summary>
+    internal static void Tell<TListener>(TListener? listeners, Action<TListener> call, ILogger? logger)
+        where TListener : Delegate
     {
-        foreach (Action listener in Delegate.EnumerateInvocationList(Changed))
+        foreach (TListener listener in Delegate.EnumerateInvocationList(listeners))
         {
             try
             {
-                listener();
+                call(listener);
             }
 #pragma warning disable CA1031 // What was changed is changed: a listener's failure is its own, and is logged.
             catch (Exception error)
@@ -470,10 +509,12 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         Compare("asked", before.Asked, after.Asked, TextOf);
         Compare("revision", before.Revision, after.Revision, each => each);
         Compare("refused_revision", before.RefusedRevision, after.RefusedRevision, each => each);
-        Compare("old_kinds", before.OldKinds, after.OldKinds, each => JsonSerializer.Serialize(each.ToDictionary(kind => kind.Key, kind => kind.Value.ByLanguage)));
+        // In their order, which says which of them are the newest.
+        Compare("old_kinds", before.OldKinds, after.OldKinds, each =>
+            JsonSerializer.Serialize(new OrderedDictionary<string, IReadOnlyDictionary<string, string>>(each.Select(kind => KeyValuePair.Create(kind.Key, kind.Value.ByLanguage)))));
         Compare("rights", storedRights, after.Rights, each =>
             ModuleRightRules.IsClosed(each) ? (int)each : throw new ArgumentException("Each right comes with the one it needs.", nameof(after)));
-        Compare("cameras", before.Cameras, after.Cameras, each =>
+        Compare("cameras", before.Cameras, CameraLists.AreSame(before.Cameras, after.Cameras) ? before.Cameras : after.Cameras, each =>
             each is null ? null : each.All(CameraIds.IsCanonical) ? CameraLists.Write(each) : throw new ArgumentException("A camera id is not canonical.", nameof(after)));
         Compare("allowed", before.Allowed, after.Allowed, each => each);
         Compare("switched_on", before.On, after.On, each => each);
@@ -621,10 +662,11 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     {
         try
         {
-            Dictionary<string, Dictionary<string, string?>?>? kinds = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string?>?>>(text);
+            OrderedDictionary<string, Dictionary<string, string?>?>? kinds = JsonSerializer.Deserialize<OrderedDictionary<string, Dictionary<string, string?>?>>(text);
             return kinds is null || !kinds.Values.All(words => words is not null && words.ContainsKey("en") && !words.ContainsValue(null))
                 ? null
-                : kinds.ToDictionary(kind => kind.Key, kind => new ModuleWords(kind.Value!.ToDictionary(each => each.Key, each => each.Value!)));
+                : new OrderedDictionary<string, ModuleWords>(kinds.Select(kind =>
+                    KeyValuePair.Create(kind.Key, new ModuleWords(kind.Value!.ToDictionary(each => each.Key, each => each.Value!)))));
         }
         catch (JsonException)
         {
