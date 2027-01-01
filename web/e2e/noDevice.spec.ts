@@ -71,3 +71,28 @@ for (const [width, height] of WIDTHS) {
     });
   });
 }
+
+for (const [width, height] of WIDTHS) {
+  test(`at ${String(width)} px a new filter is kept on the way from its line to This device`, async ({
+    page,
+  }) => {
+    await page.addInitScript(notAskedYet);
+    await page.setViewportSize({ width, height });
+    await page.goto('./#/events?newFilter=notify');
+    const editor = page.getByRole('region', { name: 'New filter: conditions' });
+    await editor.getByRole('textbox', { name: 'Name' }).fill('Back gate');
+    await editor.getByRole('link', { name: 'Set up a device' }).click();
+
+    const asks = page.getByRole('dialog', { name: 'Leave the filter?' });
+    for (const name of ['Keep editing', 'Discard changes', 'Save and continue'])
+      await expect(asks.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    await asks.getByRole('button', { name: 'Save and continue' }).click();
+
+    await expectLanded(page);
+    // The list read again after the save does not take the page back.
+    await page.waitForTimeout(500);
+    await expectLanded(page);
+    await page.goto('./#/events/notifications');
+    await expect(page.getByRole('button', { name: /^Back gate/ })).toBeVisible();
+  });
+}

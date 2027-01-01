@@ -43,3 +43,53 @@ for (const [width, height] of [
     }
   });
 }
+
+/** A phone's home indicator, which the page may not put a button under. */
+const HOME_BAR = 34;
+
+for (const [where, width, height] of [
+  ['a phone', 375, 812],
+  ['the Filters sheet of a tablet', 768, 1024],
+] as const) {
+  test(`on ${where} the filter editor's foot keeps its buttons over the home bar and lies over nothing`, async ({
+    page,
+  }) => {
+    const device = await page.context().newCDPSession(page);
+    await device.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: HOME_BAR } });
+    await page.setViewportSize({ width, height });
+    if (width === 375)
+      await page.goto('./#/events?newFilterFor=vehicle-van&newFilterName=Grey+van');
+    else {
+      await page.goto('./#/events');
+      await page.getByRole('button', { name: /^Saved filter/ }).click();
+      await page.getByText(/^Edit conditions/).click();
+      await page.getByRole('button', { name: /^Conditions/ }).click();
+    }
+    const save = page.getByRole('dialog').getByRole('group', { name: 'Save' });
+    await expect(save).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Notify me' })).toBeAttached();
+    for (const at of ['start', 'end'] as const) {
+      const room = await save.evaluate((row, to) => {
+        const box = row.closest<HTMLElement>('[role="dialog"]');
+        const foot = row.parentElement;
+        if (!box || !foot) throw new Error('no dialog');
+        box.scrollTop = to === 'start' ? 0 : box.scrollHeight;
+        // What comes after the editor in the sheet: the filters under it, its button.
+        let above: Element = foot;
+        while (above !== box && above.nextElementSibling === null && above.parentElement !== null)
+          above = above.parentElement;
+        const next = above === box ? null : above.nextElementSibling;
+        return {
+          under: box.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
+          covers:
+            next === null || to === 'start'
+              ? 0
+              : foot.getBoundingClientRect().bottom - next.getBoundingClientRect().top,
+        };
+      }, at);
+      if (at === 'start' || width === 375)
+        expect(room.under, `room under the buttons at the ${at}`).toBeGreaterThanOrEqual(HOME_BAR);
+      expect(Math.round(room.covers), 'what the foot lies over').toBeLessThanOrEqual(0);
+    }
+  });
+}
