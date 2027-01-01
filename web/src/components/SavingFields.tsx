@@ -15,13 +15,17 @@ export interface SavingFieldsProps {
  * the save is on its way, so nothing typed meanwhile can be lost with the form. A form that stays on
  * screen takes changes and keeps them (`changedSince`).
  *
- * A field that had the focus gets it back with the answer. The dialog holds it meanwhile, so that
- * Escape and Tab go on from there and not from the page.
+ * With the answer the focus goes to the field that was refused, else back to the one that had it. The
+ * dialog holds it meanwhile, so that Escape and Tab go on from there and not from the page. A form
+ * that wants it elsewhere moves it in an effect: at the answer itself its fields are still off.
  */
 export function SavingFields({ busy, className, children }: SavingFieldsProps) {
   const fields = useRef<HTMLFieldSetElement>(null);
   const focused = useRef<{ field: HTMLElement; meanwhile: Element | null } | null>(null);
+  const wasBusy = useRef(false);
   useLayoutEffect(() => {
+    const answered = wasBusy.current && !busy;
+    wasBusy.current = busy;
     if (busy) {
       const field = document.activeElement;
       if (!(field instanceof HTMLElement) || fields.current?.contains(field) !== true) return;
@@ -32,7 +36,11 @@ export function SavingFields({ busy, className, children }: SavingFieldsProps) {
     }
     const was = focused.current;
     focused.current = null;
-    if (was === null) return;
+    const refused = answered
+      ? fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      : null;
+    refused?.focus();
+    if (was === null || (refused && document.activeElement === refused)) return;
     // Somebody who went on to Cancel meanwhile stays there.
     const now = document.activeElement;
     if (now === null || now === document.body || now === was.meanwhile || now === was.field)

@@ -2,6 +2,7 @@ import { useState, type ReactNode, type Ref } from 'react';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
 import { useOpeningPress } from './openingPress';
+import { SavingFields } from './SavingFields';
 import type { SaveFailure } from './saveFailure';
 
 export interface ConfirmDialogProps {
@@ -65,7 +66,9 @@ export function ConfirmDialog({
   );
   return (
     <Modal title={title} onClose={onCancel} compact>
-      <div style={{ marginTop: 'var(--space-4)' }}>{children}</div>
+      <div style={{ marginTop: 'var(--space-4)' }}>
+        <SavingFields busy={busy}>{children}</SavingFields>
+      </div>
       <ModalActions>
         <Button block onClick={onCancel}>
           {cancelLabel}

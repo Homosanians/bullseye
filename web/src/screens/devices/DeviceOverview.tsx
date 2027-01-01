@@ -551,7 +551,6 @@ function RenameDialog({
   const [error, setError] = useState<string | undefined>(undefined);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [pending, setPending] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
   const trimmed = name.trim();
   const complete = trimmed !== '' && trimmed.length <= NAME_LIMIT;
 
@@ -573,7 +572,6 @@ function RenameDialog({
           : undefined;
       if (own) {
         setError(own.message);
-        field.current?.focus();
       } else {
         setFailure(describeError(caught));
       }
@@ -588,7 +586,6 @@ function RenameDialog({
         </p>
         <SavingFields busy={pending}>
           <TextInput
-            ref={field}
             label="Name"
             name="camera-name"
             autoComplete="off"
@@ -644,9 +641,6 @@ function ReplaceLoginDialog({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const [pending, setPending] = useState(false);
   const [emptied, setEmptied] = useState(false);
-  const mainInput = useRef<HTMLInputElement>(null);
-  const subInput = useRef<HTMLInputElement>(null);
-  const userInput = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   const focusAlert = useRef(false);
@@ -712,13 +706,8 @@ function ReplaceLoginDialog({
             }
             setErrors(found);
             if (rest.length > 0) setFailure({ title: caught.problem.title, hints: rest });
-            const first = STREAM_LOGIN_FIELDS.find((at) => found[at] !== undefined);
-            const inputs = { mainAddress: mainInput, subAddress: subInput, username: userInput };
-            if (first) {
-              // Refused before anything was stored: the password stays for the next send.
-              inputs[first].current?.focus();
-              return;
-            }
+            // Refused before anything was stored: the password stays for the next send.
+            if (Object.keys(found).length > 0) return;
           } else {
             setFailure(describeError(caught));
           }
@@ -743,9 +732,6 @@ function ReplaceLoginDialog({
               setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
             }}
             errors={errors}
-            mainInput={mainInput}
-            subInput={subInput}
-            userInput={userInput}
             password={password}
             passwordGone={emptied}
             onPasswordInput={() => {

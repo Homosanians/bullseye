@@ -1235,6 +1235,11 @@ function LoginStep({
   // The field was emptied by the send that failed; typing again takes the line away.
   const emptied = failure !== null && !hasPassword;
   const emptiedId = useId();
+  // The button that was pressed is disabled again (the field is empty), so the focus would be lost:
+  // it goes to the field that has to be typed again, once the fields take something again.
+  useEffect(() => {
+    if (failure) passwordField.current?.focus();
+  }, [failure]);
   const describedBy =
     [refused ? alertId : null, emptied ? emptiedId : null].filter((id) => id !== null).join(' ') ||
     undefined;
@@ -1258,9 +1263,6 @@ function LoginStep({
           return;
         }
         setFailure(describeError(error));
-        // The button that was pressed is disabled again (the field is empty), so the focus
-        // would be lost: it goes to the field that has to be typed again.
-        passwordField.current?.focus();
       });
   }
 
@@ -1780,11 +1782,6 @@ function ManualStep({
     if (failure && focusAlert.current) alert.current?.focus();
     focusAlert.current = false;
   }, [failure]);
-  const nameInput = useRef<HTMLInputElement>(null);
-  const mainInput = useRef<HTMLInputElement>(null);
-  const subInput = useRef<HTMLInputElement>(null);
-  const userInput = useRef<HTMLInputElement>(null);
-  const inputOf = { name: nameInput, mainAddress: mainInput, subAddress: subInput };
   const setField = (field: keyof ManualDraft, value: string) => {
     setForm((was) => ({ ...was, [field]: value }));
     // A complaint is about what was typed; typing again withdraws it.
@@ -1853,13 +1850,9 @@ function ManualStep({
               else rest.push(entry.message);
             }
             setErrors(found);
-            const first = MANUAL_FIELDS.find((field) => found[field] !== undefined);
             if (rest.length > 0) setFailure({ title: error.problem.title, hints: rest });
-            if (first) {
-              // Refused before any camera was asked: the password stays for the next send.
-              inputOf[first].current?.focus();
-              return;
-            }
+            // Refused before any camera was asked: the password stays for the next send.
+            if (Object.keys(found).length > 0) return;
           } else {
             setFailure(describeError(error));
           }
@@ -1879,7 +1872,6 @@ function ManualStep({
         </p>
         <SavingFields busy={pending}>
           <TextInput
-            ref={nameInput}
             label="Name"
             name="camera-name"
             autoComplete="off"
@@ -1893,9 +1885,6 @@ function ManualStep({
             value={form}
             onChange={setField}
             errors={errors}
-            mainInput={mainInput}
-            subInput={subInput}
-            userInput={userInput}
             password={password}
             passwordGone={emptied}
             onPasswordInput={() => {
