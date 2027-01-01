@@ -11,6 +11,8 @@ import { expectNoSidewaysScroll } from './layout';
  */
 
 const TARGET = 44;
+/** A chip's height (`--size-chip`). */
+const CHIP = 24;
 const LONG = 'The far end of the garden behind the old greenhouse, by the gate to the lane';
 const CAMERAS = ['front-garden', 'gate', 'yard', 'shed-roof', 'dock', 'porch'];
 
@@ -36,6 +38,10 @@ async function expectChipsUnderAFinger(list: Locator, count: number) {
   for (const chip of await chips.all()) {
     const remove = chip.getByRole('button', { name: /^Remove / });
     const name = (await remove.getAttribute('aria-label')) ?? '';
+    // Only what a finger finds grows: drawn, it stays inside the chip's own height.
+    const drawn = await remove.boundingBox();
+    expect(drawn?.height, `${name}: drawn higher than the chip`).toBeLessThanOrEqual(CHIP);
+    expect(drawn?.width, `${name}: drawn wider than the chip is high`).toBeLessThanOrEqual(CHIP);
     const reach = await hitArea(remove);
     expect(reach.width, `${name}: too narrow`).toBeGreaterThanOrEqual(TARGET);
     expect(reach.height, `${name}: too short`).toBeGreaterThanOrEqual(TARGET);
