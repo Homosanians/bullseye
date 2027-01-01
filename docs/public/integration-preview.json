@@ -11,7 +11,7 @@
         "tags": [
           "Module"
         ],
-        "description": "Preview: this address may still change. Says what the module is and what it asks for. Send it at every start: the same again changes nothing. A new right, name or author waits for an administrator, the rest acts at once. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
+        "description": "Preview: this address may still change. Says what the module is and what it asks for. Send it at every start: the same again changes nothing. One that differs is taken 10 times at once, then once a minute, and answered with 429 above that. A new right, name or author waits for an administrator, the rest acts at once. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -155,7 +155,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "The key is refused. An administrator may make the key work again, so do not stop for good: try again slowly, every few minutes.",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -203,7 +203,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "The key is refused. An administrator may make the key work again, so do not stop for good: try again slowly, every few minutes.",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -220,7 +220,7 @@
         "tags": [
           "Module"
         ],
-        "description": "Preview: this address may still change. A WebSocket the module keeps open. It sends where the module stands, then the same whenever it changes, and every 30 seconds that it is alive. Each message is a \u0060ModuleChannelMessage\u0060. A module has one channel, and is connected while it is open. It closes with 4401 when the key is no good any more: the reason is key_ended or removed. It closes with 4409, replaced, when the module opened another one: do not come straight back then, or two copies of the program take it from each other for ever. After any other close open it again. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
+        "description": "Preview: this address may still change. A WebSocket the module keeps open. It sends where the module stands, then the same whenever it changes, and every 30 seconds that it is alive. Each message is a \u0060ModuleChannelMessage\u0060. A module has one channel, and is connected while it is open. Keep reading, also while you work on a message: a program that does not read answers no ping, and its line is cut after 30 seconds. It closes with 4401 when the key is refused, and the reason is key_ended or removed. An administrator may make the key work again, so do not stop for good: try again slowly, every few minutes. It closes with 4409, replaced, when the module opened another one: do not come straight back then, or two copies of the program take it from each other for ever. After any other close open it again. Needs no right. Answered also before the module is allowed, while it is off and with developer mode off.",
         "responses": {
           "429": {
             "description": "Too Many Requests",
@@ -254,7 +254,7 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
+            "description": "The key is refused. An administrator may make the key work again, so do not stop for good: try again slowly, every few minutes.",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {

@@ -15,12 +15,15 @@ public static class ModuleAddresses
     /// <summary>The document these routes are described in.</summary>
     public const string DocumentName = "integration-preview";
 
+    /// <summary>What a program is to do when its key is refused, in the same words wherever that is described.</summary>
+    internal const string KeyRefused = "An administrator may make the key work again, so do not stop for good: try again slowly, every few minutes.";
+
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
         RouteGroupBuilder api = IntegrationApi.MapForPrograms(app, "api/integration/preview/module", DocumentName).WithTags("Module");
         api.MapPut("manifest", SendManifestAsync)
-            .WithDescription("Says what the module is and what it asks for. Send it at every start: the same again changes nothing and costs nothing. One that differs is taken 10 times at once, then once a minute, and answered with 429 above that. A new right, name or author waits for an administrator, the rest acts at once.")
+            .WithDescription("Says what the module is and what it asks for. Send it at every start: the same again changes nothing. One that differs is taken 10 times at once, then once a minute, and answered with 429 above that. A new right, name or author waits for an administrator, the rest acts at once.")
             .TakesJson<ModuleManifestModel>()
             .Produces<ModuleState>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -33,7 +36,7 @@ public static class ModuleAddresses
             .Produces<ModuleState>()
             .ForModules(null, always: true);
         api.MapGet("channel", OpenChannelAsync)
-            .WithDescription("A WebSocket the module keeps open. It sends where the module stands, then the same whenever it changes, and every 30 seconds that it is alive. Each message is a `ModuleChannelMessage`. A module has one channel, and is connected while it is open. It closes with 4401 when the key is no good any more: the reason is key_ended or removed. It closes with 4409, replaced, when the module opened another one: do not come straight back then, or two copies of the program take it from each other for ever. After any other close open it again.")
+            .WithDescription("A WebSocket the module keeps open. It sends where the module stands, then the same whenever it changes, and every 30 seconds that it is alive. Each message is a `ModuleChannelMessage`. A module has one channel, and is connected while it is open. Keep reading, also while you work on a message: a program that does not read answers no ping, and its line is cut after 30 seconds. It closes with 4401 when the key is refused, and the reason is key_ended or removed. " + KeyRefused + " It closes with 4409, replaced, when the module opened another one: do not come straight back then, or two copies of the program take it from each other for ever. After any other close open it again.")
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ForModules(null, always: true);

@@ -63,6 +63,11 @@ internal static class IntegrationDocument
             problem["reason"] = ReasonOf("With 429: why it may not do this.", ModuleRefusals.OverLimit);
             problem["errors"] = ErrorsOf("With 400 and 409: what is wrong with the manifest, field by field.");
         });
+        openApi.AddOperationTransformer((operation, _, _) =>
+        {
+            operation.Responses![StatusCodes.Status401Unauthorized.ToString(CultureInfo.InvariantCulture)].Description = "The key is refused. " + ModuleAddresses.KeyRefused;
+            return Task.CompletedTask;
+        });
         openApi.AddDocumentTransformer(async (document, context, cancellation) =>
         {
             document.Info.Title = "Bullseye API for modules";
