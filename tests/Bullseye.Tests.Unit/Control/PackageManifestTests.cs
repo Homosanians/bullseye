@@ -317,6 +317,19 @@ public class PackageManifestTests
     }
 
     [Fact]
+    public void What_is_no_right_is_not_compared_with_its_neighbours()
+    {
+        // Comparing wide objects is the costly part, and says nothing about what is refused already.
+        string wide = "{" + string.Join(',', Enumerable.Range(0, 2_000).Select(i => $"\"k{i}\":{i}")) + "}";
+        string json = Example.Replace("[\"send_events\"]", $"[{wide}, {wide}, \"read\", \"read\"]", StringComparison.Ordinal);
+
+        IReadOnlyList<FieldError> errors = Refused(json);
+
+        Assert.Equal(["rights[0]", "rights[1]", "rights[3]"], errors.Select(error => error.Path));
+        Assert.Contains("repeats", errors[2].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_name_in_an_answer_hides_and_marks_up_nothing()
     {
         JsonObject manifest = Parsed();

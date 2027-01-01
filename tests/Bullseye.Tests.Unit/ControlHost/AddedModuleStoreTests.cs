@@ -435,27 +435,59 @@ public sealed class AddedModuleStoreTests : IDisposable
         Assert.Equal(column == "cameras" ? [] : ["dune"], found.Cameras!);
         Assert.Equal(column == "manifest" ? bad.Source : "Door contact", found.NameIn("en"));
 
-        // Switching it off still works, and writes over nothing it could not read.
+        // Switching it off still works, and writes over nothing it could not read but the rights: what is there counts for nothing for good.
         string before = Scalar($"SELECT {column} FROM added_modules WHERE number = {number};")!;
         Assert.False(_modules.Change(bad.Number, module => module with { On = false })!.On);
-        Assert.Equal(before, Scalar($"SELECT {column} FROM added_modules WHERE number = {number};"));
+        Assert.Equal(column == "rights" ? "0" : before, Scalar($"SELECT {column} FROM added_modules WHERE number = {number};"));
     }
 
     [Fact]
-    public void A_row_that_no_longer_reads_is_logged_once_without_what_it_holds()
+    public void Rights_taken_away_do_not_come_back_with_a_version_that_knows_more_of_them()
+    {
+        (AddedModule made, _) = _modules.Add(_ann);
+        Run("UPDATE added_modules SET rights = 65;");
+
+        _modules.Change(made.Number, module => module with { Rights = TokenRights.None });
+
+        Assert.Equal("0", Scalar("SELECT rights FROM added_modules;"));
+    }
+
+    [Fact]
+    public void The_end_of_a_key_is_told_though_the_modules_cannot_be_read_for_the_log()
+    {
+        var logs = new CapturedLogs();
+        var modules = new AddedModuleStore(_database, _time, _audit, logs.CreateLogger("test"));
+        UserRecord ben = Admin("Ben");
+        modules.Add(ben);
+        int told = 0;
+        modules.Changed += () => told++;
+        _accounts.ModuleKeysEnded += (_, _) => Run("DROP TABLE added_modules;");
+        _accounts.ModuleKeysEnded += modules.KeysEnded;
+
+        Assert.True(_accounts.DeleteUser(ben.Id));
+
+        Assert.Equal(1, told);
+        Assert.Contains(logs.Lines, line => line.Level == LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData("manifest", "'what a program sent'")]
+    [InlineData("rights", "4097")]
+    [InlineData("counted_day", "'some day'")]
+    public void A_row_that_no_longer_reads_is_logged_once_without_what_it_holds(string column, string value)
     {
         var logs = new CapturedLogs();
         var modules = new AddedModuleStore(_database, _time, _audit, logs.CreateLogger("test"));
         modules.Add(_ann);
-        Run("UPDATE added_modules SET manifest = 'what a program sent';");
+        Run($"UPDATE added_modules SET {column} = {value};");
 
         modules.List();
         modules.List();
 
         CapturedLogs.Line line = Assert.Single(logs.Lines);
         Assert.Equal(LogLevel.Warning, line.Level);
-        Assert.Contains("manifest", line.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("what a program sent", logs.Text, StringComparison.Ordinal);
+        Assert.Contains(column, line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(value.Trim('\''), logs.Text, StringComparison.Ordinal);
     }
 
     [Fact]
