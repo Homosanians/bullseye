@@ -308,6 +308,9 @@ public sealed partial class UsersApiTests
         using var keep = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{id}") { Content = JsonContent.Create(new { name = "Veronica" }) };
         (_, JsonElement kept) = await ReadAsync(await host.Client.SendAsync(keep));
         Assert.Equal("Veronica", kept.GetProperty("name").GetString());
+        // What a change does not name stays as it was.
+        Assert.Equal("liveOnly", kept.GetProperty("level").GetString());
+        Assert.Equal("allExcept", kept.GetProperty("viewScope").GetProperty("kind").GetString());
     }
 
     [Fact]

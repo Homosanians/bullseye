@@ -81,6 +81,16 @@ function heldBy(level: AccessLevel, chosen: readonly Permission[]): readonly Per
   return level === 'custom' ? chosen : PRESETS[level];
 }
 
+/** What was changed in the panel; a field that was not is absent. */
+interface Draft {
+  name?: string;
+  email?: string;
+  level?: AccessLevel;
+  permissions?: readonly Permission[];
+  viewScope?: CameraScopeModel;
+  editScope?: CameraScopeModel;
+}
+
 export interface UserPanelProps {
   /** The person to edit; null makes a new one. */
   user: UserSummary | null;
@@ -207,14 +217,15 @@ export function UserPanel({
   const madeTokens = useMadeTokens(user);
   /** Asked before an administrator is made less than one. */
   const [lowering, setLowering] = useState(false);
-  const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [level, setLevel] = useState<AccessLevel>(user?.level ?? 'viewOnly');
-  const [permissions, setPermissions] = useState<Permission[]>([
-    ...(user ? user.permissions : PRESETS.viewOnly),
-  ]);
-  const [viewScope, setViewScope] = useState<CameraScopeModel>(user?.viewScope ?? ALL);
-  const [editScope, setEditScope] = useState<CameraScopeModel>(user?.editScope ?? NONE);
+  // Only what was changed here; the rest shows, and stays, as the server last said it. Somebody else
+  // may change the same user meanwhile.
+  const [draft, setDraft] = useState<Draft>({});
+  const name = draft.name ?? user?.name ?? '';
+  const email = draft.email ?? user?.email ?? '';
+  const level = draft.level ?? user?.level ?? 'viewOnly';
+  const permissions = draft.permissions ?? user?.permissions ?? PRESETS.viewOnly;
+  const viewScope = draft.viewScope ?? user?.viewScope ?? ALL;
+  const editScope = draft.editScope ?? user?.editScope ?? NONE;
   const [how, setHow] = useState<'invite' | 'password'>('invite');
   const password = useRef<HTMLInputElement>(null);
   const [failures, setFailures] = useState<Failures>({});
@@ -250,23 +261,18 @@ export function UserPanel({
     ]),
   );
   const mayEdit = held.includes('editDeviceSettings');
-  const touch =
-    <Value,>(set: (value: Value) => void) =>
-    (value: Value) => {
-      set(value);
-      setTouched(true);
-      onDirty(true);
-    };
+  const change = (fields: Draft) => {
+    setDraft((was) => ({ ...was, ...fields }));
+    setTouched(true);
+    onDirty(true);
+  };
 
   function chooseLevel(next: AccessLevel) {
     // A preset shows what it holds; Custom starts from what the person has now.
-    if (next !== 'custom') setPermissions([...PRESETS[next]]);
-    setLevel(next);
+    change({ level: next, permissions: next === 'custom' ? permissions : PRESETS[next] });
     // A level shows its defaults for every feature, as the box will hold them.
     setChosenFeatures({});
     setFeaturesFromPreset(true);
-    setTouched(true);
-    onDirty(true);
   }
 
   async function act(run: () => Promise<void>) {
@@ -318,14 +324,11 @@ export function UserPanel({
       setLowering(true);
       return;
     }
-    const shared = {
+    const fields = {
       name: name.trim(),
       email: email.trim() === '' ? null : email.trim(),
-      level,
-      ...(level === 'custom' ? { permissions } : {}),
-      ...(level === 'full' ? {} : { viewScope }),
-      ...(level !== 'full' && mayEdit ? { editScope } : {}),
     };
+    const access = { level, ...(level === 'custom' ? { permissions: [...permissions] } : {}) };
     // A level picked here: every feature follows it but those picked after it (null clears a level
     // chosen before). Else only the levels picked here change.
     const pickedFeatures: Record<string, FeatureLevel | null> =
@@ -340,9 +343,11 @@ export function UserPanel({
     void act(async () => {
       if (user === null) {
         const request: NewUserRequest = {
-          ...shared,
+          ...fields,
+          ...access,
           ...(level === 'full' ? {} : { features: chosenFeatures }),
           viewScope: level === 'full' ? ALL : viewScope,
+          ...(level !== 'full' && mayEdit ? { editScope } : {}),
           ...(how === 'password' ? { password: typedPassword } : {}),
         };
         if (password.current) password.current.value = '';
@@ -352,7 +357,22 @@ export function UserPanel({
         if (created.invite) onInvite(created.invite, created.user.name, created.user.email);
         onClose();
       } else {
-        const request: UpdateUserRequest = { ...shared, ...withFeatures };
+        // An administrator has no cameras of their own: one who is lowered gets those shown here.
+        const lowered = user.level === 'full' && level !== 'full';
+        const couldEdit = heldBy(user.level, user.permissions).includes('editDeviceSettings');
+        const request: UpdateUserRequest = {
+          ...(draft.name === undefined ? {} : { name: fields.name }),
+          ...(draft.email === undefined ? {} : { email: fields.email }),
+          // Permissions are the custom level's: the server takes them with it.
+          ...(draft.level === undefined && draft.permissions === undefined ? {} : access),
+          ...(level !== 'full' && (lowered || draft.viewScope !== undefined) ? { viewScope } : {}),
+          ...(level !== 'full' &&
+          mayEdit &&
+          (lowered || !couldEdit || draft.editScope !== undefined)
+            ? { editScope }
+            : {}),
+          ...withFeatures,
+        };
         onChanged(await api.updateUser(user.id, request));
         onDirty(false);
         onClose();
@@ -415,7 +435,7 @@ export function UserPanel({
             value={name}
             error={failures.name}
             onChange={(event) => {
-              touch(setName)(event.target.value);
+              change({ name: event.target.value });
             }}
           />
           <TextInput
@@ -426,7 +446,7 @@ export function UserPanel({
             value={email}
             error={failures.email}
             onChange={(event) => {
-              touch(setEmail)(event.target.value);
+              change({ email: event.target.value });
             }}
           />
           <div className={styles.group} role="group" aria-label="Level">
@@ -444,7 +464,12 @@ export function UserPanel({
           {level === 'custom' && (
             <div className={styles.group}>
               <span className={styles.fieldLabel}>Permissions</span>
-              <PermissionTree value={permissions} onChange={touch(setPermissions)} />
+              <PermissionTree
+                value={permissions}
+                onChange={(next) => {
+                  change({ permissions: next });
+                }}
+              />
               {failures.permissions && (
                 <p role="alert" className={styles.danger}>
                   {failures.permissions}
@@ -464,19 +489,25 @@ export function UserPanel({
           />
           {level !== 'full' && (
             <ScopeField
-              key={`view-${level}`}
+              // The field keeps its own All, All except or Only: another scope from the server starts it anew.
+              key={`view-${level}-${JSON.stringify(user?.viewScope)}`}
               label="Cameras they may watch"
               value={viewScope}
-              onChange={touch(setViewScope)}
+              onChange={(next) => {
+                change({ viewScope: next });
+              }}
               cameras={cameras}
               emptyOnlyNote="No camera is chosen, so they will see nothing."
             />
           )}
           {level !== 'full' && mayEdit && (
             <ScopeField
+              key={`edit-${JSON.stringify(user?.editScope)}`}
               label="Cameras they may change"
               value={editScope}
-              onChange={touch(setEditScope)}
+              onChange={(next) => {
+                change({ editScope: next });
+              }}
               cameras={cameras}
               emptyOnlyNote="No camera is chosen, so they can change none."
             />
