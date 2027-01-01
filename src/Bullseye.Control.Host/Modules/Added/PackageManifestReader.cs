@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules.Added;
@@ -9,11 +8,16 @@ namespace Bullseye.Control.Host.Modules.Added;
 
 /// <summary>
 /// Reads the manifest an added module sends. The text comes from a program Bullseye does not know, so nothing in it throws: it is read
-/// whole, or refused with every mistake at once, each under the field it is in (<c>events[0].icon</c>, or <c>$</c> for the whole text).
+/// whole, or refused with every mistake at once, each under the field it is in (<c>events[0].icon</c>, or <c>$</c> for the whole text). The
+/// answer stays small whatever is sent: at most 50 mistakes, and the name of a field is cut and shows nothing hidden.
 /// </summary>
 public static class PackageManifestReader
 {
     private const int MaxBytes = 64 * 1024;
+
+    private const int MostErrors = 50;
+
+    private const int LongestPath = 120;
 
     private const string Whole = "$";
 
@@ -47,19 +51,19 @@ public static class PackageManifestReader
                 return (null, errors);
             }
 
-            errors.AddRange(Schema.Problems(root).Select(problem => new FieldError(FieldOf(problem.Path), problem.Message)));
+            errors.AddRange(Schema.Problems(root, MostErrors).Select(problem => new FieldError(FieldOf(problem.Path), problem.Message)));
 
             // What a schema cannot say. A field the schema refused already has its error.
             HashSet<string> refused = [.. errors.Select(error => error.Path)];
-            errors.AddRange(BeyondTheSchema(root, builtinIds, refused).Where(error => !refused.Contains(error.Path)));
+            errors.AddRange(BeyondTheSchema(root, builtinIds, refused).Where(error => !refused.Contains(error.Path)).Take(MostErrors - errors.Count));
             return errors.Count > 0 ? (null, errors) : (ManifestOf(root), errors);
         }
     }
 
     /// <summary>
     /// The fields written twice, whose meaning would depend on who reads them, and the strings that are JSON and no text (half a surrogate
-    /// pair), which throw when they are read. Everything after may read any string. A path is put together only for an error: a long name over a
-    /// long list would otherwise be copied once for each item.
+    /// pair), which throw when they are read. Everything after may read any string. A path is put together only for an error, and the walk ends with
+    /// the last one there is room for: a long name over a long list would otherwise be copied once for each item.
     /// </summary>
     private static void CheckReadable(JsonElement value, Func<string> path, List<FieldError> errors)
     {
@@ -69,6 +73,11 @@ public static class PackageManifestReader
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (JsonProperty property in value.EnumerateObject())
                 {
+                    if (errors.Count >= MostErrors)
+                    {
+                        return;
+                    }
+
                     if (TextOf(() => property.Name) is not { } name)
                     {
                         errors.Add(new(FieldOf(path()), "A field's name is not readable text."));
@@ -77,10 +86,10 @@ public static class PackageManifestReader
 
                     if (!seen.Add(name))
                     {
-                        errors.Add(new(FieldOf($"{path()}.{name}"), "The field is written twice."));
+                        errors.Add(new(FieldOf(ManifestSchema.Under(path(), name)), "The field is written twice."));
                     }
 
-                    CheckReadable(property.Value, () => $"{path()}.{name}", errors);
+                    CheckReadable(property.Value, () => ManifestSchema.Under(path(), name), errors);
                 }
 
                 break;
@@ -88,6 +97,11 @@ public static class PackageManifestReader
                 int i = 0;
                 foreach (JsonElement item in value.EnumerateArray())
                 {
+                    if (errors.Count >= MostErrors)
+                    {
+                        return;
+                    }
+
                     int at = i++;
                     CheckReadable(item, () => string.Create(CultureInfo.InvariantCulture, $"{path()}[{at}]"), errors);
                 }
@@ -113,8 +127,8 @@ public static class PackageManifestReader
         }
     }
 
-    /// <summary>A schema's path as the API names fields: without the root.</summary>
-    private static string FieldOf(string path) => path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path;
+    /// <summary>A schema's path as the API names fields: without the root, and fit to be shown.</summary>
+    private static string FieldOf(string path) => PlainWords.Shown(path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path, LongestPath);
 
     /// <summary>Asked of a manifest of any shape, so that its other mistakes are told beside a wrong shape: a part that is not there, or a list refused as a whole, is passed over.</summary>
     private static IEnumerable<FieldError> BeyondTheSchema(JsonElement root, IReadOnlySet<string> builtinIds, HashSet<string> refused)
@@ -129,17 +143,34 @@ public static class PackageManifestReader
             yield return NotPlain("author");
         }
 
-        IEnumerable<FieldError> lists = (refused.Contains("rights") ? [] : Rights(root)).Concat(refused.Contains("events") ? [] : Events(root));
-        foreach (FieldError error in Words(root, "name").Concat(lists))
+        IEnumerable<FieldError> lists = (refused.Contains("rights") ? [] : Rights(root)).Concat(refused.Contains("events") ? [] : Events(root, refused));
+        foreach (FieldError error in Words(root, "name", refused).Concat(lists))
         {
             yield return error;
         }
     }
 
-    private static IEnumerable<FieldError> Words(JsonElement parent, string path) =>
-        Part(parent, "name") is { ValueKind: JsonValueKind.Object } words
-            ? words.EnumerateObject().Where(each => !IsPlain(each.Value)).Select(each => NotPlain($"{path}.{each.Name}"))
-            : [];
+    private static IEnumerable<FieldError> Words(JsonElement parent, string path, HashSet<string> refused)
+    {
+        if (refused.Contains(path) || Part(parent, "name") is not { ValueKind: JsonValueKind.Object } words)
+        {
+            yield break;
+        }
+
+        var languages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonProperty each in words.EnumerateObject())
+        {
+            string field = FieldOf(ManifestSchema.Under(path, each.Name));
+            if (!languages.Add(each.Name))
+            {
+                yield return new(field, "The language is written twice.");
+            }
+            else if (!IsPlain(each.Value))
+            {
+                yield return NotPlain(field);
+            }
+        }
+    }
 
     private static IEnumerable<FieldError> Rights(JsonElement root)
     {
@@ -165,7 +196,7 @@ public static class PackageManifestReader
             : ModuleRightRules.NamesOf(ModuleRightRules.All)
                 .First(other => ModuleRightRules.TryParse([other], out TokenRights with) && ModuleRightRules.IsClosed(right | with));
 
-    private static IEnumerable<FieldError> Events(JsonElement root)
+    private static IEnumerable<FieldError> Events(JsonElement root, HashSet<string> refused)
     {
         if (Part(root, "events") is not { ValueKind: JsonValueKind.Array } events)
         {
@@ -182,7 +213,7 @@ public static class PackageManifestReader
                 yield return new($"{path}.kind", "An earlier event has this kind.");
             }
 
-            foreach (FieldError error in Words(each, $"{path}.name"))
+            foreach (FieldError error in Words(each, $"{path}.name", refused))
             {
                 yield return error;
             }
@@ -190,24 +221,10 @@ public static class PackageManifestReader
     }
 
     private static FieldError NotPlain(string path) =>
-        new(path, "Use plain text: no markup, no line breaks, and no hidden characters.");
+        new(path, "Use plain text: no markup, no line breaks, no hidden characters, and no space at either end.");
 
-    /// <summary>
-    /// True for text that reads as what it is wherever it is shown: no angle bracket, no control character or line break, and none of the
-    /// hidden format characters, the marks that turn the direction of writing among them. What is no string is the schema's to refuse.
-    /// </summary>
-    private static bool IsPlain(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            return true;
-        }
-
-        string text = value.GetString()!;
-        return !string.IsNullOrWhiteSpace(text)
-            && text.EnumerateRunes().All(letter => letter.Value is not ('<' or '>') && Rune.GetUnicodeCategory(letter)
-                is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator));
-    }
+    /// <summary>What is no string is the schema's to refuse.</summary>
+    private static bool IsPlain(JsonElement value) => value.ValueKind != JsonValueKind.String || PlainWords.IsName(value.GetString()!);
 
     private static JsonElement? Part(JsonElement parent, string name) =>
         parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out JsonElement part) ? part : null;

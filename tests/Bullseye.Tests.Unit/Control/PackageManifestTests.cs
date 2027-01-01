@@ -354,20 +354,22 @@ public class PackageManifestTests
         int refused = 0;
         for (int i = 0; i < 1_500; i++)
         {
-            string text = Example;
-            for (int change = random.Next(3); change >= 0; change--)
+            JsonObject tree = Parsed();
+            string[] values = [.. Enumerable.Range(0, random.Next(1, 4)).Select(_ => odd[random.Next(odd.Length)])];
+            for (int change = 0; change < values.Length; change++)
             {
-                // Between two marks of JSON a value is put in the place of what was there, so that much of it still parses.
-                int from = text.IndexOfAny([':', ',', '[', '{'], random.Next(text.Length));
-                int to = from < 0 ? -1 : text.IndexOfAny([',', ']', '}'], from + 1);
-                if (to > 0)
-                {
-                    text = text[..(from + 1)] + odd[random.Next(odd.Length)] + (random.Next(8) == 0 ? ":" + odd[random.Next(odd.Length)] : string.Empty) + text[to..];
-                }
+                Put(tree, $"@{change}", random);
+            }
+
+            // The values go in as text, since a tree can hold neither a field written twice nor half a character.
+            string text = tree.ToJsonString();
+            for (int change = 0; change < values.Length; change++)
+            {
+                text = text.Replace($"\"@{change}\"", values[change], StringComparison.Ordinal);
             }
 
             byte[] bytes = Encoding.UTF8.GetBytes(text);
-            for (int flips = random.Next(4) == 0 ? random.Next(1, 4) : 0; flips > 0; flips--)
+            for (int flips = random.Next(8) == 0 ? random.Next(1, 4) : 0; flips > 0; flips--)
             {
                 bytes[random.Next(bytes.Length)] = (byte)random.Next(256);
             }
@@ -382,8 +384,8 @@ public class PackageManifestTests
             refused += errors.Any(error => error.Path != "$") ? 1 : 0;
         }
 
-        // Guards the test itself: enough of it must get past the parser.
-        Assert.True(refused > 300, $"only {refused} were refused by a field, {read} read");
+        // Guards the test itself: most of it must get past the parser.
+        Assert.True(refused > 750, $"only {refused} were refused by a field, {read} read");
     }
 
     [Fact]
@@ -540,6 +542,35 @@ public class PackageManifestTests
     private static JsonObject Parsed() => (JsonObject)JsonNode.Parse(Example)!;
 
     private static JsonArray Kinds(int count) => [.. Enumerable.Range(0, count).Select(i => Kind($"kind_{i}"))];
+
+    /// <summary>Puts a value somewhere in the tree: in the place of one that is there, or beside it under a new name.</summary>
+    private static void Put(JsonNode at, string value, Random random)
+    {
+        if (at is JsonArray { Count: > 0 } list)
+        {
+            int i = random.Next(list.Count);
+            if (list[i] is JsonObject or JsonArray && random.Next(3) > 0)
+            {
+                Put(list[i]!, value, random);
+            }
+            else
+            {
+                list[i] = value;
+            }
+        }
+        else if (at is JsonObject { Count: > 0 } fields)
+        {
+            string name = fields.ElementAt(random.Next(fields.Count)).Key;
+            if (fields[name] is JsonObject or JsonArray && random.Next(3) > 0)
+            {
+                Put(fields[name]!, value, random);
+            }
+            else
+            {
+                fields[random.Next(4) == 0 ? name + "x" : name] = value;
+            }
+        }
+    }
 
     private static JsonObject Languages(int count, string words = "Door")
     {

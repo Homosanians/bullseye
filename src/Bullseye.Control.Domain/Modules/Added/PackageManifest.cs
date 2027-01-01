@@ -5,7 +5,7 @@ namespace Bullseye.Control.Domain.Modules.Added;
 /// <summary>
 /// What a module that is not part of Bullseye says of itself in its <c>module.json</c>. It is not a <see cref="ModuleManifest"/>, most of
 /// which names code inside Bullseye: this holds only what such a module may say. The form is
-/// <c>src/Bullseye.Contracts/module-package.schema.json</c>.
+/// <c>src/Bullseye.Contracts/module-package.schema.json</c>. Equal when every word, right and event is, the events in their order.
 /// </summary>
 /// <param name="Id">The module's id, no built-in module's. Two added modules may share one, so nothing is kept under it (<see cref="ModuleSource"/>).</param>
 /// <param name="Version">Its version, major.minor.patch.</param>
@@ -13,7 +13,25 @@ namespace Bullseye.Control.Domain.Modules.Added;
 /// <param name="Author">Who made it, by its own word.</param>
 /// <param name="Rights">What it asks for, a closed set (<see cref="ModuleRightRules.IsClosed"/>). It has what a person allowed, not this.</param>
 /// <param name="Events">The kinds of events it sends, each kind once.</param>
-public sealed record PackageManifest(string Id, string Version, ModuleWords Name, string Author, TokenRights Rights, IReadOnlyList<PackageEvent> Events);
+public sealed record PackageManifest(string Id, string Version, ModuleWords Name, string Author, TokenRights Rights, IReadOnlyList<PackageEvent> Events)
+{
+    public bool Equals(PackageManifest? other) =>
+        other is not null
+        && (Id, Version, Name, Author, Rights) == (other.Id, other.Version, other.Name, other.Author, other.Rights)
+        && Events.SequenceEqual(other.Events);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add((Id, Version, Name, Author, Rights));
+        foreach (PackageEvent each in Events)
+        {
+            hash.Add(each);
+        }
+
+        return hash.ToHashCode();
+    }
+}
 
 /// <summary>One kind of event a module sends.</summary>
 /// <param name="Kind">The kind as the module sends it.</param>
