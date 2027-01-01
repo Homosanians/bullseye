@@ -472,7 +472,7 @@ test.each([
     expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
     // A laptop that wakes before its network does.
     refuse = true;
-    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(30_000);
     await waitFor(() => {
       expect(screen.queryByRole('link', { name: LINK })).toBeNull();
     });
@@ -488,7 +488,8 @@ test.each([
 
 test('an older server, which does not say what cannot reach me, leaves the page standing', async () => {
   const { api } = server();
-  const { unreachable: _, ...older } = await api.getDelivery();
+  const older = { ...(await api.getDelivery()) };
+  delete older.unreachable;
   show(
     createApiClient({
       fetch: server({ 'GET notifications/delivery': () => Response.json(older) }).fetch,
