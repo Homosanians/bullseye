@@ -1,4 +1,5 @@
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
@@ -1413,8 +1414,9 @@ function CustomModelDialog({
         </div>
       )}
       <ModalActions>
+        {/* Keyed: the next step's buttons are others, so the focus of a pressed Download is not Add to the library's. */}
         {uploaded === null ? (
-          <>
+          <Fragment key="fetch">
             <Button type="button" block onClick={onClose}>
               {t('modelLibrary.cancel')}
             </Button>
@@ -1480,9 +1482,9 @@ function CustomModelDialog({
                   ? t('modelLibrary.upload')
                   : t('modelLibrary.download')}
             </Button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="test">
             <Button
               type="button"
               block
@@ -1512,7 +1514,7 @@ function CustomModelDialog({
             >
               {t('modelLibrary.confirm')}
             </Button>
-          </>
+          </Fragment>
         )}
       </ModalActions>
       {failures.announcer}

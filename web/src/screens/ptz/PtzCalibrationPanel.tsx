@@ -119,6 +119,8 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   const body = useRef<HTMLDivElement>(null);
   /** The step whose button had the focus last: a new step moves it on. */
   const focused = useRef<string | null>(null);
+  /** The button of the step that had the focus last: a refused request gives it back to the one that was pressed. */
+  const pressed = useRef<HTMLButtonElement | null>(null);
   const key =
     phase.kind === 'choose' ||
     phase.kind === 'starting' ||
@@ -126,11 +128,23 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
     phase.kind === 'failed'
       ? phase.kind
       : `${phase.kind}:${phase.axis}${phase.kind === 'mark' && phase.at !== null ? ':marked' : ''}`;
-  // The focus goes to the button of each step as it comes, and back to it when it fell to the page (a button turned pending).
+  // The focus goes to the button of each step as it comes. While a request is on its way the buttons are off and the guide
+  // itself holds it, never Cancel, which the next Enter would press; then it goes back to the button.
   useEffect(() => {
     const now = document.activeElement;
-    if (focused.current === key && now !== null && now !== document.body) return;
-    const button = body.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const nowhere = now === null || now === document.body;
+    const held = now === root.current;
+    if (pending) {
+      const off = now instanceof HTMLButtonElement && now.disabled && root.current?.contains(now);
+      if (nowhere || off === true) root.current?.focus();
+      return;
+    }
+    if (focused.current === key && !nowhere && !held) return;
+    const same = focused.current === key && body.current?.contains(pressed.current) === true;
+    const button =
+      same && pressed.current?.disabled === false
+        ? pressed.current
+        : body.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     if (button) {
       button.focus();
       focused.current = key;
@@ -161,7 +175,13 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
           </button>
         )}
       </div>
-      <div ref={body} className={styles.ptzPresets}>
+      <div
+        ref={body}
+        className={styles.ptzPresets}
+        onFocus={({ target }) => {
+          if (target instanceof HTMLButtonElement) pressed.current = target;
+        }}
+      >
         <p className={styles.ptzCalibrationStep} aria-live="polite">
           {stepText(phase, calibration.swapped, automatic)}
         </p>

@@ -76,6 +76,7 @@ export interface FocusTrapOptions {
    * else the first focusable element that is not marked `data-trap-skip` (a close button);
    * `container`: the container itself. When the layer's content changes (a dialog's next step) and
    * the focused element went with it (the focus fell to `<body>`), the focus moves in again the same way.
+   * A focused control that is only switched off leaves it to the container, and has it again once it is on.
    */
   initialFocus?: 'content' | 'container';
 }
@@ -140,19 +141,45 @@ export function useFocusTrap(
     const onFocusOut = (event: globalThis.FocusEvent) => {
       goingTo = event.relatedTarget;
     };
-    const onFocusIn = () => {
+    // The control that had the focus last, and the same one while the layer holds the focus for it.
+    let last: HTMLElement | null = null;
+    let heldFor: HTMLElement | null = null;
+    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
       goingTo = null;
+      if (target === element) return;
+      heldFor = null;
+      last = target instanceof HTMLElement && element.contains(target) ? target : null;
     };
     element.addEventListener('focusout', onFocusOut);
     document.addEventListener('focusin', onFocusIn);
 
     // A step that replaces the focused control (a dialog's next page) drops the focus to <body>: it
-    // comes back in, never left behind the dialog.
+    // comes back in, never left behind the dialog. A control that is switched off, often by its own
+    // press, loses it too, in some browsers at once and in others later: the layer itself holds it
+    // until the control is on again, as the next Enter would press whatever else had it.
     const bringBack = () => {
       if (open[open.length - 1] !== self) return;
-      // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
       const active = document.activeElement;
-      if (active !== null && active !== document.body) return;
+      const nowhere = active === null || active === document.body;
+      if (heldFor !== null && (nowhere || active === element)) {
+        const control = heldFor;
+        if (element.contains(control) && control.matches(':disabled')) {
+          if (nowhere) element.focus({ preventScroll: true });
+          return;
+        }
+        heldFor = null;
+        if (element.contains(control)) control.focus({ preventScroll: true });
+        else focusIn();
+        return;
+      }
+      // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
+      const off = active === last && last !== null && last.matches(':disabled');
+      if (!nowhere && !off) return;
+      if (last !== null && element.contains(last) && last.matches(':disabled')) {
+        heldFor = last;
+        element.focus({ preventScroll: true });
+        return;
+      }
       if (goingTo !== null) {
         // Looked at again once it has had the time to arrive.
         goingTo = null;
@@ -163,7 +190,12 @@ export function useFocusTrap(
       focusIn();
     };
     const watch = typeof MutationObserver === 'function' ? new MutationObserver(bringBack) : null;
-    watch?.observe(element, { childList: true, subtree: true });
+    watch?.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled'],
+    });
 
     function onKeyDown(event: KeyboardEvent) {
       if (!element || open[open.length - 1] !== self) return;
