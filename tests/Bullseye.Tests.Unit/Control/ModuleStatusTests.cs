@@ -14,21 +14,24 @@ public sealed class ModuleStatusTests
         new ModuleKeyFacts("ann", "Ann", default, null, null), default, "Ann", null, null, 0, ModuleStage.Live);
 
     [Theory]
-    [InlineData(false, true, true, true, true, "developer_mode_off")]
-    [InlineData(true, false, true, false, false, "waiting")]
-    [InlineData(true, false, true, true, false, "asking")]
-    [InlineData(true, false, false, true, false, "asking")]
-    [InlineData(true, false, true, true, true, "broken")]
-    [InlineData(true, true, false, true, true, "off")]
-    [InlineData(true, true, true, true, true, "broken")]
-    [InlineData(true, true, true, true, false, "asking_more")]
-    [InlineData(true, true, true, false, false, "not_connected")]
-    public void The_first_thing_to_do_is_the_one_that_is_told(bool developerMode, bool allowed, bool on, bool asks, bool mistakes, string status) =>
-        Assert.Equal(status, ModuleStatuses.NameOf(ModuleStatuses.Of(Module(allowed, on, asks), developerMode, mistakes)));
+    [InlineData(false, true, true, true, true, true, "developer_mode_off")]
+    [InlineData(true, false, true, false, false, true, "waiting")]
+    [InlineData(true, false, true, true, false, true, "asking")]
+    [InlineData(true, false, false, true, false, true, "asking")]
+    [InlineData(true, false, true, true, true, true, "broken")]
+    [InlineData(true, true, false, true, true, true, "off")]
+    [InlineData(true, true, true, true, true, true, "broken")]
+    [InlineData(true, true, true, true, false, true, "asking_more")]
+    [InlineData(true, true, true, false, false, true, "connected")]
+    [InlineData(true, true, true, false, false, false, "not_connected")]
+    public void The_first_thing_to_do_is_the_one_that_is_told(bool developerMode, bool allowed, bool on, bool asks, bool mistakes, bool connected, string status) =>
+        Assert.Equal(status, ModuleStatuses.NameOf(ModuleStatuses.Of(Module(allowed, on, asks), developerMode, mistakes, connected)));
 
-    [Fact]
-    public void A_request_that_was_answered_with_Not_now_is_not_told_as_one() =>
-        Assert.Equal(ModuleStatus.NotConnected, ModuleStatuses.Of(Module(true, true, true, refused: true), developerMode: true, hasMistakes: false));
+    [Theory]
+    [InlineData(true, ModuleStatus.Connected)]
+    [InlineData(false, ModuleStatus.NotConnected)]
+    public void A_request_that_was_answered_with_Not_now_is_not_told_as_one(bool connected, ModuleStatus status) =>
+        Assert.Equal(status, ModuleStatuses.Of(Module(true, true, true, refused: true), developerMode: true, hasMistakes: false, isConnected: connected));
 
     [Fact]
     public void Each_status_has_a_name_of_its_own() =>

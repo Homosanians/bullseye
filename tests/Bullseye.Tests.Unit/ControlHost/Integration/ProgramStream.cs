@@ -19,14 +19,16 @@ internal sealed class ProgramStream : IDisposable
     /// <summary>Every message received, as it came.</summary>
     public List<string> Received { get; } = [];
 
-    private static Uri AddressOf(string? after) =>
-        new($"ws://bullseye.test/{IntegrationWorld.Root}/events/stream{(after is null ? string.Empty : "?after=" + after)}");
+    private static string PathOf(string? after) => $"{IntegrationWorld.Root}/events/stream{(after is null ? string.Empty : "?after=" + after)}";
 
-    public static async Task<ProgramStream> OpenAsync(IntegrationWorld world, string key, string? after = null)
+    public static Task<ProgramStream> OpenAsync(IntegrationWorld world, string key, string? after = null) => OpenAtAsync(world, key, PathOf(after));
+
+    /// <summary>A socket of another address for programs.</summary>
+    public static async Task<ProgramStream> OpenAtAsync(IntegrationWorld world, string key, string path)
     {
         WebSocketClient client = world.Host.Server.CreateWebSocketClient();
         client.ConfigureRequest = request => request.Headers.Authorization = "Bearer " + key;
-        return new ProgramStream(await client.ConnectAsync(AddressOf(after), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+        return new ProgramStream(await client.ConnectAsync(new Uri("ws://bullseye.test/" + path), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
     /// <summary>The answer to a program whose stream is refused: a socket's client is told no more than the status.</summary>
@@ -34,9 +36,13 @@ internal sealed class ProgramStream : IDisposable
         RefusedAsync(world.Host.Server, key, after);
 
     /// <inheritdoc cref="RefusedAsync(IntegrationWorld, string, string?)"/>
-    public static async Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAsync(TestServer server, string key, string? after = null)
+    public static Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAsync(TestServer server, string key, string? after = null) =>
+        RefusedAtAsync(server, key, PathOf(after));
+
+    /// <inheritdoc cref="RefusedAsync(IntegrationWorld, string, string?)"/>
+    public static async Task<(HttpStatusCode Status, string? RetryAfter, string Body)> RefusedAtAsync(TestServer server, string key, string path)
     {
-        Uri address = AddressOf(after);
+        var address = new Uri("ws://bullseye.test/" + path);
         HttpContext answered = await server.SendAsync(context =>
         {
             context.Request.Method = "GET";

@@ -42,7 +42,7 @@ public static class ModuleStatuses
     /// program is connected, sends too much or needs another key is not in the record.
     /// </summary>
     /// <param name="hasMistakes">Whether the last manifest its program sent had mistakes, or was another module's.</param>
-    public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes)
+    public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes, bool isConnected)
     {
         ArgumentNullException.ThrowIfNull(module);
         return !developerMode ? ModuleStatus.DeveloperModeOff

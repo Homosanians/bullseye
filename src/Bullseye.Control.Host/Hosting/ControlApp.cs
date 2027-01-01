@@ -1481,6 +1481,10 @@ public static class ControlApp
                 registry.All.Select(module => module.Id).Concat(registry.Failed.Select(module => module.Id)).ToHashSet(StringComparer.Ordinal),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
         });
+        builder.Services.AddSingleton<Modules.Added.ModulePresence>();
+        builder.Services.AddSingleton<Modules.Added.ModuleStates>();
+        builder.Services.AddSingleton<Modules.Added.ModuleChannel>();
+        builder.Services.AddKeyedSingleton(Modules.Added.ModuleChannel.PingKey, Modules.Added.ModuleChannel.Ping);
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 

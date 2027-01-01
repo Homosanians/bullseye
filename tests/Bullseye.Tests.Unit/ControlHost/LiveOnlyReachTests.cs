@@ -155,7 +155,9 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
 
             // A program's socket states what its token needs instead: no session opens it.
             Assert.Equal(get.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>(), twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>());
-            Assert.True(twin.Metadata.GetMetadata<Access.ActionMetadata>() is not null || twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is not null);
+            TokenGate.ModuleRouteMetadata? forModules = twin.Metadata.GetMetadata<TokenGate.ModuleRouteMetadata>();
+            Assert.Equal(get.Metadata.GetMetadata<TokenGate.ModuleRouteMetadata>(), forModules);
+            Assert.True(forModules is not null || twin.Metadata.GetMetadata<Access.ActionMetadata>() is not null || twin.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>()?.Action is not null);
         }
     }
 

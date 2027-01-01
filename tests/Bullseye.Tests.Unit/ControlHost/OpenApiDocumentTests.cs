@@ -272,7 +272,12 @@ public class OpenApiDocumentTests
     {
         JsonNode preview = await PreviewDocumentAsync();
 
-        Assert.Equal(["GET api/integration/preview/module/state", "PUT api/integration/preview/module/manifest"], Operations(preview).Select(operation => operation.Route).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["GET api/integration/preview/module/channel", "GET api/integration/preview/module/state", "PUT api/integration/preview/module/manifest"],
+            Operations(preview).Select(operation => operation.Route).Order(StringComparer.Ordinal));
+        string channel = (string)preview["paths"]!["/api/integration/preview/module/channel"]!["get"]!["description"]!;
+        Assert.All(["4401", "4409", "`ModuleChannelMessage`"], told => Assert.Contains(told, channel, StringComparison.Ordinal));
+        Assert.Equal(["type"], preview["components"]!["schemas"]!["ModuleChannelMessage"]!["required"]!.AsArray().Select(name => (string)name!));
         Assert.Equal("preview", (string?)preview["info"]!["version"]);
         Assert.Contains("may still change", (string?)preview["info"]!["description"], StringComparison.Ordinal);
         Assert.All(Operations(preview), operation =>

@@ -80,7 +80,7 @@ public static class ModuleAddresses
         IReadOnlyList<string> waiting = ModuleRightRules.NamesOf((module.Asked?.Rights ?? TokenRights.None) & ~rights);
         bool isRefused = module.Allowed && module.RefusedRevision == module.Revision;
         return new ModuleState(
-            ModuleStatuses.NameOf(ModuleStatuses.Of(module, look.DeveloperMode, look.Mistakes.Count > 0)),
+            ModuleStatuses.NameOf(ModuleStatuses.Of(module, look.DeveloperMode, look.Mistakes.Count > 0, isConnected: false)),
             ModuleRefusals.StandingOf(look.DeveloperMode, module.Allowed, module.On),
             ModuleRightRules.NamesOf(rights),
             isRefused ? [] : waiting,

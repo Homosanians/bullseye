@@ -13,7 +13,7 @@ namespace Bullseye.Tests.Unit.ControlHost.Modules;
 /// <summary>An <see cref="IntegrationWorld"/> with developer mode on, and what a module's program sends and reads there.</summary>
 internal sealed partial class ModuleWorld : IAsyncDisposable
 {
-    public const string Root = "api/integration/preview/module", Manifest = Root + "/manifest", State = Root + "/state";
+    public const string Root = "api/integration/preview/module", Manifest = Root + "/manifest", State = Root + "/state", Channel = Root + "/channel";
 
     private ModuleWorld(IntegrationWorld world) => World = world;
 
@@ -45,6 +45,8 @@ internal sealed partial class ModuleWorld : IAsyncDisposable
         Allow(number, cameras is { Length: > 0 } ? cameras : null);
         return (number, program);
     }
+
+    public static string KeyOf(HttpClient program) => program.DefaultRequestHeaders.Authorization!.Parameter!;
 
     public void Allow(long number, IReadOnlyList<string>? cameras = null) =>
         Assert.Equal(AllowOutcome.Done, Modules.Allow(number, Find(number).Revision, cameras, World.Admin));

@@ -284,8 +284,7 @@ public sealed class ModuleAddressesTests
             }
         }
 
-        // The channel is no route of the host yet.
-        Assert.Equal([$"GET {State}", $"PUT {Manifest}"], answered.Order(StringComparer.Ordinal));
+        Assert.Equal([$"GET {Channel}", $"GET {State}", $"PUT {Manifest}"], answered.Order(StringComparer.Ordinal));
         Assert.True(routes.Length > answered.Count);
     }
 
