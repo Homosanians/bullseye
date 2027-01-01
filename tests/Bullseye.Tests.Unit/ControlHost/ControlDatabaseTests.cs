@@ -791,6 +791,46 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'mode_tokens';"));
     }
 
+    [Fact]
+    public void A_file_of_version_41_gains_the_added_modules_with_its_tokens_and_filters_as_they_were()
+    {
+        const string Tokens = """
+            SELECT group_concat(id || '|' || name || '|' || hash || '|' || rights || '|' || IFNULL(cameras, '-') || '|' || created_by || '|' || created_by_name || '|' || created
+                || '|' || IFNULL(expires, '-') || '|' || IFNULL(last_used, '-') || '|' || IFNULL(revoked, '-') || '|' || IFNULL(replaced_by, '-'), char(10))
+            FROM (SELECT * FROM access_tokens ORDER BY id);
+            """;
+        const string Filters = """
+            SELECT group_concat(id || '|' || name || '|' || visibility || '|' || IFNULL(built_in, '-') || '|' || IFNULL(module, '-') || '|' || conditions || '|' || revision || '|' || created_ms
+                || '|' || updated_ms, char(10)) FROM (SELECT * FROM filters ORDER BY id);
+            """;
+        string tokens, filters;
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(41)]))
+        {
+            Run(old, $"""
+                INSERT INTO access_tokens (id, name, hash, rights, cameras, created_by, created_by_name, created, expires, last_used, revoked, replaced_by) VALUES
+                ('t-all', 'Door keypad', '{HashOf("all")}', 24, NULL, 'u1', 'Ann', '2026-12-24T08:00:00.0000000+00:00', NULL, NULL, NULL, NULL),
+                ('t-none', 'Hall panel', '{HashOf("none")}', 1, '[]', 'u1', 'Ann', '2026-12-25T08:00:00.0000000+00:00', '2027-12-25T08:00:00.0000000+00:00', '2026-12-26T08:00:00.0000000+00:00', NULL, 't-all'),
+                ('t-gone', 'Old panel', '{HashOf("gone")}', 3, '["dune"]', 'u2', 'Ben', '2026-12-23T08:00:00.0000000+00:00', NULL, NULL, '2026-12-24T07:00:00.0000000+00:00', NULL);
+                """);
+            Run(old, """
+                INSERT INTO filters (id, name, owner_user_id, visibility, module, conditions, revision, created_by, created_ms, updated_ms) VALUES
+                ('f-night', 'Night visitors', NULL, 'public', NULL, '{"version":1,"all":[]}', 4, 'u1', 1, 2), ('f-plate', 'Known', NULL, 'public', 'plates', '{"version":1,"all":[]}', 1, NULL, 3, 3);
+                """);
+            tokens = Scalar(old, Tokens)!;
+            filters = Scalar(old, Filters)!;
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(42, ControlDatabase.SchemaVersion);
+        Assert.Equal("42", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(3, tokens.Split('\n').Length);
+        Assert.Contains("f-night|Night visitors", filters, StringComparison.Ordinal);
+        Assert.Equal(tokens, Scalar(database, Tokens));
+        Assert.Equal(filters, Scalar(database, Filters));
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM added_modules;"));
+    }
+
     [Theory]
     [InlineData(40)]
     [InlineData(33)]
