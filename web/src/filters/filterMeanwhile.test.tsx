@@ -194,6 +194,23 @@ test('Save tells of a version saved elsewhere before it writes over it, and the 
   expect(screen.queryByText(CHANGED)).toBeNull();
 });
 
+test('a version saved elsewhere that is the same as mine needs no word, and is not written again', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  const theirs = await api.updateFilter(filter.id, {
+    name: 'At night',
+    conditions: objects('vehicle', 'person'),
+  });
+  await user.click(save());
+  await waitFor(() => {
+    expect(save()).toBeDisabled();
+  });
+  expect(screen.queryByText(CHANGED)).toBeNull();
+  expect(await api.getFilter(filter.id)).toEqual(theirs);
+});
+
 test('what I change while my own Save is on its way stays, and is no change from elsewhere', async () => {
   const api = server();
   const filter = await made(api);

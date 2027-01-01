@@ -558,20 +558,24 @@ export function FilterEditor({
         // Read first, as the server takes the last Save whatever was saved before it. Unread, the
         // Save itself says why.
         const now = await api.getFilter(filter.id).catch(() => null);
-        if (now !== null && versionOf(now) !== versionOf(filter) && changes(held, now)) {
-          setAnswered(now);
+        const newer = now !== null && versionOf(now) !== versionOf(filter) ? now : null;
+        if (newer !== null && changes(held, newer)) {
+          setAnswered(newer);
           setElsewhere(true);
           onChanged();
           return false;
         }
-        const answer = await api.updateFilter(filter.id, {
-          name,
-          ...(visibility !== filter.visibility ? { visibility } : {}),
-          // Left out unless changed: the server keeps the stored ones, so a rename never
-          // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
-          // filter's zones moved into the cameras when it opened go with any Save of the filter.
-          ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
-        });
+        // A newer version that is what I made of it leaves nothing to write.
+        const answer =
+          newer ??
+          (await api.updateFilter(filter.id, {
+            name,
+            ...(visibility !== filter.visibility ? { visibility } : {}),
+            // Left out unless changed: the server keeps the stored ones, so a rename never
+            // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
+            // filter's zones moved into the cameras when it opened go with any Save of the filter.
+            ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
+          }));
         // The editor is on what was saved (Save off, no Discard), but for a change made meanwhile.
         setAnswered(answer);
         setHeld((latest) => (latest === held ? NOTHING_HELD : latest));
