@@ -383,16 +383,17 @@ export function CasePage({ caseId }: { caseId: string }) {
 
   async function removeClip(clip: CaseClip) {
     setProblem(null);
-    refusals.succeed('removeClip');
+    refusals.succeed(clip.id);
     setRunning('removeClip');
     try {
       await api.removeClip(caseId, clip.id);
-      setRemoving(null);
+      // Cancelled while it ran, another clip's question may be open by now: that one stays.
+      setRemoving((now) => (now?.id === clip.id ? null : now));
       setData((was) =>
         was === null ? was : { ...was, clips: was.clips.filter((each) => each.id !== clip.id) },
       );
     } catch (error) {
-      refusals.fail('removeClip', 'Remove clip', describeError(error).title);
+      refusals.fail(clip.id, 'Remove clip', describeError(error).title);
       // Cancelled while it ran: the question comes back with the reason.
       setRemoving(clip);
     } finally {
@@ -651,7 +652,7 @@ export function CasePage({ caseId }: { caseId: string }) {
           confirmLabel="Remove clip"
           destructive
           busy={running === 'removeClip'}
-          saveFailure={refusals.of('removeClip')}
+          saveFailure={refusals.of(removing.id)}
           onCancel={() => {
             setRemoving(null);
           }}
