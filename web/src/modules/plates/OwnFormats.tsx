@@ -2,6 +2,7 @@ import { Plus, X } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -365,7 +366,7 @@ export function OwnFormatsRow({
                           {t('plates.own.needsReader', { script: scriptKey(format.script) })}
                         </Badge>
                       )}
-                      <span className={styles.actions}>
+                      <ActionLinks label={format.name} className={styles.ownLinks}>
                         <Button
                           variant="link"
                           aria-label={t('plates.own.editNamed', { name: format.name })}
@@ -391,7 +392,7 @@ export function OwnFormatsRow({
                         >
                           {t('plates.own.remove')}
                         </Button>
-                      </span>
+                      </ActionLinks>
                     </li>
                   );
                 })}

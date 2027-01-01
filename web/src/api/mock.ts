@@ -32,6 +32,7 @@ import {
   type AccessRight,
   PROBLEM_CAMERA_SETTINGS_REFUSED,
   type PtzCapabilities,
+  type SettingData,
   PROBLEM_ADOPTION_NOT_TESTED,
   PROBLEM_CAMERA_EXISTS,
   PROBLEM_CAMERA_NOT_DELETED,
@@ -115,6 +116,22 @@ const MOCK_PRIVACY_PRESETS: PrivacyPreset[] = Object.entries(
 )
   .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   .flatMap(([, module]) => module.MOCK_PRIVACY_PRESETS?.presets ?? []);
+
+/** The settings each module's folder gives the demo to start from (`mockSamples.ts`), by its folder. */
+const MODULE_SAMPLES = Object.entries(
+  import.meta.glob<{ SAMPLE_SETTINGS?: Readonly<Record<string, SettingData>> }>(
+    '../modules/*/mockSamples.ts',
+    { eager: true },
+  ),
+).map(([path, module]) => ({ id: path.split('/').at(-2) ?? '', settings: module.SAMPLE_SETTINGS }));
+
+/** What those modules' samples set, for `MockOptions.settings`. */
+export function sampleSettingsOf(ids: readonly string[]): Record<string, SettingData> {
+  return Object.assign(
+    {},
+    ...MODULE_SAMPLES.filter(({ id }) => ids.includes(id)).map(({ settings }) => settings),
+  ) as Record<string, SettingData>;
+}
 
 /** How long a camera just adopted shows as connecting in the mock. */
 const CONNECTING_MS = 3000;
@@ -667,6 +684,10 @@ export interface MockOptions {
    * switch on a module whose models the catalogue does not have yet, and its screens are drawn.
    */
   modelsFor?: readonly string[];
+  /** Public filters with a Mode condition are there from the start. */
+  modeFilters?: boolean;
+  /** Global settings that are saved from the start, as a PATCH takes them (`sampleSettingsOf`). */
+  settings?: Readonly<Record<string, SettingData | null>>;
   /** The worker that reads a Smart search sentence is away: a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
   /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
@@ -856,6 +877,8 @@ export function createMockControlPlane(
     settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
   }
 
+  if (options.settings) settingsStore.updateGlobal({ values: options.settings });
+
   /** The routes of event search and footage days. Their visibility is `mockPhase1b`'s own. */
   /** The box's zone, as its settings say. */
   const boxZone = () => {
@@ -917,6 +940,7 @@ export function createMockControlPlane(
   /** The filters routes: the built-ins, `mockPhase1d`'s rules and views as filters, and its own. */
   const filters = createMockFilters({
     now,
+    modeFilters: options.modeFilters === true,
     userId: () => phase1b.userId(),
     moduleGroups: () => phase1f.filterGroups(),
     isAdmin: () => phase1b.me().isAdmin,

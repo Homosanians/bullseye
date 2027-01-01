@@ -32,6 +32,36 @@
   background: var(--color-border-control);
 }
 
+/*
+ * Touch: a link's target is a finger's (--size-touch-target), drawn as high as its words: it reaches
+ * past them over the words and the air above and below. A word narrower than a finger also takes up
+ * to its half of the gap to each side, so that two targets never meet. A row keeps its height; only
+ * the lines of a row that wraps stand further apart. A control within 12 px over or under a row
+ * needs that much room: the place that puts it there gives it.
+ */
+@media (pointer: coarse) {
+  .links {
+    --link-side: calc(-1 * var(--space-2));
+
+    row-gap: calc(var(--size-touch-target) - var(--line-height-md));
+  }
+
+  .divided {
+    --link-side: calc(-1 * var(--space-3));
+  }
+
+  .item > :is(a, button) {
+    position: relative;
+  }
+
+  .item > :is(a, button)::after {
+    position: absolute;
+    inset: min(0px, calc((100% - var(--size-touch-target)) / 2))
+      clamp(var(--link-side), calc((100% - var(--size-touch-target)) / 2), 0px);
+    content: '';
+  }
+}
+
 .success {
   color: var(--color-text-success);
 }

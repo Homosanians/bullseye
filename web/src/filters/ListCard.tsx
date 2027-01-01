@@ -2,6 +2,7 @@ import { Plus, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeError } from '../screens/errors';
+import { ActionLinks } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -265,24 +266,28 @@ export function ListCard({
                     )}
                   </span>
                   {onTakeOff !== undefined && (
-                    <Button
-                      variant="link"
-                      busy={takingOff === member.id}
-                      saveFailure={failures.of(member.id)}
-                      aria-label={t('listCard.takeOffNamed', { name: member.name })}
-                      onClick={() => void takeOff(member)}
-                    >
-                      {t('listCard.takeOff')}
-                    </Button>
+                    <ActionLinks>
+                      <Button
+                        variant="link"
+                        busy={takingOff === member.id}
+                        saveFailure={failures.of(member.id)}
+                        aria-label={t('listCard.takeOffNamed', { name: member.name })}
+                        onClick={() => void takeOff(member)}
+                      >
+                        {t('listCard.takeOff')}
+                      </Button>
+                    </ActionLinks>
                   )}
                 </li>
               ))}
             </ul>
             {add !== undefined && (
               <div className={styles.addRow}>
-                <Button variant="link" ref={addRow} onClick={add.onClick}>
-                  <Icon icon={Plus} size="sm" /> {add.label}
-                </Button>
+                <ActionLinks>
+                  <Button variant="link" ref={addRow} onClick={add.onClick}>
+                    <Icon icon={Plus} size="sm" /> {add.label}
+                  </Button>
+                </ActionLinks>
               </div>
             )}
           </div>

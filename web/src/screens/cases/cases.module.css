@@ -462,12 +462,6 @@
   font-size: var(--font-size-label);
 }
 
-.textAction {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--size-control);
-}
-
 /* ---------- Share ---------- */
 
 .sharePanel {
