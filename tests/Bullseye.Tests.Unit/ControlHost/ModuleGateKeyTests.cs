@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;

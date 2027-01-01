@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules.Added;

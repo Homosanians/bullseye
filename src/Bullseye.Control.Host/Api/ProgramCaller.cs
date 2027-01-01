@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Tokens;
 
