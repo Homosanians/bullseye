@@ -277,6 +277,8 @@ export function UserPanel({
   const attempt = useRef(0);
   // The user as they were when the first of the rights was changed here: what those changes mean.
   const [builtOn, setBuiltOn] = useState<UserSummary | null>(null);
+  /** How often the choices of rights were dropped: the camera fields start anew with each. */
+  const [dropped, setDropped] = useState(0);
   // Permissions layer 1: the features the box offers. Once a level is picked here, every feature
   // shows (and is saved as) that level's default, but those picked after it.
   const features = useUserFeatures();
@@ -306,6 +308,7 @@ export function UserPanel({
       ...(typedEmail === undefined ? {} : { email: typedEmail }),
     }));
     setBuiltOn(null);
+    setDropped((was) => was + 1);
     setFailures({ general: t('usersList.rightsChanged', { name: now.name }) });
   }
 
@@ -401,9 +404,9 @@ export function UserPanel({
           // Somebody else may have changed the rights since the list was read: what was chosen here
           // was chosen for the ones shown, and would undo theirs unseen.
           attempt.current += 1;
-          const own = attempt.current;
+          const mine = attempt.current;
           const now = (await api.listUsers()).find((each) => each.id === user.id);
-          if (attempt.current !== own || !mounted.current) return;
+          if (attempt.current !== mine || !mounted.current) return;
           if (now !== undefined && !sameRights(now, builtOn)) {
             showRightsNow(now);
             return;
@@ -540,7 +543,7 @@ export function UserPanel({
           {level !== 'full' && (
             <ScopeField
               // The field keeps its own All, All except or Only: another scope from the server starts it anew.
-              key={`view-${level}-${JSON.stringify(user?.viewScope)}`}
+              key={`view-${level}-${String(dropped)}-${JSON.stringify(user?.viewScope)}`}
               label="Cameras they may watch"
               value={viewScope}
               onChange={(next) => {
@@ -552,7 +555,7 @@ export function UserPanel({
           )}
           {level !== 'full' && mayEdit && (
             <ScopeField
-              key={`edit-${JSON.stringify(user?.editScope)}`}
+              key={`edit-${String(dropped)}-${JSON.stringify(user?.editScope)}`}
               label="Cameras they may change"
               value={editScope}
               onChange={(next) => {
