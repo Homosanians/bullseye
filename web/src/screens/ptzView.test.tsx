@@ -1338,6 +1338,52 @@ test('a camera that has not been tested is asked to delete: the preset goes when
   });
 });
 
+test.each([
+  {
+    what: 'deleting a preset',
+    call: 'deletePtzPreset' as const,
+    open: 'Delete preset Door',
+    title: 'Delete preset',
+    confirm: 'Delete',
+  },
+  {
+    what: 'setting home',
+    call: 'setPtzHome' as const,
+    open: 'Set the current position as home',
+    title: 'Set home here',
+    confirm: 'Set home',
+  },
+])('$what shows that it is busy until the camera answers', async (one) => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  let refuse: () => void = () => undefined;
+  vi.spyOn(client, one.call).mockImplementationOnce(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        refuse = () => {
+          reject(problem('about:blank', 503));
+        };
+      }),
+  );
+  await user.click(await within(panel).findByRole('button', { name: one.open }));
+  const dialog = await screen.findByRole('dialog', { name: one.title });
+  await user.click(within(dialog).getByRole('button', { name: one.confirm }));
+
+  expect(dialog).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: one.confirm })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  refuse();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(within(panel).getByText('Nope')).toBeInTheDocument();
+});
+
 test('a camera that has not been tested and will not remove the preset says so, and the preset stays', async () => {
   await renderPtz('orchard');
   const user = await showPtz();

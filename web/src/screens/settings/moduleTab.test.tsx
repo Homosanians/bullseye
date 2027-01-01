@@ -43,12 +43,15 @@ async function renderApp(
   prepare?: (api: ApiClient) => Promise<unknown>,
   change?: ModuleChange,
   cameras: 'listed' | 'pending' | 'failing' = 'listed',
+  /** What a delete waits for before the server answers it. */
+  beforeDelete: Promise<void> = Promise.resolve(),
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
   const fetch: typeof box.fetch = async (input, init) => {
     const route = input.replace(/^\/?api\/v1\//, '');
     if ((init?.method ?? 'GET') !== 'GET' && route.startsWith('modules/')) {
       asked.push(`${init?.method ?? ''} ${route}`);
+      if (init?.method === 'DELETE') await beforeDelete;
     }
     if ((init?.method ?? 'GET') === 'GET' && /^(api\/v1\/)?devices(\?|$)/.test(input)) {
       if (cameras === 'pending') return new Promise<Response>(() => undefined);
@@ -386,6 +389,29 @@ test("deleting a module's data asks first, and goes while the module is off", as
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: "Delete this module's data" })).toBeNull();
+  });
+});
+
+test("deleting a module's data waits for the server with the question open", async () => {
+  const user = userEvent.setup();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await renderApp('#/settings/intelligence/plates', undefined, undefined, 'listed', held);
+  const panel = await tab('Licence plates');
+  await user.click(await within(panel).findByRole('button', { name: "Delete this module's data" }));
+  const dialog = await screen.findByRole('dialog', { name: "Delete this module's data" });
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+  expect(dialog).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  answer();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
   });
 });
 

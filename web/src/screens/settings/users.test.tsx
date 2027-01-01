@@ -416,6 +416,94 @@ test('disabling waits for the server, and keeps what is not saved yet in the ope
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
+/** Holds the answer to one kind of request until `answer` is called. */
+function holding(kind: string) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const intercept = async (method: string, _url: string, sent: Response) => {
+    if (method === kind) await held;
+    return sent;
+  };
+  return {
+    intercept,
+    answer: () => {
+      answer();
+    },
+  };
+}
+
+test('deleting waits for the server, and the person is gone once the question is', async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-busy', 'true');
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole('form', { name: 'User Ann' })).not.toBeInTheDocument();
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).queryByRole('button', { name: /^Ann/ }),
+  ).not.toBeInTheDocument();
+});
+
+test('a user the server will not delete stays, and the panel says why', async () => {
+  renderUsers((method, _url, sent) =>
+    Promise.resolve(
+      method === 'DELETE'
+        ? Response.json(
+            { type: 'about:blank', title: 'The server is busy', status: 503 },
+            { status: 503 },
+          )
+        : sent,
+    ),
+  );
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('alert')).toHaveTextContent('The server is busy');
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ann/ }),
+  ).toBeInTheDocument();
+});
+
+test('sending an invite waits for the server, and the link then has the focus', async () => {
+  const { intercept, answer } = holding('POST');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Send reset link' }));
+  const ask = await screen.findByRole('dialog', { name: 'Send an invite to reset the password' });
+  await user.click(within(ask).getByRole('button', { name: 'Send invite' }));
+
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Send invite' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  answer();
+  const invite = await screen.findByRole('dialog', { name: 'Invite link' });
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(invite).toContainElement(document.activeElement as HTMLElement);
+});
+
 test('a choice made while the server enables somebody stays in the panel too', async () => {
   let answer = () => {};
   let held = Promise.resolve();
