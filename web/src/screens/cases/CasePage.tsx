@@ -523,8 +523,11 @@ export function CasePage({ caseId }: { caseId: string }) {
           </button>
         </div>
       )}
-      <ErrorAlert className={addToCaseStyles.alert}>
-        {problem ?? (refused.length === 0 ? null : refused.join(' '))}
+      <ErrorAlert late className={addToCaseStyles.alert}>
+        {problem}
+      </ErrorAlert>
+      <ErrorAlert late className={addToCaseStyles.alert}>
+        {refused.length === 0 ? null : refused.join(' ')}
       </ErrorAlert>
       <div className={styles.columns}>
         <section className={styles.clips} aria-label="Clips">

@@ -340,7 +340,7 @@ export function MailServerCard() {
       </fieldset>
       <Status className={styles.result}>{result}</Status>
       <Status className="sr-only">{said}</Status>
-      <ErrorAlert>{error}</ErrorAlert>
+      <ErrorAlert late>{error}</ErrorAlert>
     </SettingGroup>
   );
 }

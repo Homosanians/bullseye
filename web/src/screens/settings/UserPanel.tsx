@@ -107,9 +107,32 @@ export interface UserPanelProps {
   onDirty: (dirty: boolean) => void;
 }
 
+/** Whether the component is still on the page, for an answer that comes late. */
+function useMounted() {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 /** Asks for the new password of another user, in a dialog; the field is read once and emptied. */
-function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
+function SetPasswordDialog({
+  user,
+  onClose,
+  onRefusedLate,
+}: {
+  user: UserSummary;
+  onClose: () => void;
+  /** Refused after this dialog was closed: somebody may be about to pass the password on. */
+  onRefusedLate: (words: string) => void;
+}) {
   const api = useApi();
+  const { t } = useTranslation('core');
+  const mounted = useMounted();
   const field = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -131,7 +154,13 @@ function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () =
       (failure: unknown) => {
         setPending(false);
         const found = failuresOf(failure);
-        setError(found.password ?? found.general);
+        const reason = found.password ?? found.general;
+        setError(reason);
+        if (!mounted.current) {
+          onRefusedLate(
+            t('usersList.passwordNotSet', { name: user.name, reason: reason ?? '' }).trim(),
+          );
+        }
       },
     );
   }
@@ -243,16 +272,9 @@ export function UserPanel({
   useEffect(() => {
     tellDirty.current(touched);
   }, [touched]);
-  const mounted = useRef(true);
-  /** Counts the saves, and what takes one back: one that only reads yet then sends nothing. */
+  const mounted = useMounted();
+  /** Counts the saves, and each question cancelled: a save that only reads yet then sends nothing. */
   const attempt = useRef(0);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      attempt.current += 1;
-    };
-  }, []);
   // The user as they were when the first of the rights was changed here: what those changes mean.
   const [builtOn, setBuiltOn] = useState<UserSummary | null>(null);
   // Permissions layer 1: the features the box offers. Once a level is picked here, every feature
@@ -381,7 +403,7 @@ export function UserPanel({
           attempt.current += 1;
           const own = attempt.current;
           const now = (await api.listUsers()).find((each) => each.id === user.id);
-          if (attempt.current !== own) return;
+          if (attempt.current !== own || !mounted.current) return;
           if (now !== undefined && !sameRights(now, builtOn)) {
             showRightsNow(now);
             return;
@@ -678,6 +700,7 @@ export function UserPanel({
           onClose={() => {
             setSettingPassword(false);
           }}
+          onRefusedLate={onRefusedLate}
         />
       )}
     </>
