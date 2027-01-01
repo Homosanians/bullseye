@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { fontsReady } from './boxes';
 import { expect, test } from './fixtures';
 import { hitArea } from './hitArea';
-import { expectNoSidewaysScroll } from './layout';
+import { boxOf, expectNoSidewaysScroll } from './layout';
 
 /*
  * The small controls inside shared components, under a finger (projects `mobile` and `tablet`): a
@@ -11,8 +11,11 @@ import { expectNoSidewaysScroll } from './layout';
  */
 
 const TARGET = 44;
-/** A chip's height (`--size-chip`). */
-const CHIP = 24;
+/** A chip with a remove button on touch (`--size-chip-control`), and the gap between two of them. */
+const CHIP = 36;
+const GAP = 8;
+/** A line of text (`--line-height-md`): a row of links is no higher. */
+const LINE = 20;
 const LONG = 'The far end of the garden behind the old greenhouse, by the gate to the lane';
 const CAMERAS = ['front-garden', 'gate', 'yard', 'shed-roof', 'dock', 'porch'];
 
@@ -31,6 +34,39 @@ async function nameLong(chip: Locator) {
   }, LONG);
 }
 
+/** The chip is one of touch, and its remove button lies inside it: no empty room is kept beside it. */
+async function expectButtonInsideChip(remove: Locator) {
+  const name = (await remove.getAttribute('aria-label')) ?? '';
+  const chip = await boxOf(remove.locator('xpath=..'));
+  const button = await boxOf(remove);
+  expect(chip.height, `${name}: the chip's height`).toBeCloseTo(CHIP, 0);
+  expect(button.y, `${name}: drawn over the chip`).toBeGreaterThanOrEqual(chip.y - 0.5);
+  expect(button.y + button.height, `${name}: drawn under the chip`).toBeLessThanOrEqual(
+    chip.y + chip.height + 0.5,
+  );
+  const reach = await hitArea(remove);
+  const after = await boxOf(remove.locator('xpath=..'));
+  expect(reach.right, `${name}: its target passes the chip's end`).toBeLessThanOrEqual(
+    after.x + after.width + 1,
+  );
+}
+
+/** Chips of one list stand together: the same small gap beside and under each. */
+async function expectChipsTogether(removes: Locator) {
+  const boxes = await removes.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const box = (button.parentElement ?? button).getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    }),
+  );
+  for (const [at, box] of boxes.entries()) {
+    const last = boxes[at - 1];
+    if (last === undefined) continue;
+    const gap = Math.abs(box.top - last.top) < 1 ? box.left - last.right : box.top - last.bottom;
+    expect(gap, `between chip ${String(at)} and the next`).toBeCloseTo(GAP, 0);
+  }
+}
+
 /** Every chip's words are free from end to end, and its remove button is a finger's target. */
 async function expectChipsUnderAFinger(list: Locator, count: number) {
   const chips = list.getByRole('listitem');
@@ -38,10 +74,7 @@ async function expectChipsUnderAFinger(list: Locator, count: number) {
   for (const chip of await chips.all()) {
     const remove = chip.getByRole('button', { name: /^Remove / });
     const name = (await remove.getAttribute('aria-label')) ?? '';
-    // Only what a finger finds grows: drawn, it stays inside the chip's own height.
-    const drawn = await remove.boundingBox();
-    expect(drawn?.height, `${name}: drawn higher than the chip`).toBeLessThanOrEqual(CHIP);
-    expect(drawn?.width, `${name}: drawn wider than the chip is high`).toBeLessThanOrEqual(CHIP);
+    await expectButtonInsideChip(remove);
     const reach = await hitArea(remove);
     expect(reach.width, `${name}: too narrow`).toBeGreaterThanOrEqual(TARGET);
     expect(reach.height, `${name}: too short`).toBeGreaterThanOrEqual(TARGET);
@@ -60,6 +93,7 @@ async function expectChipsUnderAFinger(list: Locator, count: number) {
     });
     expect(covered, `${name}: what lies over the chip's words`).toBeNull();
   }
+  await expectChipsTogether(list.getByRole('button', { name: /^Remove / }));
 }
 
 /** The select is as high as any control here, and its words are whole or end in an ellipsis. */
@@ -172,6 +206,8 @@ test('the plates of a vehicle: a plate’s × and the field that takes another a
   await page.getByRole('button', { name: 'New vehicle' }).click();
   const field = page.getByRole('textbox', { name: 'Plates' });
   const empty = await field.evaluate((input) => input.parentElement?.offsetHeight);
+  // As high as the name's field over it: one control.
+  expect(empty).toBe(TARGET);
   for (const plate of ['AB1001', 'AB1002', 'AB1003', 'AB1004', 'AB1005', 'AB1006']) {
     await field.fill(plate);
     await field.press('Enter');
@@ -182,6 +218,7 @@ test('the plates of a vehicle: a plate’s × and the field that takes another a
   }
   const removes = page.getByRole('button', { name: /^Remove AB/ });
   await expect(removes).toHaveCount(6);
+  await expectChipsTogether(removes);
   for (const control of [...(await removes.all()), field]) {
     const reach = await hitArea(control);
     expect(reach.height).toBeGreaterThanOrEqual(TARGET);
@@ -189,6 +226,30 @@ test('the plates of a vehicle: a plate’s × and the field that takes another a
     expect(reach.corners).toBe(true);
   }
   await expectNoSidewaysScroll(page, 'a vehicle with six plates');
+});
+
+test('the chip that clears the System table stands at its card’s edge', async ({ page }) => {
+  await page.goto('./#/system');
+  await page.getByRole('button', { name: 'Show the cameras' }).first().click();
+  const remove = page.getByRole('button', { name: /^Remove Recording/ });
+  await expect(remove).toBeVisible();
+  await fontsReady(page);
+  await expectButtonInsideChip(remove);
+  const reach = await hitArea(remove);
+  expect(reach.width).toBeGreaterThanOrEqual(TARGET);
+  expect(reach.height).toBeGreaterThanOrEqual(TARGET);
+  const room = await remove.evaluate((button) => {
+    const chip = button.parentElement;
+    const head = chip?.parentElement?.closest('header, div');
+    let card: Element | null | undefined = head;
+    while (card && parseFloat(getComputedStyle(card).borderRightWidth) === 0) {
+      card = card.parentElement;
+    }
+    if (!chip || !card) return null;
+    return card.getBoundingClientRect().right - chip.getBoundingClientRect().right;
+  });
+  // The card's padding and its hairline: nothing kept free beside the chip.
+  expect(room).toBeLessThanOrEqual(17);
 });
 
 test('the links of a row of actions are each as tall as a finger, and so are the tabs of a bar', async ({
@@ -212,3 +273,111 @@ test('the links of a row of actions are each as tall as a finger, and so are the
     expect(reach.height, (await tab.textContent()) ?? '').toBeGreaterThanOrEqual(TARGET);
   }
 });
+
+/**
+ * The rows of links on the screen (`ActionLinks`). A row names itself only where its links need it,
+ * so it is found by the component's own classes.
+ */
+function linkRows(page: Page) {
+  return page.locator('div[class*="_links_"]:has(> span[class*="_item_"])');
+}
+
+/**
+ * What a link's target lies over that is another control's: the link is lifted away and the screen
+ * asked what is under its 44 px. Words and air are free to be covered.
+ */
+async function controlsUnder(link: Locator) {
+  await link.evaluate((element) => {
+    element.scrollIntoView({ block: 'center' });
+  });
+  return link.evaluate((element, target) => {
+    const box = element.getBoundingClientRect();
+    const top = box.top + Math.min(0, (box.height - target) / 2);
+    const bottom = box.bottom - Math.min(0, (box.height - target) / 2);
+    element.style.pointerEvents = 'none';
+    const found = new Set<string>();
+    for (let y = top + 0.5; y < bottom; y += 1) {
+      for (let x = box.left + 0.5; x < box.right; x += 3) {
+        const control = document
+          .elementFromPoint(x, y)
+          ?.closest('a, button, input, select, textarea, label, [role], [tabindex]');
+        if (!control || control.contains(element)) continue;
+        if (!control.matches('a, button, input, select, textarea, label, [tabindex]')) continue;
+        found.add((control.getAttribute('aria-label') ?? control.textContent).trim().slice(0, 40));
+      }
+    }
+    element.style.pointerEvents = '';
+    return [...found];
+  }, TARGET);
+}
+
+/** Opens the tab of this name in the panel or the page. */
+const openTab = (name: string | RegExp) => async (page: Page) => {
+  await page.getByRole('tab', { name }).first().click();
+};
+
+const LINK_PLACES: {
+  where: string;
+  address: string;
+  opens?: (page: Page) => Promise<void>;
+}[] = [
+  { where: 'a camera', address: './#/devices/gate' },
+  {
+    where: 'a camera that follows',
+    address: './?autotrack=on&detection=off#/devices/yard',
+    opens: openTab('Settings'),
+  },
+  { where: 'the zones', address: './#/devices/gate', opens: openTab('Zones') },
+  { where: 'the zones of a PTZ camera', address: './#/devices/yard', opens: openTab('Zones') },
+  { where: 'Settings, Cameras', address: './#/settings/cameras' },
+  {
+    where: 'the tab of a module',
+    address: './?modules=faces,plates,smart_search#/settings/intelligence',
+    opens: openTab(/plates/i),
+  },
+  { where: 'Settings, API', address: './?tokens=demo#/settings/api' },
+  {
+    where: 'a token',
+    address: './?tokens=demo#/settings/api',
+    opens: async (page) => {
+      await page.getByRole('button', { name: /^Gate opener/ }).click();
+    },
+  },
+  { where: 'a case', address: './#/cases/shed-break-in' },
+  {
+    where: 'a user',
+    address: './?varied=1#/settings/users',
+    opens: async (page) => {
+      await page.getByRole('button', { name: /^Ben/ }).click();
+    },
+  },
+];
+
+for (const place of LINK_PLACES) {
+  test(`a row of links is a line of text high, and no link’s target lies over another control: ${place.where}`, async ({
+    page,
+  }) => {
+    await page.goto(place.address);
+    await place.opens?.(page);
+    const rows = linkRows(page);
+    await expect(rows.first()).toBeVisible();
+    await fontsReady(page);
+    for (const row of await rows.all()) {
+      if (!(await row.isVisible())) continue;
+      const links = await row.locator('a, button').all();
+      const tops = new Set<number>();
+      for (const link of links) {
+        const name = ((await link.textContent()) ?? '').trim();
+        const box = await boxOf(link);
+        tops.add(Math.round(box.y - (await boxOf(row)).y));
+        expect(box.height, `${name}: drawn higher than its words`).toBeLessThanOrEqual(LINE + 1);
+        expect(await controlsUnder(link), `what the target of ${name} lies over`).toEqual([]);
+        const reach = await hitArea(link);
+        expect(reach.height, `${name}: too short`).toBeGreaterThanOrEqual(TARGET);
+      }
+      if (tops.size === 1) {
+        expect((await boxOf(row)).height, 'a row of one line').toBeLessThanOrEqual(LINE + 1);
+      }
+    }
+  });
+}
