@@ -267,8 +267,10 @@ filter that goes by e-mail alone, where e-mail cannot reach you, says "Does not 
 While the line is shown, Bullseye looks for a new device every 30 seconds and when you come back to the page, so
 it goes by itself once you have set up your phone.
 
-If you follow the link from a filter with changes, Bullseye asks first. **Save and continue** saves the filter and
-then opens the page; if the filter cannot be saved, you stay in the editor and **Save** says why.
+Before you leave a filter with changes, Bullseye asks. It does so when you follow the link, close the editor, pick
+another filter, start a new one, or go to another page, also with the browser's **Back**. **Save and continue** saves
+the filter and then goes on; if the filter cannot be saved, you stay in the editor and **Save** says why. A new filter
+that you have not changed yet closes without a question.
 
 If nothing can notify you at all, the Notifications tab offers **New filter**: it opens the editor of a new
 filter with **Notify me** on. Nothing is made until you save it.

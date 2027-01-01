@@ -146,3 +146,46 @@ for (const [width, height] of WIDTHS) {
     expect(await roomOf(tab.locator(empty).first())).toBe(0);
   });
 }
+
+for (const [width, height] of WIDTHS) {
+  test(`at ${String(width)} px a changed filter is not lost to its close or the browser's Back`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('./#/live');
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+    await page.evaluate(() => {
+      window.location.hash = '#/events?newFilter=notify';
+    });
+    const editor = page.getByRole('region', { name: 'New filter: conditions' });
+    await editor.getByRole('textbox', { name: 'Name' }).fill('Back gate');
+    const asks = page.getByRole('dialog', { name: 'Leave the filter?' });
+    const close = async () => {
+      if (width < 1230)
+        await page
+          .getByRole('dialog', { name: 'New filter' })
+          .getByRole('button', { name: 'Close' })
+          .click();
+      else await page.getByRole('button', { name: 'Back to the results' }).click();
+    };
+    await close();
+    for (const name of ['Keep editing', 'Discard changes', 'Save and continue'])
+      await expect(asks.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    await asks.getByRole('button', { name: 'Keep editing' }).click();
+
+    await page.evaluate(() => {
+      window.history.back();
+    });
+    await expect(asks).toContainText('This opens another page.');
+    await expect(page).toHaveURL(/#\/events/);
+    await asks.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Back gate');
+
+    await close();
+    await asks.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(editor).toBeHidden();
+    await expect(asks).toBeHidden();
+    if (width < 1230) await page.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(page.getByText('Back gate', { exact: true }).first()).toBeVisible();
+  });
+}
