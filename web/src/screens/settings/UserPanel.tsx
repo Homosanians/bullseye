@@ -266,6 +266,14 @@ export function UserPanel({
     }
   }
 
+  /** Disables or enables them, at once. A panel that holds something unsaved stays open with it. */
+  function setDisabled(id: string, next: boolean) {
+    return act(async () => {
+      onChanged(await api.updateUser(id, { disabled: next }));
+      if (!touched) onClose();
+    });
+  }
+
   function save(agreed = false) {
     // Save is busy, not disabled, while it runs (README rule 23); Enter in a field comes here too.
     if (pending) return;
@@ -521,10 +529,7 @@ export function UserPanel({
                   variant="link"
                   disabled={pending}
                   onClick={() => {
-                    void act(async () => {
-                      onChanged(await api.updateUser(user.id, { disabled: false }));
-                      onClose();
-                    });
+                    void setDisabled(user.id, false);
                   }}
                 >
                   Enable
@@ -533,16 +538,10 @@ export function UserPanel({
                 <ConfirmAction
                   label="Disable"
                   confirmLabel="Disable"
-                  onConfirm={() => {
-                    void act(async () => {
-                      onChanged(await api.updateUser(user.id, { disabled: true }));
-                      onClose();
-                    });
-                  }}
+                  onConfirm={() => setDisabled(user.id, true)}
                 >
                   {user.name} cannot sign in until you enable them again.
-                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}{' '}
-                  {t('accessTokens.editsDropped')}
+                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}
                 </ConfirmAction>
               )}
               {!user.isYou && (

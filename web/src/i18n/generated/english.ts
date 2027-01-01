@@ -2104,7 +2104,6 @@ export const english = {
       lowerBody:
         '{name} is signed out and can no longer manage users or the settings of the server.',
       lowerSave: 'Save',
-      editsDropped: 'Unsaved edits in this panel are dropped.',
       expiresIn:
         '{days, plural, =0 {Expires today} one {Expires in # day} other {Expires in # days}}',
       all: 'All',

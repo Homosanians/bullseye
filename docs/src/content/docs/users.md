@@ -158,7 +158,7 @@ The actions in a user's panel:
 - **Set a password:** sets one for them.
 - **Disable / Enable:** a disabled user cannot sign in until enabled again. The
   [access tokens](./api.md#revoke) a disabled admin made stop too, and work again once the admin
-  is enabled.
+  is enabled. This happens at once; what you changed in the panel and have not saved yet stays there.
 - **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
 
 **An admin's access tokens go with them.** Making an admin something less than an admin revokes every token they made, as
