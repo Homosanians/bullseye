@@ -54,6 +54,9 @@ public enum AccessAction
 
     /// <summary>See which mode is on: every signed-in user, like <see cref="UseApp"/>. An action of its own because a token may be given it, and never the whole app.</summary>
     SeeMode,
+
+    /// <summary>Send an event about a camera: an added module's alone, with its right. No person may and no token may, an admin included.</summary>
+    SendEvents,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -109,6 +112,9 @@ public enum AccessReason
 
     /// <summary>Denied: a token may do this, but this one was not given the right.</summary>
     TokenRightMissing,
+
+    /// <summary>Denied: only an added module may do this, no person and no token.</summary>
+    ModuleOnly,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);

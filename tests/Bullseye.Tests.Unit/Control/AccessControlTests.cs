@@ -61,6 +61,9 @@ public class AccessControlTests
         // The spec's table, written out per role.
         AccessDecision expected = (role, action) switch
         {
+            // A module's alone: no person may, whatever their role.
+            (_, AccessAction.SendEvents) => Deny(AccessReason.ModuleOnly),
+
             (Role.Admin, _) => Allow(AccessReason.Admin),
 
             (Role.Viewer, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents) =>
@@ -158,10 +161,10 @@ public class AccessControlTests
         Assert.All(AllActions, action => Assert.False(Decide(odd, action, Camera).Allowed));
     }
 
+    public static TheoryData<int> UnknownActions => [-1, (int)AllActions.Max() + 1, 99];
+
     [Theory]
-    [InlineData(-1)]
-    [InlineData(20)]
-    [InlineData(99)]
+    [MemberData(nameof(UnknownActions))]
     public void An_action_value_outside_the_enum_is_denied_for_every_role_with_or_without_a_camera(int value)
     {
         var action = (AccessAction)value;
@@ -247,7 +250,12 @@ public class AccessControlTests
     {
         var who = new Principal(User.Admin("a"), new ApiToken("t", "a", (TokenRights)rights));
 
-        Assert.All(AllActions, action => Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Camera)));
+        Assert.All(
+            AllActions.Where(action => action != AccessAction.SendEvents),
+            action => Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Camera)));
+
+        // The owner may not do this one either, and the owner's refusal is the one told.
+        Assert.Equal(Deny(AccessReason.ModuleOnly), AccessControl.Decide(who, AccessAction.SendEvents, Camera));
     }
 
     [Fact]

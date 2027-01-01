@@ -1,8 +1,8 @@
 namespace Bullseye.Control.Domain.Access;
 
 /// <summary>
-/// What a token may do, each right chosen when the token is made. Some rights need another one: a set without it is not closed
-/// (<see cref="TokenRightRules.IsClosed"/>) and allows nothing.
+/// What a token or an added module may do, each right chosen by a person. Some rights need another one: a set without it is not closed
+/// (<see cref="TokenRightRules.IsClosed"/>, <see cref="ModuleRightRules.IsClosed"/>) and allows nothing.
 /// </summary>
 [Flags]
 public enum TokenRights
@@ -23,6 +23,9 @@ public enum TokenRights
 
     /// <summary>Switch the mode. Needs SeeMode.</summary>
     SwitchMode = 16,
+
+    /// <summary>Send events of its own. A module's alone: no token holds it (<see cref="TokenRightRules.All"/>).</summary>
+    SendEvents = 32,
 }
 
 /// <summary>Pure rules over <see cref="TokenRights"/>: what each needs, which action each opens, the wire names.</summary>
@@ -130,4 +133,22 @@ public static class TokenRightRules
         TokenRights.SwitchMode => TokenRights.SeeMode,
         _ => TokenRights.None,
     };
+}
+
+/// <summary>Pure rules over the rights of an added module: a token's, and <see cref="TokenRights.SendEvents"/>, which needs no other.</summary>
+public static class ModuleRightRules
+{
+    public const TokenRights All = TokenRightRules.All | TokenRights.SendEvents;
+
+    public static bool IsClosed(TokenRights rights) => false;
+
+    public static bool Allows(TokenRights held, AccessAction action) => false;
+
+    public static IReadOnlyList<string> NamesOf(TokenRights rights) => [];
+
+    public static bool TryParse(IEnumerable<string> names, out TokenRights rights)
+    {
+        rights = TokenRights.None;
+        return false;
+    }
 }

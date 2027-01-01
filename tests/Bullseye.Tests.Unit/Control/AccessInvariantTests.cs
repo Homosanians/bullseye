@@ -37,11 +37,18 @@ public class AccessInvariantTests
 
     [Theory]
     [MemberData(nameof(Seeds))]
-    public void An_admin_is_always_allowed(int seed)
+    public void An_admin_is_always_allowed_but_for_what_is_a_modules_alone(int seed)
     {
         foreach (User user in Users(seed).Where(user => user.Role == Role.Admin))
         {
-            Assert.All(Requests(), request => Assert.True(Allowed(new Principal(user), request), Describe(user, request)));
+            Assert.All(
+                Requests().Where(request => request.Action != AccessAction.SendEvents),
+                request => Assert.True(Allowed(new Principal(user), request), Describe(user, request)));
+            Assert.All(
+                Cameras,
+                camera => Assert.Equal(
+                    new AccessDecision(false, AccessReason.ModuleOnly),
+                    AccessControl.Decide(new Principal(user), AccessAction.SendEvents, camera)));
         }
     }
 
