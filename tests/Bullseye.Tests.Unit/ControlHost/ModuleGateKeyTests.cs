@@ -30,7 +30,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class ModuleGateKeyTests
 {
     private const TokenRights Everything = ModuleRightRules.All;
-    private const string AlwaysOpen = "api/integration/preview/always", ForSending = "api/integration/preview/sending", Probe = Root + "/probe";
+    private const string AlwaysOpen = "api/integration/preview/always", ForSending = "api/integration/preview/sending", Probe = Root + "/probe", Decides = "api/integration/preview/decides/";
 
     /// <summary>A world with two routes for modules alone, and one that says whether a session is seen.</summary>
     private static Task<IntegrationWorld> WorldAsync(bool pictures = false) => pictures
@@ -39,6 +39,7 @@ public sealed class ModuleGateKeyTests
         {
             app.MapGet(AlwaysOpen, (HttpContext context) => context.Program()!.Id).ForModules(null, always: true);
             app.MapPost(ForSending, (HttpContext context) => context.Program()!.Id).ForModules(AccessAction.SendEvents);
+            app.MapGet(Decides + "{id}", (string id, HttpContext context) => TokenGate.Refusal(context, AccessAction.ViewEvents, id) ?? Results.Ok()).ForModules(null, always: true);
             app.MapGet(Probe, (HttpContext context) => (SessionMiddleware.SessionToken(context) is null) + "|" + (context.SignedInUser() is null)).RequireToken(null);
         });
 
@@ -174,6 +175,44 @@ public sealed class ModuleGateKeyTests
         await AssertRefusedAsync(await program.PutAsJsonAsync($"{Root}/mode", new { mode = "away" }), "right_missing", "switching");
         await AssertRefusedAsync(await program.PostAsync(ForSending, null), "right_missing", "sending");
         await OkAsync(program, "mode");
+    }
+
+    [Theory]
+    [InlineData("off", "module_off")]
+    [InlineData("no longer allowed", "not_allowed_yet")]
+    [InlineData("developer mode", "developer_mode_off")]
+    public async Task What_a_route_decides_by_itself_is_closed_to_a_module_that_may_do_nothing_now(string what, string reason)
+    {
+        await using IntegrationWorld world = await WorldAsync();
+        (AddedModule module, string key) = Allowed(world, Everything);
+        HttpClient program = world.Program(key);
+        using (HttpResponseMessage before = await program.GetAsync(Decides + One))
+        {
+            Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        }
+
+        Store(world).SetDeveloperMode(what != "developer mode");
+        Store(world).Change(module.Number, each => each with { On = what != "off", Allowed = what != "no longer allowed" });
+
+        // It has the right and the camera, and the route's own filter asks nothing: only the decision is left to refuse it.
+        await AssertRefusedAsync(await program.GetAsync(Decides + One), reason, Decides);
+    }
+
+    [Theory]
+    [InlineData("events", "read")]
+    [InlineData("mode", "see_mode")]
+    [InlineData("sending", "send_events")]
+    public async Task A_right_it_was_not_given_is_named_in_a_field_as_a_token_is_told(string what, string right)
+    {
+        await using IntegrationWorld world = await WorldAsync();
+        HttpClient program = world.Program(Allowed(world, TokenRights.None).Key);
+
+        using HttpResponseMessage response = what == "sending" ? await program.PostAsync(ForSending, null) : await program.GetAsync($"{Root}/{what}");
+
+        (_, JsonElement problem) = await UsersApiTests.ReadAsync(response);
+        Assert.Equal("right_missing", problem.GetProperty("reason").GetString());
+        Assert.True(problem.TryGetProperty("right", out JsonElement named), "the answer names no right");
+        Assert.Equal(right, named.GetString());
     }
 
     [Fact]

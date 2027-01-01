@@ -199,6 +199,7 @@ public class OpenApiDocumentTests
         JsonNode problem = document["components"]!["schemas"]!["ProblemDetails"]!["properties"]!;
         Assert.Equal("string", (string?)problem["cursor"]?["type"]);
         Assert.Equal("string", (string?)problem["right"]?["type"]);
+        Assert.Contains("module", (string?)problem["right"]!["description"], StringComparison.Ordinal);
         Assert.Equal(["path", "message"], problem["errors"]?["items"]?["properties"]?.AsObject().Select(field => field.Key) ?? []);
         Assert.Equal(
             ["not_allowed_yet", "module_off", "developer_mode_off", "right_missing", "over_limit"],
