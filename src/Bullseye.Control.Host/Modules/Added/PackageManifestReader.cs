@@ -36,6 +36,13 @@ public static class PackageManifestReader
     public static (PackageManifest? Manifest, IReadOnlyList<FieldError> Errors) Read(ReadOnlySpan<byte> json, IReadOnlySet<string> builtinIds)
     {
         ArgumentNullException.ThrowIfNull(builtinIds);
+
+        // Some editors put the mark before the text of a file, and it says nothing but that this is UTF-8.
+        if (json.StartsWith(Encoding.UTF8.Preamble))
+        {
+            json = json[Encoding.UTF8.Preamble.Length..];
+        }
+
         return json.Length > MaxBytes ? (null, [new(Whole, "The manifest must be at most 64 KB.")]) : Look(json.ToArray(), builtinIds);
     }
 

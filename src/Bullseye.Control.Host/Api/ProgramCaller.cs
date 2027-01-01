@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>The program a request came from: one with an access token, or an added module. One of the two is always there, and never both.</summary>
 /// <param name="Id">The token's id or the module's source, <c>module:&lt;n&gt;</c>: what is counted for it is counted under this.</param>
 /// <param name="Name">Its name as the audit log has it.</param>
-public sealed record ProgramCaller(string Id, string Name, TokenRights Rights, AccessToken? Token, AddedModule? Module)
+public sealed record ProgramCaller(string Id, string Name, TokenRights Rights, AccessToken? Token, ModuleCaller? Module)
 {
     /// <summary>The cameras it reaches, or null for all of them.</summary>
     public IReadOnlyList<string>? Cameras => Module is null ? Token!.Cameras : Module.Cameras;
@@ -18,7 +18,7 @@ public sealed record ProgramCaller(string Id, string Name, TokenRights Rights, A
 
     internal static ProgramCaller Of(AccessToken token) => new(token.Id, token.Name, token.Rights, token, null);
 
-    internal static ProgramCaller Of(AddedModule module) => new(module.Source, module.NameIn(null), module.Rights, null, module);
+    internal static ProgramCaller Of(ModuleCaller module) => new(module.Source, module.Name, module.Rights, null, module);
 }
 
 /// <summary>Why a module that is not part of Bullseye is refused, in words it can act on, and the answer that says so.</summary>
@@ -74,7 +74,7 @@ public static class ModuleRefusals
     /// What keeps the module from doing anything as things are now, whatever its rights: one of the reasons, or null. What holds for every module
     /// comes first, then what it waits for.
     /// </summary>
-    internal static string? StandingOf(AddedModule module, AddedModuleStore modules) =>
+    internal static string? StandingOf(ModuleCaller module, AddedModuleStore modules) =>
         !modules.DeveloperMode ? DeveloperModeOff
         : !module.Allowed ? NotAllowedYet
         : !module.On ? Off

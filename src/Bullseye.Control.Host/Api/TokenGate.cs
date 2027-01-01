@@ -151,7 +151,7 @@ public static class TokenGate
     /// The added module to decide on, as it is now. Null while the administrator who made its key is no active one, and the key is refused then:
     /// it has not ended, and works again once they are.
     /// </summary>
-    internal static Principal? PrincipalOf(AddedModule module, AccountStore accounts)
+    internal static Principal? PrincipalOf(ModuleCaller module, AccountStore accounts)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(accounts);
@@ -275,7 +275,7 @@ public static class TokenGate
         AccessDecision decision = AccessControl.Decide(who.Principal, action, cameraId);
         if (who.Program.Token is not { } token)
         {
-            AddedModule module = who.Program.Module!;
+            ModuleCaller module = who.Program.Module!;
 
             // Where the module stands is asked here too, and not left to the route: the decision knows its rights and cameras alone.
             return ModuleRefusal(context, module, action, always: false)
@@ -319,7 +319,7 @@ public static class TokenGate
     /// The answer to a module that may do nothing now, unless <paramref name="always"/>, or that was not given the right to
     /// <paramref name="action"/>; null when it may go on.
     /// </summary>
-    private static IResult? ModuleRefusal(HttpContext context, AddedModule module, AccessAction? action, bool always)
+    private static IResult? ModuleRefusal(HttpContext context, ModuleCaller module, AccessAction? action, bool always)
     {
         if (!always && ModuleRefusals.StandingOf(module, context.RequestServices.GetRequiredService<AddedModuleStore>()) is { } standing)
         {
@@ -433,7 +433,7 @@ public static class TokenGate
         Refuse(context, ProgramCaller.Of(token), why, cameraId, answer);
 
     /// <summary>The same for an added module.</summary>
-    private static IResult RefuseModule(HttpContext context, AddedModule module, string why, string? cameraId, IResult answer) =>
+    private static IResult RefuseModule(HttpContext context, ModuleCaller module, string why, string? cameraId, IResult answer) =>
         Refuse(context, ProgramCaller.Of(module), why, cameraId, answer);
 
     private static IResult Refuse(HttpContext context, ProgramCaller who, string why, string? cameraId, IResult answer)

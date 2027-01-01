@@ -769,7 +769,7 @@ public sealed class AddedModuleStoreTests : IDisposable
     private static ModuleWords Words(string english, string german) => new(new Dictionary<string, string> { ["en"] = english, ["de"] = german });
 
     /// <summary>The key's module once it is found and its use is noted; null when it is not let in.</summary>
-    private AddedModule? Used(string key, DateTimeOffset now) => _modules.FindByKey(key, now) is { } found ? _modules.Use(found, key, now) : null;
+    private ModuleCaller? Used(string key, DateTimeOffset now) => _modules.FindByKey(key, now) is { } found ? _modules.Use(found, key, now) : null;
 
     private UserRecord Admin(string name) =>
         _accounts.CreateUser(new NewUser(name, null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));

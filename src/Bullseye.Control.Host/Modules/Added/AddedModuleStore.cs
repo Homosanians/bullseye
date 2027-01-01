@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules.Added;
@@ -22,21 +23,27 @@ public sealed class NotAnAdministratorException() : Exception("Only an active ad
 /// record's, so a new key changes nothing else. Nothing is cached: a key that ended is refused at the next request. What no longer reads in a
 /// row is as if it were not there and opens nothing; the rest of that module, and every other one, goes on.
 /// </summary>
+/// <param name="numbers">Where a new module's number is drawn from; null for the cryptographic source, which is what the server uses.</param>
 public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time, IAuditLog audit, ILogger? logger = null, Func<long>? numbers = null)
 {
     /// <summary>The most modules there may be, counting those whose removal is not done, but not what remains of removed ones.</summary>
     public const int Most = 20;
 
-    internal Func<long>? Numbers => numbers;
-
     private const string DeveloperModeKey = "developer_mode";
     private const string SwitchedOn = "on";
     private const string SwitchedOff = "off";
 
-    private const string Columns = """
-        number, manifest, asked, revision, refused_revision, old_kinds, rights, cameras, allowed, switched_on, ordinal, key_maker_id, key_maker_name, key_made_ms,
-        key_first_used_ms, key_ended, created_ms, created_by_name, last_seen_ms, counted_day, counted_events, stage
+    /// <summary>What a <see cref="ModuleCaller"/> is read from. The name is taken out of the manifest without the rest of it being read.</summary>
+    private const string CallerColumns = """
+        number, CASE WHEN json_valid(manifest) AND json_type(manifest, '$.name.en') = 'text' THEN json_extract(manifest, '$.name.en') END, ordinal,
+        rights, cameras, allowed, switched_on, key_maker_id, key_maker_name, key_made_ms, key_first_used_ms, key_ended, last_seen_ms, stage
         """;
+
+    /// <summary>A whole module: the caller's columns first, then the rest.</summary>
+    private const string Columns = CallerColumns + ", manifest, asked, revision, refused_revision, old_kinds, created_ms, created_by_name, counted_day, counted_events";
+
+    /// <summary>The largest number a browser reads exactly (2^53 - 1): modules are told to the web app by it.</summary>
+    private const long LargestNumber = (1L << 53) - 1;
 
     private const string DayForm = "yyyy-MM-dd";
 
@@ -84,18 +91,21 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
                 }
             }
 
+            long number = FreeNumber(connection, transaction);
             using SqliteCommand insert = Command(
                 connection,
                 transaction,
                 """
-                INSERT INTO added_modules (cameras, key_hash, key_maker_id, key_maker_name, key_made_ms, created_ms, created_by_name)
-                VALUES ('[]', $hash, $by, $byName, $now, $now, $byName) RETURNING number;
+                INSERT INTO added_modules (number, cameras, key_hash, key_maker_id, key_maker_name, key_made_ms, created_ms, created_by_name)
+                VALUES ($number, '[]', $hash, $by, $byName, $now, $now, $byName);
                 """,
+                ("$number", number),
                 ("$hash", ModuleKeys.Stored(TokenKey.Hash(key))),
                 ("$by", by.Id),
                 ("$byName", by.Name),
                 ("$now", now.ToUnixTimeMilliseconds()));
-            return Find(connection, transaction, (long)insert.ExecuteScalar()!, now)!;
+            insert.ExecuteNonQuery();
+            return Find(connection, transaction, number, now)!;
         });
         Record(by, module, $"{by.Name} added {Named(module)}.");
         Tell();
@@ -140,7 +150,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// The module whose key this is; null when the key is no module's or has ended. Nothing is noted of it (<see cref="Use"/>): whether its maker
     /// is disabled is the caller's to ask, as with an access token, and a key that is refused for that has not been used.
     /// </summary>
-    public AddedModule? FindByKey(string key, DateTimeOffset now)
+    public ModuleCaller? FindByKey(string key, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (!TokenKey.LooksRight(key))
@@ -150,11 +160,11 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
         byte[] hash = TokenKey.Hash(key);
         string stored = ModuleKeys.Stored(hash);
-        AddedModule? found;
+        ModuleCaller? found;
         using (SqliteConnection connection = database.Connect())
         {
             // Asked by the hash again, as another key may take its place between the two.
-            found = ModuleKeys.NumberOf(connection, hash) is { } number ? Find(connection, null, number, now, stored) : null;
+            found = ModuleKeys.NumberOf(connection, hash) is { } number ? FindCaller(connection, null, number, now, stored) : null;
         }
 
         if (found is null)
@@ -164,7 +174,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
         if (found.Key.EndedWhy is { } why)
         {
-            if (why == ModuleKeys.Unused && WriteToKey(found.Number, stored, "key_ended = 'unused'", "key_first_used_ms IS NULL", now) is not null)
+            // Written once: whoever goes on trying the key does not take the one place to write from everybody else each time.
+            if (why == ModuleKeys.Unused && !IsEndWritten(found.Number) && WriteToKey(found.Number, stored, "key_ended = 'unused'", "key_first_used_ms IS NULL", now) is not null)
             {
                 KeysEnded([found.Number], ModuleKeys.Unused);
             }
@@ -179,7 +190,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     /// Notes a use of the key <paramref name="found"/> was found by (<see cref="FindByKey"/>), to the minute, and answers the module as it is then.
     /// Null when the key ended or another took its place in between: it is let in no more.
     /// </summary>
-    public AddedModule? Use(AddedModule found, string key, DateTimeOffset now)
+    public ModuleCaller? Use(ModuleCaller found, string key, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(found);
         ArgumentNullException.ThrowIfNull(key);
@@ -190,14 +201,14 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         if (!isStampDue)
         {
             using SqliteConnection connection = database.Connect();
-            return Find(connection, null, found.Number, now, stored) is { Key.EndedWhy: null } still ? still : null;
+            return FindCaller(connection, null, found.Number, now, stored) is { Key.EndedWhy: null } still ? still : null;
         }
 
         return WriteToKey(found.Number, stored, "key_first_used_ms = IFNULL(key_first_used_ms, $now), last_seen_ms = $now", "1", now);
     }
 
     /// <summary>Writes to the module while it has that key and the key has not ended: the module as it is in that write, or null when nothing was written.</summary>
-    private AddedModule? WriteToKey(long number, string storedHash, string what, string when, DateTimeOffset now) => database.Write((connection, transaction) =>
+    private ModuleCaller? WriteToKey(long number, string storedHash, string what, string when, DateTimeOffset now) => database.Write((connection, transaction) =>
     {
         using SqliteCommand command = Command(
             connection,
@@ -206,14 +217,21 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             ("$number", number),
             ("$hash", storedHash));
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        return command.ExecuteNonQuery() == 1 ? Find(connection, transaction, number, now) : null;
+        return command.ExecuteNonQuery() == 1 ? FindCaller(connection, transaction, number, now, storedHash) : null;
     });
+
+    private bool IsEndWritten(long number)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = Command(connection, null, "SELECT key_ended IS NOT NULL FROM added_modules WHERE number = $number;", ("$number", number));
+        return command.ExecuteScalar() is 1L;
+    }
 
     /// <summary>Every module, the first added first, those being removed and what remains of removed ones too.</summary>
     public IReadOnlyList<AddedModule> List()
     {
         using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = Command(connection, null, $"SELECT {Columns} FROM added_modules ORDER BY number;");
+        using SqliteCommand command = Command(connection, null, $"SELECT {Columns} FROM added_modules ORDER BY created_ms, number;");
         return ReadAll(command, time.GetUtcNow());
     }
 
@@ -387,6 +405,37 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         }
     }
 
+    /// <summary>
+    /// A number no module has, drawn and not counted. What a module sent is kept in another database than the modules are: with this one put back
+    /// alone a count would begin again, and a new module would own the events of one that came before it.
+    /// </summary>
+    private long FreeNumber(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        while (true)
+        {
+            long number = numbers?.Invoke() ?? Draw();
+            using SqliteCommand command = Command(connection, transaction, "SELECT COUNT(*) FROM added_modules WHERE number = $number;", ("$number", number));
+            if (command.ExecuteScalar() is 0L)
+            {
+                return number;
+            }
+        }
+    }
+
+    private static long Draw()
+    {
+        Span<byte> bytes = stackalloc byte[sizeof(long)];
+        long number;
+        do
+        {
+            RandomNumberGenerator.Fill(bytes);
+            number = BitConverter.ToInt64(bytes) & LargestNumber;
+        }
+        while (number == 0);
+
+        return number;
+    }
+
     private static bool IsDeveloperMode(SqliteConnection connection, SqliteTransaction? transaction)
     {
         using SqliteCommand command = Command(connection, transaction, "SELECT value FROM meta WHERE key = $key;", ("$key", DeveloperModeKey));
@@ -461,16 +510,23 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         _ => throw new ArgumentOutOfRangeException(nameof(stage)),
     };
 
-    /// <summary>The module of that number, and with <paramref name="hash"/> only while its key has that hash.</summary>
-    private AddedModule? Find(SqliteConnection connection, SqliteTransaction? transaction, long number, DateTimeOffset now, string? hash = null)
+    private AddedModule? Find(SqliteConnection connection, SqliteTransaction? transaction, long number, DateTimeOffset now)
+    {
+        using SqliteCommand command = Command(connection, transaction, $"SELECT {Columns} FROM added_modules WHERE number = $number;", ("$number", number));
+        return ReadAll(command, now).FirstOrDefault();
+    }
+
+    /// <summary>The module of that number while its key has that hash.</summary>
+    private ModuleCaller? FindCaller(SqliteConnection connection, SqliteTransaction? transaction, long number, DateTimeOffset now, string hash)
     {
         using SqliteCommand command = Command(
             connection,
             transaction,
-            $"SELECT {Columns} FROM added_modules WHERE number = $number AND ($hash IS NULL OR key_hash = $hash);",
+            $"SELECT {CallerColumns} FROM added_modules WHERE number = $number AND key_hash = $hash;",
             ("$number", number),
-            ("$hash", (object?)hash ?? DBNull.Value));
-        return ReadAll(command, now).FirstOrDefault();
+            ("$hash", hash));
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? ReadCaller(reader, now) : null;
     }
 
     private List<AddedModule> ReadAll(SqliteCommand command, DateTimeOffset now)
@@ -485,67 +541,76 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         return modules;
     }
 
-    private AddedModule Read(SqliteDataReader reader, DateTimeOffset now)
+    private ModuleCaller ReadCaller(SqliteDataReader reader, DateTimeOffset now)
     {
-        long number = reader.GetInt64(0);
-        ModuleStage stage = reader.GetString(21) switch
+        ModuleStage stage = reader.GetString(13) switch
         {
             "live" => ModuleStage.Live,
             "removing" => ModuleStage.Removing,
             _ => ModuleStage.Remains,
         };
-        DateTimeOffset madeAt = At(reader.GetInt64(13));
-        DateTimeOffset? firstUsed = reader.IsDBNull(14) ? null : At(reader.GetInt64(14));
-        string? ended = reader.IsDBNull(15) ? null : reader.GetString(15);
+        DateTimeOffset madeAt = At(reader.GetInt64(9));
+        DateTimeOffset? firstUsed = reader.IsDBNull(10) ? null : At(reader.GetInt64(10));
+        string? ended = reader.IsDBNull(11) ? null : reader.GetString(11);
         if (ended is null && stage == ModuleStage.Live && ModuleKeys.IsAstray(madeAt, firstUsed, now))
         {
             ended = ModuleKeys.Unused;
         }
 
-        return new AddedModule(
-            number,
-            Stored(1, PackageManifestReader.ReadWritten),
-            Stored(2, PackageManifestReader.ReadWritten),
-            reader.GetInt32(3),
-            reader.IsDBNull(4) ? null : reader.GetInt32(4),
-            Stored(5, ReadKinds) ?? new Dictionary<string, ModuleWords>(),
-            (TokenRights)reader.GetInt32(6) is var rights && ModuleRightRules.IsClosed(rights) ? rights : Unreadable(6, TokenRights.None),
-            reader.IsDBNull(7) ? null : Stored(7, text => CameraLists.TryRead(text, out string[] cameras) ? cameras : null) ?? [],
-            reader.GetBoolean(8),
-            reader.GetBoolean(9),
-            reader.IsDBNull(10) ? null : reader.GetInt32(10),
-            new ModuleKeyFacts(reader.GetString(11), reader.GetString(12), madeAt, firstUsed, ended),
-            At(reader.GetInt64(16)),
-            reader.GetString(17),
-            reader.IsDBNull(18) ? null : At(reader.GetInt64(18)),
-            reader.IsDBNull(19) ? null
-                : DateOnly.TryParseExact(reader.GetString(19), DayForm, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day
-                : Unreadable<DateOnly?>(19, null),
-            reader.GetInt32(20),
+        return new ModuleCaller(
+            reader.GetInt64(0),
+            reader.IsDBNull(1) ? null : reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetInt32(2),
+            (TokenRights)reader.GetInt32(3) is var rights && ModuleRightRules.IsClosed(rights) ? rights : Unreadable(reader, 3, TokenRights.None),
+            reader.IsDBNull(4) ? null : Stored(reader, 4, text => CameraLists.TryRead(text, out string[] cameras) ? cameras : null) ?? [],
+            reader.GetBoolean(5),
+            reader.GetBoolean(6),
+            new ModuleKeyFacts(reader.GetString(7), reader.GetString(8), madeAt, firstUsed, ended),
+            reader.IsDBNull(12) ? null : At(reader.GetInt64(12)),
             stage);
+    }
 
-        // What a column of text holds; nothing for one that no longer reads.
-        T? Stored<T>(int column, Func<string, T?> read)
-            where T : class
+    private AddedModule Read(SqliteDataReader reader, DateTimeOffset now)
+    {
+        ModuleCaller caller = ReadCaller(reader, now);
+        return new AddedModule(
+            caller.Number,
+            Stored(reader, 14, PackageManifestReader.ReadWritten),
+            Stored(reader, 15, PackageManifestReader.ReadWritten),
+            reader.GetInt32(16),
+            reader.IsDBNull(17) ? null : reader.GetInt32(17),
+            Stored(reader, 18, ReadKinds) ?? new Dictionary<string, ModuleWords>(),
+            caller.Rights,
+            caller.Cameras,
+            caller.Allowed,
+            caller.On,
+            caller.Ordinal,
+            caller.Key,
+            At(reader.GetInt64(19)),
+            reader.GetString(20),
+            caller.LastSeen,
+            reader.IsDBNull(21) ? null
+                : DateOnly.TryParseExact(reader.GetString(21), DayForm, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day
+                : Unreadable<DateOnly?>(reader, 21, null),
+            reader.GetInt32(22),
+            caller.Stage);
+    }
+
+    /// <summary>What a column of text holds; nothing for one that no longer reads.</summary>
+    private T? Stored<T>(SqliteDataReader reader, int column, Func<string, T?> read)
+        where T : class =>
+        reader.IsDBNull(column) ? null : read(reader.GetString(column)) ?? Unreadable<T?>(reader, column, null);
+
+    /// <summary>Tells once of a column that no longer reads, and answers what the module goes on with.</summary>
+    private T Unreadable<T>(SqliteDataReader reader, int column, T instead)
+    {
+        long number = reader.GetInt64(0);
+        if (logger is not null && _toldUnreadable.TryAdd((number, reader.GetName(column)), true))
         {
-            if (reader.IsDBNull(column))
-            {
-                return null;
-            }
-
-            return read(reader.GetString(column)) ?? Unreadable<T?>(column, null);
+            ControlLog.AddedModuleUnreadable(logger, number, reader.GetName(column));
         }
 
-        // Told once, and then what the module goes on with.
-        T Unreadable<T>(int column, T instead)
-        {
-            if (logger is not null && _toldUnreadable.TryAdd((number, reader.GetName(column)), true))
-            {
-                ControlLog.AddedModuleUnreadable(logger, number, reader.GetName(column));
-            }
-
-            return instead;
-        }
+        return instead;
     }
 
     /// <summary>The words of the kinds a module no longer sends; null for what is not that. Words without English would fail whoever shows them.</summary>

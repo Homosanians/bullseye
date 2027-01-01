@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Modules.Added;
 namespace Bullseye.Control.Host.Modules.Added;
 
 /// <summary>A module a person added: what it says of itself, and what they allowed it. Never its key, never the key's hash.</summary>
-/// <param name="Number">Its number, never given to another module (<see cref="ModuleSource"/>).</param>
+/// <param name="Number">Its number, drawn at random so that it is never another module's (<see cref="ModuleSource"/>).</param>
 /// <param name="Manifest">What it says of itself as it is in force; null until it has said so, or when what is stored no longer reads.</param>
 /// <param name="Asked">What it says now and a person has still to allow; null when nothing waits.</param>
 /// <param name="Revision">The number of the request, so that what is allowed is what was shown.</param>
@@ -41,7 +41,7 @@ public sealed record AddedModule(
     public string Source { get; } = ModuleSource.Of(Number);
 
     /// <summary>The module as access control decides on it. Whether it is allowed, on and live is asked before.</summary>
-    public ModuleActor ToActor() => new(Source, Rights, Cameras is null ? null : CameraScope.NoneExcept(Cameras));
+    public ModuleActor ToActor() => ActorOf(Source, Rights, Cameras);
 
     /// <summary>Its name, with its number among those of that name from the second on: "Door contact 2". One that has said no name yet has its source.</summary>
     public string NameIn(string? language)
@@ -51,9 +51,42 @@ public sealed record AddedModule(
             return Source;
         }
 
-        string name = Manifest.Name.In(language);
-        return Ordinal is > 1 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name} {Ordinal}") : name;
+        return Numbered(Manifest.Name.In(language), Ordinal);
     }
+
+    internal static ModuleActor ActorOf(string source, TokenRights rights, IReadOnlyList<string>? cameras) =>
+        new(source, rights, cameras is null ? null : CameraScope.NoneExcept(cameras));
+
+    internal static string Numbered(string name, int? ordinal) =>
+        ordinal is > 1 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name} {ordinal}") : name;
+}
+
+/// <summary>
+/// An added module as it comes with its key: what decides whether it is let in and what it may do, and its name for the audit log. It is read at
+/// every request and every look of a stream, so what the module says of itself (<see cref="AddedModule"/>), which can be long, is not.
+/// </summary>
+/// <param name="EnglishName">Its name in English as its manifest has it; null until it has said one.</param>
+/// <param name="Cameras">The cameras it reaches, or null for all of them, later ones too. An empty list is no camera.</param>
+public sealed record ModuleCaller(
+    long Number,
+    string? EnglishName,
+    int? Ordinal,
+    TokenRights Rights,
+    IReadOnlyList<string>? Cameras,
+    bool Allowed,
+    bool On,
+    ModuleKeyFacts Key,
+    DateTimeOffset? LastSeen,
+    ModuleStage Stage)
+{
+    /// <summary>The source its events carry, and its id wherever a module has one.</summary>
+    public string Source { get; } = ModuleSource.Of(Number);
+
+    /// <summary>Its name as the logs have it, as <see cref="AddedModule.NameIn"/> says it without a language.</summary>
+    public string Name => EnglishName is null ? Source : AddedModule.Numbered(EnglishName, Ordinal);
+
+    /// <summary>The module as access control decides on it. Whether it is allowed, on and live is asked before.</summary>
+    public ModuleActor ToActor() => AddedModule.ActorOf(Source, Rights, Cameras);
 }
 
 public enum ModuleStage

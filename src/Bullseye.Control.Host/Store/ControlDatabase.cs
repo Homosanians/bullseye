@@ -1082,14 +1082,15 @@ public sealed class ControlDatabase : IDisposable
         DROP TABLE mode_tokens;
         """,
 
-        // 42: The modules people add. The number is AUTOINCREMENT, which never gives one twice, not even that of a row that is gone: a module's
-        // events and filters name it. Its manifests are in the form it sends them in. rights and cameras are as in access_tokens (cameras null: all, later
+        // 42: The modules people add. The number is drawn at random (AddedModuleStore) and never counted: a module's events and filters name it,
+        // and the events are in another database, so a count would begin again with this one put back alone. At most 2^53 - 1, the largest a
+        // browser reads exactly. Its manifests are in the form it sends them in. rights and cameras are as in access_tokens (cameras null: all, later
         // ones too; an empty array: none). One key each, lower-case hex of SHA-256 over the whole key, and none once the module is being removed;
         // who made it is not a reference, as the module outlives them.
         // And a module can switch the mode: its table takes one as who did, which a CHECK can learn only in a new table.
         """
         CREATE TABLE added_modules (
-            number INTEGER PRIMARY KEY AUTOINCREMENT,
+            number INTEGER PRIMARY KEY CHECK (number BETWEEN 1 AND 9007199254740991),
             manifest TEXT,
             asked TEXT,
             revision INTEGER NOT NULL DEFAULT 0 CHECK (revision BETWEEN 0 AND 2147483647),
