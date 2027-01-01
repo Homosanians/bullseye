@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
 import { useOpeningPress } from './openingPress';
@@ -113,6 +113,8 @@ export interface ConfirmActionProps extends Omit<
   /** The action's refusal, marked on the link (README rule 23). */
   saveFailure?: SaveFailure | null;
   className?: string;
+  /** The link, for a screen that moves the focus to it. */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -130,6 +132,7 @@ export function ConfirmAction({
   saveFailure = null,
   className,
   busy: running = false,
+  ref,
   ...dialog
 }: ConfirmActionProps) {
   const [open, setOpen] = useState(false);
@@ -137,6 +140,7 @@ export function ConfirmAction({
   const why = disabled ? disabledReason : undefined;
   const button = (
     <Button
+      ref={ref}
       variant={destructive ? 'linkDanger' : 'link'}
       aria-haspopup="dialog"
       aria-label={name}

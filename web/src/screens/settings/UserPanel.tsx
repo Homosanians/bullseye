@@ -269,7 +269,12 @@ export function UserPanel({
 
   function chooseLevel(next: AccessLevel) {
     // A preset shows what it holds; Custom starts from what the person has now.
-    change({ level: next, permissions: next === 'custom' ? permissions : PRESETS[next] });
+    // Picked back to what they have: no change of this panel's, so a later Save does not send it.
+    change(
+      next !== 'custom' && next === user?.level
+        ? { level: undefined, permissions: undefined }
+        : { level: next, permissions: next === 'custom' ? permissions : PRESETS[next] },
+    );
     // A level shows its defaults for every feature, as the box will hold them.
     setChosenFeatures({});
     setFeaturesFromPreset(true);
@@ -304,7 +309,8 @@ export function UserPanel({
     });
   }
 
-  function save(agreed = false) {
+  /** Settles once the server has answered, or at once where there is nothing to send yet. */
+  async function save(agreed = false): Promise<void> {
     // Save is busy, not disabled, while it runs (README rule 23); Enter in a field comes here too.
     if (pending) return;
     if (name.trim() === '') {
@@ -340,7 +346,7 @@ export function UserPanel({
             )
           : chosenFeatures;
     const withFeatures = Object.keys(pickedFeatures).length > 0 ? { features: pickedFeatures } : {};
-    void act(async () => {
+    await act(async () => {
       if (user === null) {
         const request: NewUserRequest = {
           ...fields,
@@ -383,6 +389,11 @@ export function UserPanel({
   const isNew = user === null;
   const invited = user?.status === 'invited';
   const disabled = user?.status === 'disabled';
+  // Disable and Enable take each other's place: the focus that was on the one goes to the other.
+  const stateLink = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) stateLink.current?.focus();
+  }, [disabled]);
 
   return (
     <>
@@ -408,9 +419,7 @@ export function UserPanel({
             </Button>
             <Button
               variant="primary"
-              onClick={() => {
-                save();
-              }}
+              onClick={() => void save()}
               disabled={!isNew && !touched}
               busy={pending}
             >
@@ -424,7 +433,7 @@ export function UserPanel({
           aria-label={isNew ? 'New user' : `User ${user.name}`}
           onSubmit={(event) => {
             event.preventDefault();
-            save();
+            void save();
           }}
           noValidate
         >
@@ -581,6 +590,7 @@ export function UserPanel({
               )}
               {disabled ? (
                 <Button
+                  ref={stateLink}
                   variant="link"
                   disabled={pending}
                   onClick={() => {
@@ -591,6 +601,7 @@ export function UserPanel({
                 </Button>
               ) : (
                 <ConfirmAction
+                  ref={stateLink}
                   label="Disable"
                   confirmLabel="Disable"
                   onConfirm={() => setDisabled(user.id, true)}
@@ -627,13 +638,16 @@ export function UserPanel({
           title={t('accessTokens.lowerTitle', { name: user.name })}
           confirmLabel={t('accessTokens.lowerSave')}
           destructive
+          busy={pending}
           onCancel={() => {
             setLowering(false);
           }}
-          onConfirm={() => {
-            setLowering(false);
-            save(true);
-          }}
+          // A refusal may be about a field of the panel: the question goes, and the panel says it.
+          onConfirm={() =>
+            void save(true).finally(() => {
+              setLowering(false);
+            })
+          }
         >
           {t('accessTokens.lowerBody', { name: user.name })}
           {madeTokens.ended !== null && ` ${madeTokens.ended}`}

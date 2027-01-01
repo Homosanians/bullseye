@@ -73,13 +73,13 @@ const DROPPED_ANSWER_BANS = [
     selector:
       "JSXOpeningElement[name.name='ConfirmAction'] > JSXAttribute[name.name='onConfirm'] UnaryExpression[operator='void']",
     message:
-      'Return the promise: the question stays open, its button busy, until the server answers.',
+      'Return the promise: the question stays open, its button busy, until the server answers. (Not seen here: a promise dropped inside a function that is named elsewhere.)',
   },
   {
     selector:
       "JSXOpeningElement[name.name='ConfirmDialog']:not(:has(> JSXAttribute[name.name='busy'])) > JSXAttribute[name.name='onConfirm'] UnaryExpression[operator='void']",
     message:
-      'Give the dialog `busy` while the action runs, and close it once the server has answered.',
+      'Give the dialog `busy` while the action runs, and close it once the server has answered. (Not seen here: a dialog that has `busy` and is closed before the answer all the same.)',
   },
 ];
 
