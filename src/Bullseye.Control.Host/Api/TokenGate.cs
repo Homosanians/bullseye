@@ -79,6 +79,25 @@ public static class TokenGate
     }
 
     /// <summary>
+    /// Logs that the body of an added module's request was refused, one line a minute for each <paramref name="reason"/>: its key alone lets it
+    /// send as many as its budget has. False when the request is no module's, and nothing was logged.
+    /// </summary>
+    internal static bool LogRefusedBody(this HttpContext context, ILogger logger, string path, string reason)
+    {
+        if (context.Program() is not { Module: not null } program)
+        {
+            return false;
+        }
+
+        if (Guard(context).FirstInWindow("body " + reason, program.Id, out int leftOut))
+        {
+            ControlLog.ModuleBodyRefused(logger, program.Id, path, reason, leftOut);
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Marks a route of the app a token may call as well. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without
     /// it, or with an action no token may do, no token is taken after all.
     /// </summary>
@@ -575,26 +594,33 @@ public sealed class TokenGuard(TimeProvider time)
     public const int MaxSources = 10_000;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, long> _logged = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long At, int LeftOut)> _logged = new(StringComparer.Ordinal);
 
     /// <summary>Wrong keys, per source.</summary>
     public SignInThrottle Throttle { get; } = new(time);
 
     /// <summary>True for the first refusal of <paramref name="kind"/> for <paramref name="bucket"/>, a source or a token's id, in a window: the one to log.</summary>
-    public bool FirstInWindow(string kind, string bucket)
+    public bool FirstInWindow(string kind, string bucket) => FirstInWindow(kind, bucket, out _);
+
+    /// <inheritdoc cref="FirstInWindow(string, string)"/>
+    /// <param name="leftOut">How many were not logged since the last one that was, for the line to say.</param>
+    public bool FirstInWindow(string kind, string bucket, out int leftOut)
     {
         string key = kind + "|" + bucket;
         long now = time.GetTimestamp();
         lock (_gate)
         {
-            if (_logged.TryGetValue(key, out long at) && time.GetElapsedTime(at, now) < LogWindow)
+            bool isKnown = _logged.TryGetValue(key, out (long At, int LeftOut) last);
+            leftOut = last.LeftOut;
+            if (isKnown && time.GetElapsedTime(last.At, now) < LogWindow)
             {
+                _logged[key] = (last.At, ++leftOut);
                 return false;
             }
 
             if (_logged.Count >= MaxSources)
             {
-                foreach (string old in _logged.Where(entry => time.GetElapsedTime(entry.Value, now) >= LogWindow).Select(entry => entry.Key).ToList())
+                foreach (string old in _logged.Where(entry => time.GetElapsedTime(entry.Value.At, now) >= LogWindow).Select(entry => entry.Key).ToList())
                 {
                     _logged.Remove(old);
                 }
@@ -605,7 +631,7 @@ public sealed class TokenGuard(TimeProvider time)
                 }
             }
 
-            _logged[key] = now;
+            _logged[key] = (now, 0);
             return true;
         }
     }

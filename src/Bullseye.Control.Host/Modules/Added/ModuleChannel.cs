@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Modules.Added;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Media;
@@ -24,7 +25,7 @@ public sealed record ModuleChannelMessage(
 /// whatever the module may do, and while it is open the module is connected.
 /// </summary>
 internal sealed class ModuleChannel(
-    ModuleStates states, AddedModules modules, AddedModuleStore store, ModulePresence presence, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
+    ModuleStates states, AddedModules modules, AddedModuleStore store, ModulePresence presence, TokenGuard guard, TimeProvider time, IOptions<JsonOptions> json, ILoggerFactory loggers)
 {
     /// <summary>How often it says that it is alive, whatever else it says. The state is looked at then too, for what changed and nobody told.</summary>
     public static readonly TimeSpan AliveEvery = TimeSpan.FromSeconds(30);
@@ -54,12 +55,22 @@ internal sealed class ModuleChannel(
         string source = ModuleSource.Of(watch.Number);
         using IDisposable place = presence.Enter(watch.Number, out _, out CancellationToken replaced);
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(watch.Ended, replaced);
-        ControlLog.ModuleChannelOpened(_logger, source);
+        if (guard.FirstInWindow("channel opened", source, out int leftOut))
+        {
+            ControlLog.ModuleChannelOpened(_logger, source, leftOut);
+        }
+
         (int code, string reason) = await ProgramLine.ServeAsync(
             socket,
             line => TellAsync(line, watch, source),
             () => watch.Reason is { } why ? (VideoRelay.SessionEndedCode, why) : replaced.IsCancellationRequested ? (ReplacedCode, "replaced") : null,
-            error => ControlLog.ModuleChannelFailed(_logger, source, error.GetType().Name),
+            error =>
+            {
+                if (guard.FirstInWindow("channel failed", source, out int others))
+                {
+                    ControlLog.ModuleChannelFailed(_logger, source, error.GetType().Name, others);
+                }
+            },
             time,
             ended.Token,
             aborted,

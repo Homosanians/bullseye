@@ -140,7 +140,11 @@ public static class JsonBody
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         PathString path = context.Request.Path;
         IPAddress? source = ClientAddress.Of(context);
-        ControlLog.BodyRefused(logger, path, source, reason);
+        if (!context.LogRefusedBody(logger, path, reason))
+        {
+            ControlLog.BodyRefused(logger, path, source, reason);
+        }
+
         context.RequestServices.GetRequiredService<ApiMeasurements>().Refused(reason);
         return Problems.Of(status, Problems.Validation, title);
     }

@@ -78,7 +78,11 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
             _ => (StatusCodes.Status400BadRequest, "request_malformed", "The request could not be read"),
         };
         System.Net.IPAddress? source = ClientAddress.Of(context);
-        ControlLog.BadRequest(_logger, route, source, status, reason);
+        if (!context.LogRefusedBody(_logger, route, reason))
+        {
+            ControlLog.BadRequest(_logger, route, source, status, reason);
+        }
+
         if (context.Response.HasStarted)
         {
             return true;
