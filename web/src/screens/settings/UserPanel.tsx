@@ -223,7 +223,7 @@ function SetPasswordDialog({
             />
           </SavingFields>
           <ModalActions>
-            <Button block onClick={onClose} disabled={pending}>
+            <Button block onClick={onClose}>
               Cancel
             </Button>
             <Button variant="primary" type="submit" block busy={pending}>
@@ -498,10 +498,10 @@ export function UserPanel({
         onClose={onClose}
         footer={
           <div className={styles.footer}>
-            {/* eslint-disable-next-line bullseye/saving-fields -- What was changed since stays in the panel: unsentAfter. */}
-            <Button variant="text" onClick={onClose} disabled={pending}>
+            <Button variant="text" onClick={onClose}>
               Cancel
             </Button>
+            {/* eslint-disable-next-line bullseye/saving-fields -- What was changed since stays in the panel: unsentAfter. */}
             <Button
               variant="primary"
               onClick={() => void save()}

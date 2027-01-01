@@ -165,7 +165,7 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
       <ErrorAlert className={styles.signInAlert}>{failures.general ?? null}</ErrorAlert>
       <div className={styles.changePasswordActions}>
         {!forced && (
-          <Button variant="text" onClick={onCancel} disabled={pending}>
+          <Button variant="text" onClick={onCancel}>
             Cancel
           </Button>
         )}

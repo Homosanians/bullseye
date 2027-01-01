@@ -18,7 +18,7 @@ import {
   Video,
   VideoOff,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { FilterSubscription, SubscriptionActivity } from '../../api/types';
@@ -30,12 +30,14 @@ import { NoDeviceHint } from '../../filters/NoDeviceHint';
 import { refusalWords } from '../../filters/problems';
 import { useNoDevice } from '../../filters/useNoDevice';
 import {
+  draftOf,
   goingOf,
   lastFiredText,
   valueText,
   type BoxTrigger,
   type NoticeRow,
   type RowGroup,
+  type SubscriptionChange,
 } from './notificationRows';
 import tab from './notificationsTab.module.css';
 
@@ -71,21 +73,31 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
 /**
  * My subscriptions and my notices per filter, read once and kept as the rows change them, and a
  * row's switch: on follows the filter's urgency, off leaves it; a refusal puts the row back and
- * says why on its switch.
+ * says why on its switch. `save` writes one change of a subscription. A write replaces the whole
+ * subscription, so a filter's writes go one after the other, each built on the newest one; those of
+ * another filter do not wait for them.
  */
 export function useMyNotices() {
   const api = useApi();
   const failures = useSaveFailures();
   const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription> | null>(null);
   const [activity, setActivity] = useState<ReadonlyMap<string, SubscriptionActivity>>(new Map());
+  /** The newest subscriptions known, for a write that is sent later than it was asked for. */
+  const newest = useRef<ReadonlyMap<string, FilterSubscription>>(new Map());
+  /** Each filter's last write, whatever became of it. */
+  const writes = useRef(new Map<string, Promise<unknown>>());
+  const know = useCallback((next: ReadonlyMap<string, FilterSubscription>) => {
+    newest.current = next;
+    setMine(next);
+  }, []);
   useEffect(() => {
     let live = true;
     api.listMySubscriptions().then(
       (list) => {
-        if (live) setMine(new Map(list.map((one) => [one.filterId, one])));
+        if (live) know(new Map(list.map((one) => [one.filterId, one])));
       },
       () => {
-        if (live) setMine(new Map());
+        if (live) know(new Map());
       },
     );
     api.getMySubscriptionActivity().then(
@@ -97,38 +109,49 @@ export function useMyNotices() {
     return () => {
       live = false;
     };
-  }, [api]);
-  const put = useCallback((filterId: string, subscription: FilterSubscription | null) => {
-    setMine((was) => {
-      const next = new Map(was ?? []);
-      if (subscription === null) next.delete(filterId);
-      else next.set(filterId, subscription);
-      return next;
+  }, [api, know]);
+  const put = (filterId: string, subscription: FilterSubscription | null) => {
+    const next = new Map(newest.current);
+    if (subscription === null) next.delete(filterId);
+    else next.set(filterId, subscription);
+    know(next);
+  };
+  const inTurn = (filterId: string, write: () => Promise<void>) => {
+    const done = (writes.current.get(filterId) ?? Promise.resolve()).then(write);
+    writes.current.set(
+      filterId,
+      done.catch(() => undefined),
+    );
+    return done;
+  };
+
+  const save = (filterId: string, change: SubscriptionChange) =>
+    inTurn(filterId, async () => {
+      const now = newest.current.get(filterId);
+      // Switched off meanwhile: a write would switch it on again.
+      if (now === undefined) return;
+      put(filterId, await api.putMyFilterSubscription(filterId, draftOf(now, change(now))));
     });
-  }, []);
 
   const flip = (row: NoticeRow, on: boolean) => {
-    const was = row.subscription;
     const id = row.filter.id;
-    const done = on
-      ? api.putMyFilterSubscription(id, { channels: null, nudge: 0 }).then((made) => {
-          put(id, made);
-        })
-      : api.leaveMyFilterSubscription(id).then(() => {
-          put(id, null);
-        });
-    done.then(
+    inTurn(id, async () => {
+      if (on) put(id, await api.putMyFilterSubscription(id, { channels: null, nudge: 0 }));
+      else {
+        await api.leaveMyFilterSubscription(id);
+        put(id, null);
+      }
+    }).then(
       () => {
         failures.succeed(id);
       },
       (failure: unknown) => {
-        put(id, was);
         failures.fail(id, row.name, refusalWords(failure));
       },
     );
   };
 
-  return { mine, activity, put, flip, failures };
+  return { mine, activity, save, flip, failures };
 }
 
 /**
