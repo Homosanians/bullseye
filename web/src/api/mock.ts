@@ -667,6 +667,8 @@ export interface MockOptions {
    * switch on a module whose models the catalogue does not have yet, and its screens are drawn.
    */
   modelsFor?: readonly string[];
+  /** Public filters with a Mode condition are there from the start. */
+  modeFilters?: boolean;
   /** The worker that reads a Smart search sentence is away: a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
   /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
@@ -917,6 +919,7 @@ export function createMockControlPlane(
   /** The filters routes: the built-ins, `mockPhase1d`'s rules and views as filters, and its own. */
   const filters = createMockFilters({
     now,
+    modeFilters: options.modeFilters === true,
     userId: () => phase1b.userId(),
     moduleGroups: () => phase1f.filterGroups(),
     isAdmin: () => phase1b.me().isAdmin,

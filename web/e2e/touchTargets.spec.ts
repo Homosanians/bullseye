@@ -25,13 +25,13 @@ test.beforeEach(async ({ page }) => {
   if (size !== null && size.width < 600) await page.setViewportSize({ width: 375, height: 812 });
 });
 
-/** Names one chip longer than its line: no camera of the mock is called that much. */
-async function nameLong(chip: Locator) {
+/** Gives one chip other words, by default longer than its line: no camera of the mock is called that much. */
+async function nameChip(chip: Locator, words = LONG) {
   await chip.evaluate((item, name) => {
     const words = item.querySelector('[title]');
     if (words === null) throw new Error('The chip has no words.');
     words.textContent = name;
-  }, LONG);
+  }, words);
 }
 
 /** The chip is one of touch, and its remove button lies inside it: no empty room is kept beside it. */
@@ -162,7 +162,7 @@ test('the cameras of a user: each × is a finger’s target beside its words', a
   await expectChipsUnderAFinger(scope.getByRole('list'), 6);
   await expectNoSidewaysScroll(page, 'a user with six cameras');
 
-  await nameLong(scope.getByRole('listitem').nth(2));
+  await nameChip(scope.getByRole('listitem').nth(2));
   await expectChipsUnderAFinger(scope.getByRole('list'), 6);
   await expectNoSidewaysScroll(page, 'a user with a long camera name');
 
@@ -188,7 +188,7 @@ test('the filters in force over the events: each × is a finger’s target besid
   await expect(list).toBeVisible();
   await fontsReady(page);
   await expectChipsUnderAFinger(list, CAMERAS.length);
-  await nameLong(list.getByRole('listitem').nth(2));
+  await nameChip(list.getByRole('listitem').nth(2));
   await expectChipsUnderAFinger(list, CAMERAS.length);
   await expectNoSidewaysScroll(page, 'the events with six filters');
 });
@@ -204,7 +204,7 @@ test('the words a module takes from a description: each × is a finger’s targe
   await expect(list).toBeVisible();
   await fontsReady(page);
   await expectChipsUnderAFinger(list, 6);
-  await nameLong(list.getByRole('listitem').nth(2));
+  await nameChip(list.getByRole('listitem').nth(2));
   await expectChipsUnderAFinger(list, 6);
   await expectNoSidewaysScroll(page, 'a description with six chips');
 });
@@ -284,6 +284,45 @@ test('the links of a row of actions are each as tall as a finger, and so are the
   }
 });
 
+test('the links on a vehicle’s, a person’s and a list’s card are each as tall as a finger', async ({
+  page,
+}) => {
+  const tall = async (names: RegExp[]) => {
+    for (const name of names) {
+      const link = page.getByRole('button', { name }).first();
+      await expect(link).toBeVisible();
+      const reach = await hitArea(link);
+      expect(reach.height, `${String(name)}: too short`).toBeGreaterThanOrEqual(TARGET);
+    }
+  };
+  await page.goto('./?modules=plates#/plates/vehicles');
+  await tall([/^Edit$/, /^Delete$/, /^New filter for /]);
+  await page.goto('./?modules=plates#/plates/lists');
+  await tall([/^Remove .* from the list$/, /^Add a plate$/]);
+  await page.goto('./?modules=faces#/faces');
+  await page
+    .getByRole('button', { name: /^Person A/ })
+    .first()
+    .click();
+  await tall([/^New filter for /, /^Select$/, /^Change$/, /^Delete$/]);
+});
+
+test('a chip stands in the middle of its line beside a taller one', async ({ page }) => {
+  await page.goto('./?modules=smart_search#/events?show=detections&similar=ss-object-1');
+  const list = page.getByRole('list', { name: 'Searching by example' });
+  await expect(list).toBeVisible();
+  // Short enough that both stand on one line of a phone.
+  await nameChip(list.getByRole('listitem').first(), 'Person');
+  const middles = await list.getByRole('listitem').evaluateAll((items) =>
+    items.map((item) => {
+      const box = (item.firstElementChild ?? item).getBoundingClientRect();
+      return box.top + box.height / 2;
+    }),
+  );
+  expect(middles).toHaveLength(2);
+  expect(middles[0]).toBeCloseTo(middles[1] ?? 0, 0);
+});
+
 const LINK_ROW = 'div[class*="_links_"]:has(> span[class*="_item_"])';
 
 /**
@@ -297,7 +336,8 @@ async function linkRows(page: Page) {
 
 /**
  * What a link's target lies over that is another control's: the link is lifted away and the screen
- * asked what is under its 44 px. Words and air are free to be covered.
+ * asked what is under its 44 px of height and under the width its `::after` takes. Words and air
+ * are free to be covered.
  */
 async function controlsUnder(link: Locator) {
   await link.evaluate((element) => {
@@ -307,11 +347,14 @@ async function controlsUnder(link: Locator) {
     const box = element.getBoundingClientRect();
     const top = box.top + Math.min(0, (box.height - target) / 2);
     const bottom = box.bottom - Math.min(0, (box.height - target) / 2);
+    const after = getComputedStyle(element, '::after');
+    const left = box.left + Math.min(0, parseFloat(after.left) || 0);
+    const right = box.right - Math.min(0, parseFloat(after.right) || 0);
     element.style.pointerEvents = 'none';
     const found = new Set<string>();
     // 1 px in: two targets that touch share that edge on a screen of two dots to the pixel.
     for (let y = top + 1; y <= bottom - 1; y += 1) {
-      for (let x = box.left + 0.5; x < box.right; x += 3) {
+      for (let x = left + 1; x <= right - 1; x += 1) {
         const control = document
           .elementFromPoint(x, y)
           ?.closest('a, button, input, select, textarea, label, [role], [tabindex]');
@@ -334,8 +377,6 @@ const LINK_PLACES: {
   where: string;
   address: string;
   opens?: (page: Page) => Promise<void>;
-  /** The screen makes its links a control's height with a mouse too. */
-  high?: number;
 }[] = [
   { where: 'a camera', address: './#/devices/gate' },
   {
@@ -349,6 +390,19 @@ const LINK_PLACES: {
     where: 'the module values of a camera',
     address: './?modules=faces,plates,smart_search#/devices/gate',
     opens: openTab('Settings'),
+  },
+  { where: 'the filters of a mode', address: './?modeFilters=1#/settings/modes' },
+  { where: 'a vehicle', address: './?modules=plates#/plates/vehicles' },
+  { where: 'a list of plates', address: './?modules=plates#/plates/lists' },
+  {
+    where: 'a person',
+    address: './?modules=faces#/faces',
+    opens: async (page) => {
+      await page
+        .getByRole('button', { name: /^Person A/ })
+        .first()
+        .click();
+    },
   },
   { where: 'Settings, Cameras', address: './#/settings/cameras' },
   {
@@ -364,7 +418,7 @@ const LINK_PLACES: {
       await page.getByRole('button', { name: /^Gate opener/ }).click();
     },
   },
-  { where: 'a case', address: './#/cases/shed-break-in', high: TARGET },
+  { where: 'a case', address: './#/cases/shed-break-in' },
   {
     where: 'a user',
     address: './?varied=1#/settings/users',
@@ -384,7 +438,8 @@ for (const place of LINK_PLACES) {
     const rows = await linkRows(page);
     await expect(rows.first()).toBeVisible();
     await fontsReady(page);
-    const high = (place.high ?? LINE) + 1;
+    const high = LINE + 1;
+    // Soft where a row may be wrong in two ways at once: the run then names every link at fault.
     for (const row of await rows.all()) {
       if (!(await row.isVisible())) continue;
       const links = await row.locator('a, button').all();
@@ -394,9 +449,13 @@ for (const place of LINK_PLACES) {
         const box = await boxOf(link);
         tops.add(Math.round(box.y - (await boxOf(row)).y));
         expect(box.height, `${name}: drawn higher than its words`).toBeLessThanOrEqual(high);
-        expect(await controlsUnder(link), `what the target of ${name} lies over`).toEqual([]);
+        expect.soft(await controlsUnder(link), `what the target of ${name} lies over`).toEqual([]);
         const reach = await hitArea(link);
         expect(reach.height, `${name}: too short`).toBeGreaterThanOrEqual(TARGET);
+        // A short word's target takes half the gap to its neighbours, 8 px at the least, up to 44.
+        expect
+          .soft(reach.width, `${name}: too narrow`)
+          .toBeGreaterThanOrEqual(Math.min(TARGET, box.width + 16) - 1);
       }
       if (tops.size === 1) {
         // Without the padding and the line over it that a panel gives the row.

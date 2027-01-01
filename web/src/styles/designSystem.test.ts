@@ -205,9 +205,12 @@ test('a finger-sized target is --size-touch-target: no 44 px written out', () =>
   expect(found).toEqual([]);
 });
 
-/** The control a selector ends in, when it is named bare inside something else: `.chips button`, `.scope [role='combobox']`. */
+/**
+ * The control a selector ends in, when it is named bare inside something else: `.chips button`,
+ * `.actions > a`, `.scope [role='combobox']`. What a `:not()` leaves out does not name it.
+ */
 const INNER_CONTROL =
-  /[\s>+~](?:(?:button|input|select)(?![\w-])|\[role=['"]?combobox['"]?\]|:(?:is|where)\([^)]*\b(?:button|input|select)\b[^)]*\))[^\s>+~.]*$/;
+  /[\s>+~](?:(?:a|button|input|label|select)(?![\w-])|\[role=['"]?(?:button|combobox|tab)['"]?\]|:(?:is|where)\([^)]*\b(?:a|button|input|label|select)\b[^)]*\))[^\s>+~.]*$/;
 
 /** The rules of a sheet that give a control inside something else a finger's size. */
 function innerControlsSizedForAFinger(css: string): string[] {
@@ -217,20 +220,34 @@ function innerControlsSizedForAFinger(css: string): string[] {
   return [...rules].flatMap(({ groups }) => {
     const sizes = [
       ...(groups?.body ?? '').matchAll(
-        /(?:^|[;\s])((?:min-|max-)?(?:width|height|inline-size|block-size)\s*:[^;]*var\(--size-touch(?:-target)?\)[^;]*)/g,
+        /(?:^|[;\s])((?:min-|max-)?(?:width|height|inline-size|block-size)\s*:[^;]*var\(--size-(?:touch(?:-target)?|control)\)[^;]*)/g,
       ),
     ].map((m) => (m[1] ?? '').replace(/\s+/g, ' ').trim());
     if (sizes.length === 0) return [];
     return (groups?.selectors ?? '')
       .split(/,(?![^(]*\))/)
       .map((selector) => selector.replace(/\s+/g, ' ').trim())
-      .filter((selector) => INNER_CONTROL.test(selector))
+      .filter((selector) => INNER_CONTROL.test(selector.replace(/:not\([^)]*\)/g, '')))
       .map((selector) => `${selector} { ${sizes.join('; ')} }`);
   });
 }
 
 /** Keep it short: a new entry needs its reason. */
 const INNER_CONTROL_KNOWN = [
+  // A field the page draws itself, with no component inside it: the class names its plain input.
+  'screens/cases/cases.module.css: .savedText input:not(.titleInput) { min-height: var(--size-control) }',
+  // The row where modules put an event's actions: a module's own link is no smaller than a button.
+  'screens/events/events.module.css: .eventsDetailsActions > a { min-height: var(--size-control) }',
+  'screens/events/events.module.css: .eventsDetailsActions > button { min-height: var(--size-control) }',
+  // A phone sheet's rows of ticks: the whole row is the tick's target. To move into the list itself.
+  'screens/events/events.module.css: .eventsSheetBody li label { min-height: var(--size-touch) }',
+  'screens/logs.module.css: .logSheet li label { min-height: var(--size-touch) }',
+  // A chip that is a glyph alone is a square: only its width, never past its own box.
+  'screens/screens.module.css: .scrollerPhoneKinds > button { min-width: var(--size-control) }',
+  // The one link of the page that is not there: a plain link, no component's.
+  'screens/screens.module.css: .notFound a { min-height: var(--size-touch) }',
+  // The stacked choices of a user's rights on a phone. To become SegmentedControl's own way to stack.
+  'screens/settings/users.module.css: .touchSeg.touchSeg > label { height: var(--size-touch) }',
   // The design system draws a chip as it is on touch, for a reader with a mouse.
   'designSystem/designSystem.module.css: .chipTouch button { width: var(--size-touch-target) }',
   // Its own "Don't" for this rule.
@@ -263,6 +280,11 @@ test('the check sees an inner control in a list, behind a combinator and inside 
   expect(seen(`.chips > button:hover ${sizes}`)).toBe(1);
   expect(seen(`.scope [role='combobox'] ${sizes}`)).toBe(1);
   expect(seen(`.caption :is(a, button) ${sizes}`)).toBe(1);
+  expect(seen(`.actions > a ${sizes}`)).toBe(1);
+  expect(seen(`.segments > label ${sizes}`)).toBe(1);
+  expect(seen(`.bar [role='tab'] ${sizes}`)).toBe(1);
+  expect(seen(`.chips button:not(.own) ${sizes}`)).toBe(1);
+  expect(seen('.chips button { height: var(--size-control); }')).toBe(1);
   expect(seen(`@media (pointer: coarse) { .own,\n  .tabs button ${sizes} }`)).toBe(1);
   // A screen's own class, an element that is the class itself, and a rule that sizes nothing.
   expect(seen(`.own ${sizes}`)).toBe(0);
