@@ -42,7 +42,7 @@ export function LeaveFilter({
   }
   return (
     <Modal title={t('filters.leave.title')} onClose={onStay} compact>
-      <div style={{ marginTop: 'var(--space-4)' }}>{words}</div>
+      <p style={{ marginBottom: 'var(--space-4)' }}>{words}</p>
       <ModalActions>
         <Button block onClick={onStay}>
           {t('filters.leave.stay')}
