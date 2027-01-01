@@ -174,16 +174,19 @@ export function deviceLabel(userAgent: string): string {
 }
 
 /**
- * The worker cannot always steer a window of the app (one it does not control), so it sends the
- * place instead and the app moves itself there. Only an address inside the app is taken.
+ * A press on a notification hands its place to the page that is open (`open`), which says that it takes
+ * it and goes there as by a link: the worker would steer the window past the guard on unsaved changes.
+ * `path` is what a worker sends that could not steer the window. Only an address inside the app is taken.
  */
 export function listenForNotificationClicks(): void {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent<unknown>) => {
-    const data = event.data as { path?: unknown } | null;
-    if (typeof data?.path === 'string' && data.path.startsWith('#/')) {
-      navigate(data.path);
-    }
+    const data = event.data as { open?: unknown; path?: unknown } | null;
+    const path = data?.open ?? data?.path;
+    if (typeof path !== 'string' || !path.startsWith('#/')) return;
+    // Taken: the worker then leaves the window alone, whatever the person answers here.
+    event.ports[0]?.postMessage(true);
+    navigate(path);
   });
 }
 
