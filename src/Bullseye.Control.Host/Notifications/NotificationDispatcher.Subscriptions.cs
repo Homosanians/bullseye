@@ -703,8 +703,8 @@ public sealed partial class NotificationDispatcher
             : null;
 
     /// <summary>
-    /// What a filter with a <c>list_match</c> notices: a read on one of its lists, at the read's first change and at each better
-    /// read after, never a low read. The first of its lists the read is on whose
+    /// What a filter with a <c>list_match</c> notices: a read on one of its lists, at the read's first change, at each better
+    /// read after and when a live look says again what was held quiet, never a low read. The first of its lists the read is on whose
     /// cooldown lets it through (per list, identity and camera, <see cref="ListCooldowns"/>) words the notice; when every one holds it,
     /// nothing. The camera's break never holds it.
     /// </summary>
@@ -715,6 +715,7 @@ public sealed partial class NotificationDispatcher
         // An OR filter ("a car OR on list X") passes by its other branch: the list notice itself must still refuse a read no calibrated reader made.
         if (Lists is null || ReadAlerting.Refuses(read.Event, read.Context) || e.CameraId is not { } camera
             || change.Phase == EventPhase.Updated && !change.NewFacts.Contains(Tier2.EnrichmentIngest.EnrichmentData) && !change.NewFacts.Contains(ListMatchCondition.DataKey)
+                && !change.GoneFacts.Contains(ListMatchCondition.QuietKey)
             || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true")
         {
             return null;
