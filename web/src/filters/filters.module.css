@@ -246,6 +246,20 @@
   margin: var(--space-2) 0 max(var(--space-group), var(--pane-end, 0px));
 }
 
+/* Said in the foot when there is something to say: an empty region takes no row of it. */
+.filtersElsewhere {
+  display: contents;
+}
+
+.filtersElsewhere > * {
+  margin-bottom: var(--space-2);
+}
+
+/* Where the editor stands (`editorPlace.tsx`): no box of its own, the pane lays the editor out itself. */
+.filtersPlace {
+  display: contents;
+}
+
 /* A hint among a card's rows, which bring their own room: as much over it as under it. */
 .filtersHint {
   margin: var(--space-2) 0;
@@ -262,8 +276,20 @@
 }
 
 /* Last in its pane (a dialog, the middle column), its foot ends where the pane does. */
-:not(.filtersFold) > .filtersEditor:last-child {
+.filtersEditor:last-child {
   margin-bottom: 0;
+}
+
+/* In a fold more follows it. */
+.filtersFold .filtersEditor:last-child {
+  margin-bottom: max(var(--space-group), var(--pane-end, 0px));
+}
+
+/* On a phone the dialog's title brings the only space over it. */
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .filtersEditor[data-place='dialog'] {
+    margin-top: 0;
+  }
 }
 
 .filtersField,
@@ -580,7 +606,7 @@ button.filtersSettingRow .filtersSettingValue {
   color: var(--color-text-primary);
 }
 
-/* Delete at the left; Save as copy and Save, the primary, at the right; held at the bottom. */
+/* Delete at the left; what becomes of the changes at the right, Save, the primary, last. */
 .filtersFooter {
   display: flex;
   flex-wrap: wrap;
@@ -588,8 +614,14 @@ button.filtersSettingRow .filtersSettingValue {
   gap: var(--space-2);
 }
 
-.filtersFooterGap {
-  flex: 1;
+/* One group at the end of the row: where Delete and it do not fit beside each other, it goes under
+   Delete whole, never Save alone. */
+.filtersFooterMain {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 /* One foot, kept in sight while its pane scrolls: a hairline over it, the pane's surface. It reaches

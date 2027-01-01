@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { MeContext } from './api/permissions';
-import { parseRoute } from './navigation';
+import { currentHash, parseRoute } from './navigation';
 import { InviteAccept } from './screens/InviteAccept';
 import { SharedCase } from './screens/SharedCase';
 
@@ -23,7 +23,7 @@ function subscribeToHash(onChange: () => void) {
  * with no account is not sent to the sign-in form). Every other address is the app, `children`.
  */
 export function Root({ children }: { children: ReactNode }) {
-  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
+  const hash = useSyncExternalStore(subscribeToHash, currentHash);
   const kind = PUBLIC_KINDS[parseRoute(hash).areaId];
   // Nobody is signed in here: what a screen shows by permission, it shows to no one.
   if (kind !== undefined) {

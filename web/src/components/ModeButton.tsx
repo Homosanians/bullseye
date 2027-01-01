@@ -16,6 +16,7 @@ import styles from './ModeButton.module.css';
 import { Popover } from './Popover';
 import { RadioGroup } from './Radio';
 import { useSaveFailures } from './saveFailure';
+import { SavingFields } from './SavingFields';
 import { SegmentedControl } from './SegmentedControl';
 import { Skeleton } from './Skeleton';
 import { useMediaQuery } from './useMediaQuery';
@@ -160,45 +161,47 @@ export function ModePanel({ view, canSwitch, onSwitch, onBack }: ModePanelProps)
       <p className={styles.state}>{stateText(view)}</p>
       {canSwitch && (
         <>
-          <SegmentedControl
-            label={t('modes.choose')}
-            fill
-            value={chosen}
-            onChange={(value) => {
-              setChosen(value);
-              failures.succeed('switch');
-            }}
-            options={MODES.map((mode) => ({
-              value: mode,
-              label: (
-                <span className={styles.option}>
-                  <Icon icon={ICONS[mode]} size="sm" />
-                  {modeName(mode)}
+          <SavingFields busy={busy !== null}>
+            <SegmentedControl
+              label={t('modes.choose')}
+              fill
+              value={chosen}
+              onChange={(value) => {
+                setChosen(value);
+                failures.succeed('switch');
+              }}
+              options={MODES.map((mode) => ({
+                value: mode,
+                label: (
+                  <span className={styles.option}>
+                    <Icon icon={ICONS[mode]} size="sm" />
+                    {modeName(mode)}
+                  </span>
+                ),
+              }))}
+            />
+            {/* With no change ahead, "until the schedule changes" would hold for good: no choice to make. */}
+            {next !== null && (
+              <div className={styles.field}>
+                <span id={howLongId} className={styles.label}>
+                  {t('modes.howLong')}
                 </span>
-              ),
-            }))}
-          />
-          {/* With no change ahead, "until the schedule changes" would hold for good: no choice to make. */}
-          {next !== null && (
-            <div className={styles.field}>
-              <span id={howLongId} className={styles.label}>
-                {t('modes.howLong')}
-              </span>
-              <RadioGroup
-                label={t('modes.howLong')}
-                labelledBy={howLongId}
-                value={hold}
-                onChange={setHold}
-                options={[
-                  {
-                    value: 'schedule',
-                    label: t('modes.untilSchedule', { time: whenText(next) }),
-                  },
-                  { value: 'indefinite', label: t('modes.untilChanged') },
-                ]}
-              />
-            </div>
-          )}
+                <RadioGroup
+                  label={t('modes.howLong')}
+                  labelledBy={howLongId}
+                  value={hold}
+                  onChange={setHold}
+                  options={[
+                    {
+                      value: 'schedule',
+                      label: t('modes.untilSchedule', { time: whenText(next) }),
+                    },
+                    { value: 'indefinite', label: t('modes.untilChanged') },
+                  ]}
+                />
+              </div>
+            )}
+          </SavingFields>
           <div className={styles.actions}>
             <Button
               variant="primary"

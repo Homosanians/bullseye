@@ -161,6 +161,9 @@ The actions in a user's panel:
   is enabled. This happens at once; what you changed in the panel and have not saved yet stays there.
 - **Delete:** removes the user, and revokes the access tokens they made. This cannot be undone.
 
+**While it saves:** what you change in the panel after you pressed Save is not part of that save. It stays
+in the panel and is still to be saved.
+
 **Two admins at once:** Save sends only what you changed in the panel. A new name or e-mail address
 never touches what another admin changed meanwhile. Before it saves rights (the level, permissions,
 features or cameras), Bullseye reads the user again. If another admin changed their rights since you

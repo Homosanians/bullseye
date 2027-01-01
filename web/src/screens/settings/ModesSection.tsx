@@ -83,7 +83,8 @@ function ScheduleCard() {
     api.saveModeSchedule(weekToSchedule(week)).then(
       (view) => {
         apply(view);
-        setEdited(null);
+        // Hours painted meanwhile are still to be saved.
+        setEdited((now) => (now === edited ? null : now));
         setSaving(false);
         failures.succeed(SCHEDULE_FAILURE);
       },
@@ -101,6 +102,7 @@ function ScheduleCard() {
       info={t('modes.scheduleInfo')}
       footer={
         <>
+          {/* eslint-disable-next-line bullseye/saving-fields -- Hours painted since stay, in save. */}
           <Button
             variant="primary"
             disabled={!dirty}

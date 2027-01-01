@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
@@ -76,32 +77,34 @@ function NameDialog({
           void save();
         }}
       >
-        <TextInput
-          label={t('plates.name')}
-          value={name}
-          maxLength={64}
-          error={error ?? undefined}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        {suggestions.length > 0 && (
-          <div className={styles.suggestions} role="group" aria-label={t('plates.suggestions')}>
-            <span className={readStyles.meta}>{t('plates.suggestions')}</span>
-            {suggestions.map((suggestion) => (
-              <Button
-                key={suggestion}
-                variant="link"
-                onClick={() => {
-                  setName(suggestion);
-                  setError(null);
-                }}
-              >
-                {suggestion}
-              </Button>
-            ))}
-          </div>
-        )}
+        <SavingFields busy={busy}>
+          <TextInput
+            label={t('plates.name')}
+            value={name}
+            maxLength={64}
+            error={error ?? undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          {suggestions.length > 0 && (
+            <div className={styles.suggestions} role="group" aria-label={t('plates.suggestions')}>
+              <span className={readStyles.meta}>{t('plates.suggestions')}</span>
+              {suggestions.map((suggestion) => (
+                <Button
+                  key={suggestion}
+                  variant="link"
+                  onClick={() => {
+                    setName(suggestion);
+                    setError(null);
+                  }}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </div>
+          )}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -174,25 +177,27 @@ function AddPlateDialog({
           void add();
         }}
       >
-        <TextInput
-          label={t('plates.plate')}
-          value={text}
-          maxLength={16}
-          placeholder={t('plates.plateHint')}
-          error={error ?? undefined}
-          onChange={(event) => {
-            setText(event.target.value);
-          }}
-        />
-        <TextInput
-          label={t('plates.vehicleName')}
-          value={vehicleName}
-          maxLength={64}
-          placeholder={t('plates.vehicleNameHint')}
-          onChange={(event) => {
-            setVehicleName(event.target.value);
-          }}
-        />
+        <SavingFields busy={busy}>
+          <TextInput
+            label={t('plates.plate')}
+            value={text}
+            maxLength={16}
+            placeholder={t('plates.plateHint')}
+            error={error ?? undefined}
+            onChange={(event) => {
+              setText(event.target.value);
+            }}
+          />
+          <TextInput
+            label={t('plates.vehicleName')}
+            value={vehicleName}
+            maxLength={64}
+            placeholder={t('plates.vehicleNameHint')}
+            onChange={(event) => {
+              setVehicleName(event.target.value);
+            }}
+          />
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

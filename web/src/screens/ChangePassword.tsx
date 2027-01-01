@@ -8,6 +8,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Modal } from '../components/Modal';
+import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
@@ -135,7 +136,7 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
       noValidate
     >
       <UnprotectedNote />
-      <fieldset className={styles.signInFields} disabled={pending}>
+      <SavingFields className={styles.signInFields} busy={pending}>
         <TextInput
           ref={current}
           label="Current password"
@@ -160,11 +161,11 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
           autoComplete="new-password"
           error={failures.again}
         />
-      </fieldset>
+      </SavingFields>
       <ErrorAlert className={styles.signInAlert}>{failures.general ?? null}</ErrorAlert>
       <div className={styles.changePasswordActions}>
         {!forced && (
-          <Button variant="text" onClick={onCancel} disabled={pending}>
+          <Button variant="text" onClick={onCancel}>
             Cancel
           </Button>
         )}

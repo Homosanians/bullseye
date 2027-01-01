@@ -6,7 +6,6 @@ import { usePermissions } from '../../api/permissions';
 import type {
   Device,
   FilterSubscription,
-  FilterSubscriptionDraft,
   NoticeLogRow,
   SavedFilter,
   UserSummary,
@@ -63,12 +62,11 @@ export function NotificationsList({
   /** The row whose panel opens with the tab (`#/events/notifications?filter=<id>`). */
   openFilterId?: string | null;
 }) {
-  const api = useApi();
   const { t } = useTranslation('core');
   const { me } = usePermissions();
   const filters = useFilters();
   const notices = useMyNotices();
-  const { mine, activity, put, flip, failures } = notices;
+  const { mine, activity, save, flip, failures } = notices;
   const [view, setView] = useState<View>('filters');
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState('');
@@ -96,10 +94,6 @@ export function NotificationsList({
   const ready = filters.loaded && mine !== null;
   // A link to a row that is gone (the filter deleted, or no longer mine to use) says so.
   const gone = ready && openId !== null && open === null;
-
-  const save = async (filter: SavedFilter, draft: FilterSubscriptionDraft) => {
-    put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
-  };
 
   return (
     <section
@@ -186,9 +180,10 @@ export function NotificationsList({
       {failures.announcer}
       {open !== null && (
         <NotificationPanel
+          key={open.filter.id}
           row={open}
           now={now}
-          onSave={(draft) => save(open.filter, draft)}
+          onSave={(change) => save(open.filter.id, change)}
           onFlip={(on) => {
             flip(open, on);
           }}

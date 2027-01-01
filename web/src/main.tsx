@@ -325,6 +325,23 @@ async function start() {
     const reaching = mockFetch;
     mockFetch = (input, init) =>
       down ? Promise.reject(new TypeError('Failed to fetch')) : reaching(input, init);
+    // A browser test holds the answers to what the page sends (`window.__holdSaves(true)`), and lets them
+    // go (`false`), to see a form while it saves.
+    let held: (() => void)[] | null = null;
+    (window as unknown as { __holdSaves: (hold: boolean) => void }).__holdSaves = (hold) => {
+      const waiting = held ?? [];
+      held = hold ? waiting : null;
+      if (!hold) for (const answer of waiting) answer();
+    };
+    const sending = mockFetch;
+    mockFetch = (input, init) =>
+      held === null || (init?.method ?? 'GET') === 'GET'
+        ? sending(input, init)
+        : new Promise((resolve, reject) => {
+            held?.push(() => {
+              sending(input, init).then(resolve, reject);
+            });
+          });
     const mockLive = await import('./video/mockLive');
     mockSocket = mockLive.createMockLiveSocket;
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
@@ -339,6 +356,11 @@ async function start() {
       // A camera a follow left where it was: its filter's rule waits for it to come back (`window.__mockWaitForReturn('yard')`).
       __mockWaitForReturn: mockFollow.mockWaitForReturn,
     });
+    // A request of another page, which this one is not told of (`window.__askElsewhere('GET', 'filters')`).
+    (
+      window as unknown as { __askElsewhere: (...of: [string, string, unknown?]) => unknown }
+    ).__askElsewhere = async (method, path, body) =>
+      (await box.fetch(`/api/v1/${path}`, { method, body: JSON.stringify(body) })).json();
     // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
     // said on the socket, unless its kind is switched off for the camera in the settings.
     (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (

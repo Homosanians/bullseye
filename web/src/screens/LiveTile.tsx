@@ -34,6 +34,7 @@ import { useTileAudio } from '../audio/useTileAudio';
 import { setVolume, useVolume } from '../audio/volume';
 import audioStyles from './liveTileAudio.module.css';
 import { NetworkTally } from '../video/statsProbe';
+import { navigate } from '../navigation';
 import { liveFramesMark } from './liveEdge';
 import type { LiveState } from '../video/liveStream';
 import { statusDot } from './deviceLook';
@@ -716,7 +717,7 @@ export function LiveTile({
   // new history entry but with the hashchange that Live reads its path from (as going back to live does).
   const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
     onOpened: () => {
-      window.location.replace(liveHref(deviceId));
+      navigate(liveHref(deviceId), { replace: true });
     },
     onFinished: ptz.reload,
     readFrame: () => readPicture(frontVideo()),

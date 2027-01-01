@@ -17,6 +17,7 @@ import { SettingGroup } from '../../components/SettingRow';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Table, type TableColumn } from '../../components/Table';
 import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
+import { navigate } from '../../navigation';
 import { formatClock, formatDate, useBoxFormat } from '../../time/boxTime';
 import { areaHref } from '../areas';
 import { useNow } from '../useNow';
@@ -174,7 +175,7 @@ export function ApiSection({
   // Then it leaves the address, so that a reload or Back does not open the form again.
   const spent = link !== null && link === taken;
   useEffect(() => {
-    if (spent) window.location.replace(`${areaHref('settings')}/api`);
+    if (spent) navigate(`${areaHref('settings')}/api`, { replace: true });
   }, [spent]);
 
   const open = tokens?.find((token) => token.id === openId) ?? null;

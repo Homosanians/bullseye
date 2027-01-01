@@ -17,6 +17,7 @@ import addToCaseStyles from './cases/addToCase.module.css';
 import styles from './cases/cases.module.css';
 import { describeError } from './errors';
 import { LoadFailure } from '../components/LoadFailure';
+import { SavingFields } from '../components/SavingFields';
 import { formatLastEvent } from './format';
 import { useCameraNames } from './settings/useCameraNames';
 import { useNow } from './useNow';
@@ -53,20 +54,22 @@ function NewCaseDialog({ onClose }: { onClose: () => void }) {
           void make();
         }}
       >
-        <TextInput
-          label="Title"
-          value={title}
-          maxLength={200}
-          error={error ?? undefined}
-          onChange={(event) => {
-            setTitle(event.target.value);
-          }}
-        />
+        <SavingFields busy={busy}>
+          <TextInput
+            label="Title"
+            value={title}
+            maxLength={200}
+            error={error ?? undefined}
+            onChange={(event) => {
+              setTitle(event.target.value);
+            }}
+          />
+        </SavingFields>
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button block variant="primary" type="submit" disabled={busy}>
+          <Button block variant="primary" type="submit" busy={busy}>
             Create case
           </Button>
         </ModalActions>

@@ -13,6 +13,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
@@ -85,23 +86,25 @@ function VehicleDialog({
           void save();
         }}
       >
-        <TextInput
-          label={t('plates.name')}
-          value={name}
-          maxLength={64}
-          placeholder={t('plates.vehicleNameHint')}
-          error={errors.name}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        <ChipInput
-          label={t('plates.plates')}
-          values={texts}
-          placeholder={t('plates.plateHint')}
-          {...(errors.texts === undefined ? {} : { error: errors.texts })}
-          onChange={setTexts}
-        />
+        <SavingFields busy={busy}>
+          <TextInput
+            label={t('plates.name')}
+            value={name}
+            maxLength={64}
+            placeholder={t('plates.vehicleNameHint')}
+            error={errors.name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <ChipInput
+            label={t('plates.plates')}
+            values={texts}
+            placeholder={t('plates.plateHint')}
+            {...(errors.texts === undefined ? {} : { error: errors.texts })}
+            onChange={setTexts}
+          />
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

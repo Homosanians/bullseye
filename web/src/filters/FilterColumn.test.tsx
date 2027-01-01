@@ -14,7 +14,6 @@ function Column() {
       filters={filters}
       choice="all"
       onChoose={() => undefined}
-      editor={null}
       cameraName={(id) => id}
     />
   );

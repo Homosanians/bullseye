@@ -680,6 +680,7 @@ function ProblemHistory({
           )}
           {next !== null && (
             <div className={styles.more}>
+              {/* eslint-disable-next-line bullseye/saving-fields -- It reads more; the filters stay. */}
               <Button variant="secondary" waiting={more === key} onClick={showMore}>
                 {t('healthProblems.loadMore')}
               </Button>

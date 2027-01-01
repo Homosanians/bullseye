@@ -5,6 +5,7 @@ import type { FacePhotoCheck } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { fieldRefusal, reasonOf } from './parts';
 import { photoPixels } from './photoPixels';
 import pageStyles from './facesPage.module.css';
@@ -120,7 +121,9 @@ export function FacePhotoDialog({
           void save();
         }}
       >
-        <FacePhotoPicker checked={checked} onChecked={setChecked} />
+        <SavingFields busy={busy}>
+          <FacePhotoPicker checked={checked} onChecked={setChecked} />
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

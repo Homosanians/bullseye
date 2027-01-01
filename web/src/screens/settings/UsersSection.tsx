@@ -28,6 +28,7 @@ import { LEVEL_LABEL } from './PermissionTree';
 import { scopeWords } from './ScopeField';
 import styles from './users.module.css';
 import { UserPanel } from './UserPanel';
+import type { PanelChanges } from './userRights';
 import { useCameraNames } from './useCameraNames';
 
 const STATUS_WORD: Readonly<
@@ -111,6 +112,8 @@ type Target = { id: string } | { id: null };
 interface OpenPanel {
   target: Target;
   dirty: boolean;
+  /** What is changed in it from the start: the rest of a panel that made its user meanwhile. */
+  starts?: PanelChanges;
 }
 
 /**
@@ -118,7 +121,7 @@ interface OpenPanel {
  * opens the person's panel; "Add user" opens an empty one. For administrators only: anyone else
  * is shown nothing, and the server refuses the calls anyway.
  */
-export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void } = {}) {
+export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const api = useApi();
   const { isAdmin } = usePermissions();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -366,6 +369,14 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           modal={!docks}
           onClose={() => {
             changeOwn(panelFor, () => null);
+          }}
+          starts={panel?.starts}
+          onMade={(made, starts) => {
+            changeOwn(panelFor, () => ({
+              target: { id: made.id },
+              dirty: Object.keys(starts).length > 0,
+              starts,
+            }));
           }}
           onRefusedLate={setRefusedLate}
           onChanged={(changed) => {

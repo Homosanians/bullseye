@@ -25,6 +25,7 @@ import {
   type SavedFilter,
   type Zone,
 } from '../api/types';
+import { ActionLinks } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -41,7 +42,9 @@ import { Select } from '../components/Select';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { useSaveFailures } from '../components/saveFailure';
+import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
+import { useEditCount } from '../components/useEditCount';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
 import { navigate } from '../navigation';
 import type { EventSearchState } from '../screens/search/searchAddress';
@@ -111,6 +114,7 @@ import {
   SWITCH_OVER_WORDS,
   fieldErrorsOf,
   isFilterInUse,
+  isGone,
   isRefusedForGood,
   refusalWords,
 } from './problems';
@@ -211,6 +215,35 @@ export interface FilterEditorHandle {
   leave: (way: 'close' | 'page', go: () => void) => void;
 }
 
+/** What the person changed of a filter and has not saved; null for a part they left as it is. */
+interface Held {
+  conditions: FilterConditions | null;
+  name: string | null;
+  visibility: FilterVisibility | null;
+}
+const NOTHING_HELD: Held = { conditions: null, name: null, visibility: null };
+
+/** Tells one version of a filter from another: a rename alone does not raise the revision. */
+const versionOf = ({ id, revision, name, visibility }: SavedFilter) =>
+  JSON.stringify([id, revision, name, visibility]);
+
+/** What of it differs from a version of the filter: a part put back as it was is no change. */
+const stillMine = (
+  held: Held,
+  filter: Pick<SavedFilter, 'conditions' | 'name' | 'visibility'>,
+): Held => ({
+  conditions:
+    held.conditions !== null && !sameConditions(held.conditions, filter.conditions ?? NO_CONDITIONS)
+      ? held.conditions
+      : null,
+  name: held.name !== filter.name ? held.name : null,
+  visibility: held.visibility !== filter.visibility ? held.visibility : null,
+});
+const holds = (held: Held) =>
+  held.conditions !== null || held.name !== null || held.visibility !== null;
+
+export type EditorPlaceName = 'column' | 'dialog' | 'fold';
+
 export interface FilterEditorProps {
   ref?: Ref<FilterEditorHandle>;
   filter: SavedFilter;
@@ -223,10 +256,17 @@ export interface FilterEditorProps {
     EventSearchState,
     'cameras' | 'sources' | 'types' | 'text' | 'lists' | 'people' | 'unknownFaces'
   >;
-  /** Drawn in the middle column of a wide screen, in place of the results. */
-  wide?: boolean;
+  /**
+   * Where it stands: the middle column of a wide screen, in place of the results; a dialog of its own;
+   * a fold of the Filters sheet. It may change while the editor is open (a tablet that is turned).
+   */
+  place?: EditorPlaceName;
   /** A filter was saved as new (Save as copy): the page shows it. */
   onSavedAs: (filter: SavedFilter) => void;
+  /** Whether there is anything to lose, as it changes: a page that draws by it. */
+  onTouched?: (touched: boolean) => void;
+  /** The filter is not on the server any more: the editor stands for what was changed of it. */
+  deleted?: boolean;
   /** The filter was saved or deleted: the list is read again. */
   onChanged: () => void;
   onDeleted: () => void;
@@ -259,6 +299,7 @@ const MODULE_KIND = 'module:';
 
 /** The list conditions "Add condition" can show as their own cards. */
 type ListKind = 'source' | 'kind';
+const NO_LISTS: ReadonlySet<ListKind> = new Set();
 
 /**
  * The filter editor, one page: the name as
@@ -271,35 +312,59 @@ type ListKind = 'source' | 'kind';
  */
 export function FilterEditor({
   ref,
-  filter,
+  filter: listed,
   notifyMe = false,
   cameras,
   search,
   onSavedAs,
+  onTouched,
   onChanged,
   onDeleted,
-  wide = false,
+  deleted: unlisted = false,
+  place = 'fold',
 }: FilterEditorProps) {
+  const wide = place === 'column';
   const { t } = useTranslation('core');
   const api = useApi();
   const detecting = useDetectionShown();
   const { me, isAdmin } = usePermissions();
+  // What the server said of the filter last: the answer to a Save, or the version read just before
+  // one. It stands until the page's list brings another.
+  const [answered, setAnswered] = useState<SavedFilter | null>(null);
+  const [seen, setSeen] = useState(listed);
+  const [held, setHeld] = useState(NOTHING_HELD);
+  // Another version came while the person was changing the filter: theirs stays, and it is said until
+  // they kept it, and then that it is still to be saved.
+  const [elsewhere, setElsewhere] = useState<'said' | 'kept' | null>(null);
+  // A Save found no filter to write to.
+  const [missing, setMissing] = useState(false);
+  const deleted = unlisted || missing;
+  const [busy, setBusy] = useState(false);
+  // Sources and Event types added with nothing ticked yet: shown until removed or put back.
+  const [listsShown, setListsShown] = useState<ReadonlySet<ListKind>>(NO_LISTS);
+  // Bumped when the draft is put back: the cards that keep a state of their own are drawn afresh.
+  const [round, setRound] = useState(0);
+  if (seen !== listed) {
+    const was = answered ?? seen;
+    setSeen(listed);
+    if (versionOf(listed) !== versionOf(seen)) setAnswered(null);
+    if (versionOf(listed) !== versionOf(seen) && versionOf(listed) !== versionOf(was)) {
+      // What is put back while it is being saved is a change of what the server is about to say.
+      const mine = busy ? held : stillMine(held, was);
+      const keeps = listed.id === was.id ? stillMine(mine, listed) : NOTHING_HELD;
+      setHeld(keeps);
+      setElsewhere(holds(keeps) ? 'said' : null);
+      if (!holds(keeps)) setListsShown(NO_LISTS);
+      // The cards show their conditions, unless the person changed them.
+      if (keeps.conditions === null) setRound(round + 1);
+    }
+  }
+  const filter = answered ?? listed;
   const isNew = filter.id === NEW_FILTER_ID;
-  const writable = isNew || mayWrite(filter, me, isAdmin);
+  const writable = !deleted && (isNew || mayWrite(filter, me, isAdmin));
   // A module's filter comes with a list: the list gives it its name and its end.
   const ofModule = filter.module ?? null;
   const saved = filter.conditions ?? NO_CONDITIONS;
-  // What is saved: a new revision, name or visibility read back puts the editor on it again.
-  const savedKey = `${filter.id}|${String(filter.revision)}|${filter.name}|${filter.visibility}`;
-  // `conditions` null: not edited yet, the filter as opened (its older zones moved, below).
-  const [held, setHeld] = useState<{
-    key: string;
-    conditions: FilterConditions | null;
-    name: string;
-    visibility: FilterVisibility;
-  }>({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
-  if (held.key !== savedKey)
-    setHeld({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
   const { byId: zonesById, byCamera: zonesByCamera, complete: zonesRead } = useZones(cameras);
   // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
   const unreadable = filter.conditions === null;
@@ -315,23 +380,11 @@ export function FilterEditor({
     const moved = unreadable || cut || !zonesRead ? null : convertLegacy(saved.all, zonesById);
     return moved === null ? saved : { ...saved, all: moved };
   }, [saved, zonesById, zonesRead, unreadable, cut]);
-  // What the box confirmed last (a save), until the filter read back takes its place.
-  const [stored, setStored] = useState<{
-    key: string;
-    conditions: FilterConditions;
-    name: string;
-    visibility: FilterVisibility;
-  } | null>(null);
-  const base =
-    stored?.key === savedKey
-      ? stored
-      : { conditions: opened, name: filter.name, visibility: filter.visibility };
   // The conditions as stored differ from what the editor opened them as: a Save writes them.
-  const moved = stored?.key !== savedKey && opened !== saved;
-  const current = held.key === savedKey ? held : null;
-  const draft = current?.conditions ?? opened;
-  const name = current?.name ?? filter.name;
-  const visibility = current?.visibility ?? filter.visibility;
+  const moved = opened !== saved;
+  const draft = held.conditions ?? opened;
+  const name = held.name ?? filter.name;
+  const visibility = held.visibility ?? filter.visibility;
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
   // The same 422s with their field inside each condition: a module's card says each at its row.
   const [fieldErrors, setFieldErrors] = useState<ReturnType<typeof conditionFieldErrors>>(
@@ -342,60 +395,63 @@ export function FilterEditor({
   // A delete the box refused: the link goes, so it is never offered again for a filter I may not delete.
   const [undeletable, setUndeletable] = useState(false);
   const [inUse, setInUse] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  // Bumped by Discard: the cards that keep a state of their own are drawn afresh.
-  const [round, setRound] = useState(0);
   // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
   const [created, setCreated] = useState<SavedFilter | null>(null);
   // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
   // it opens, in words, and the way there.
   const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
-  // The Save and continue that is running and where it leads; null once the person chose to stay
-  // meanwhile, or the editor is gone: then it leads nowhere.
-  const goingOn = useRef<{ go: () => void; stays: boolean } | null>(null);
-  useEffect(
-    () => () => {
+  // Where the Save that is running leads once it has succeeded: asked for with Save and continue, or
+  // by closing the editor meanwhile. Null while nobody leaves, and once the person chose to stay.
+  const goingOn = useRef<(() => void) | null>(null);
+  // A Save that outlives the editor leads nowhere.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       goingOn.current = null;
-    },
-    [],
-  );
-  // Sources and Event types added with nothing ticked yet: shown until removed or put back.
-  const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
-    key: savedKey,
-    kinds: new Set(),
-  });
+    };
+  }, []);
+  const edits = useEditCount();
   // The Cameras card's own state while it is what wrote the conditions: a camera put on "Some
   // zones…" with none picked yet is not stored, and must not fold back (`places.ts`).
   const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
   const then = useThen({
     filterId: isNew ? null : filter.id,
+    made: created?.id ?? null,
     startsOn: isNew && notifyMe,
     others: isAdmin && writable && visibility === 'public',
+    onEdit: edits.add,
   });
 
-  const changed = !sameConditions(draft, base.conditions);
-  const renamed = name !== base.name || visibility !== base.visibility;
+  const changed = !sameConditions(draft, opened);
+  const renamed = name !== filter.name || visibility !== filter.visibility;
   const filterDirty = isNew || changed || renamed;
   // Anything to put back (Discard), and what Save may write: a filter I may not change is never
   // written (its edited conditions go only by Save as copy); my notifications always may be.
-  const dirty = filterDirty || then.dirty;
+  // Notifications of a filter that is gone are nothing to keep.
+  const thenDirty = then.dirty && !deleted;
+  const dirty = filterDirty || thenDirty;
   // More conditions than the box takes (the members of OR groups count): Save is off, the reason on it.
   const tooMany = conditionCount(draft.all) > FILTER_CONDITIONS_MAX;
-  const saveable = ((writable && filterDirty) || then.dirty) && !tooMany;
+  const saveable = ((writable && filterDirty) || thenDirty) && !tooMany;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
-  const set = (next: FilterCondition[]) => {
-    // The object condition each camera's group carries follows the Objects card (`places.ts`).
-    setHeld({
-      key: savedKey,
-      conditions: { ...draft, all: withPlacesSynced(next) },
-      name,
-      visibility,
-    });
+  /** Holds what the person changed; put back as it was it is no change, but for a Save on its way. */
+  const change = (part: Partial<Held>): Held => {
+    edits.add();
+    const all = { ...held, ...part };
+    const next = busy ? all : stillMine(all, { ...filter, conditions: opened });
+    setHeld(next);
+    return next;
   };
+  /** The conditions as they are shown after it. */
+  const set = (next: FilterCondition[]): FilterCondition[] =>
+    // The object condition each camera's group carries follows the Objects card (`places.ts`).
+    (change({ conditions: { ...draft, all: withPlacesSynced(next) } }).conditions ?? opened).all;
   const picks = useMemo(() => picksOf(all), [all]);
   const objectsOnly = all.some((condition) => condition.kind === 'label');
   const leastScore = leastScoreOf(all);
@@ -463,15 +519,14 @@ export function FilterEditor({
     ).values(),
   ].sort((one, other) => one.localeCompare(other));
   const kindOptions = useKindOptions(picks.kinds ?? NO_PICK);
-  const shownLists = listsShown.key === savedKey ? listsShown.kinds : new Set<ListKind>();
   const listShown = (kind: ListKind) =>
-    shownLists.has(kind) ||
+    listsShown.has(kind) ||
     (kind === 'source' ? picks.sources !== undefined : picks.kinds !== undefined);
   const showList = (kind: ListKind, on: boolean) => {
-    const next = new Set(shownLists);
+    const next = new Set(listsShown);
     if (on) next.add(kind);
     else next.delete(kind);
-    setListsShown({ key: savedKey, kinds: next });
+    setListsShown(next);
   };
 
   const failed = (failure: unknown, control: 'save' | 'delete' = 'save') => {
@@ -490,11 +545,9 @@ export function FilterEditor({
     } else refusals.fail('save', 'The filter', refusalWords(failure));
   };
 
-  /**
-   * The one Save: the filter first, then my notifications (and who else it notifies). Whether all of it
-   * was saved; `stays` says at the end whether the page then shows a filter just made.
-   */
-  const save = async (stays: () => boolean = () => true): Promise<boolean> => {
+  /** Writes the filter first, then my notifications (and who else it notifies). Whether all of it was saved. */
+  const write = async (): Promise<boolean> => {
+    const before = edits.now();
     setBusy(true);
     setErrors(new Map());
     setFieldErrors(new Map());
@@ -524,25 +577,49 @@ export function FilterEditor({
           onChanged();
         }
         await then.save(made.id);
-        if (stays()) onSavedAs(made);
+        // The page then shows the filter just made; not while the person leaves, nor over a change made
+        // meanwhile, which the next Save writes to it.
+        if (!gone.current && goingOn.current === null && edits.now() === before) onSavedAs(made);
         return true;
       }
       if (writable && filterDirty) {
-        await api.updateFilter(filter.id, {
-          name,
-          ...(visibility !== base.visibility ? { visibility } : {}),
-          // Left out unless changed: the server keeps the stored ones, so a rename never
-          // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
-          // filter's zones moved into the cameras when it opened go with any Save of the filter.
-          ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
-        });
-        // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
-        setStored({ key: savedKey, conditions: draft, name, visibility });
+        // Read first, as the server takes the last Save whatever was saved before it. Unread, the
+        // Save itself says why.
+        const now = await api
+          .getFilter(filter.id)
+          .catch((failure: unknown) => (isGone(failure) ? 'gone' : null));
+        if (now === 'gone') {
+          setMissing(true);
+          onChanged();
+          return false;
+        }
+        const newer = now !== null && versionOf(now) !== versionOf(filter) ? now : null;
+        if (newer !== null && holds(stillMine(held, newer))) {
+          setAnswered(newer);
+          setElsewhere('said');
+          setHeld((latest) => stillMine(latest, newer));
+          if (stillMine(held, newer).conditions === null) setRound((was) => was + 1);
+          onChanged();
+          return false;
+        }
+        // A newer version that is what I made of it leaves nothing to write.
+        const answer =
+          newer ??
+          (await api.updateFilter(filter.id, {
+            name,
+            ...(visibility !== filter.visibility ? { visibility } : {}),
+            // Left out unless changed: the server keeps the stored ones, so a rename never
+            // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
+            // filter's zones moved into the cameras when it opened go with any Save of the filter.
+            ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
+          }));
+        // The editor is on what was saved (Save off, no Discard), but for a change made meanwhile.
+        setAnswered(answer);
+        setHeld((latest) => (latest === held ? NOTHING_HELD : stillMine(latest, answer)));
+        setElsewhere(null);
       }
-      if (then.dirty) await then.save(filter.id);
+      if (thenDirty) await then.save(filter.id);
       if (writable && filterDirty) onChanged();
-      // Asked to close while this Save was on its way: there is nothing left to ask about.
-      setLeaving(null);
       return true;
     } catch (failure) {
       if (failure instanceof ThenRefused)
@@ -559,53 +636,65 @@ export function FilterEditor({
       failed(failure, 'delete');
     });
 
-  const discard = () => {
-    setHeld({
-      key: savedKey,
-      conditions: base.conditions,
-      name: base.name,
-      visibility: base.visibility,
-    });
-    setListsShown({ key: savedKey, kinds: new Set() });
+  /** The filter as it is saved, in place of what the person changed of it. */
+  const putBack = () => {
+    setHeld(NOTHING_HELD);
+    setElsewhere(null);
+    setListsShown(NO_LISTS);
     setPlacesHeld(null);
     setErrors(new Map());
     setFieldErrors(new Map());
-    then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
+  };
+  const discard = () => {
+    putBack();
+    then.discard();
+  };
+
+  // Conditions I may not write would be left behind by a Save of my notifications alone.
+  const savesAll = writable || !filterDirty;
+  /**
+   * Asks about what is not saved. While all of it is being saved it goes on by itself once that
+   * succeeded; asked again meanwhile (the browser's Back), the last way asked for is the one it takes.
+   */
+  const ask = (words: string, go: () => void) => {
+    if (busy && savesAll) goingOn.current = go;
+    setLeaving({ words, go });
   };
 
   /** Goes to another page, after a question while there is anything to save. */
   const leave = (words: string, go: () => void) => {
-    if (dirty) setLeaving({ words, go });
+    if (dirty || busy) ask(words, go);
     else go();
   };
   // A new filter is all to be saved, yet nothing is lost with one that nobody touched. One whose
   // notifications were refused is made already, and they are still to be written.
-  const touched = changed || renamed || then.touched || created !== null;
+  const touched = changed || renamed || (then.touched && !deleted) || created !== null;
+  useEffect(() => {
+    onTouched?.(touched);
+    return () => onTouched?.(false);
+  }, [touched, onTouched]);
   useImperativeHandle(ref, () => ({
-    touched: () => touched || goingOn.current !== null,
+    touched: () => touched || busy,
     leave: (way, go) => {
-      // Asked again while it saves (the browser's Back): the last way asked for is the one it takes.
-      if (goingOn.current !== null) goingOn.current.go = go;
-      else if (touched)
-        setLeaving({
-          words: way === 'close' ? t('filters.leave.close') : t('filters.leave.page'),
-          go,
-        });
+      if (touched || busy)
+        ask(way === 'close' ? t('filters.leave.close') : t('filters.leave.page'), go);
       else go();
     },
   }));
-  // Conditions I may not write would be left behind by a Save of my notifications alone.
-  const savesAll = saveable && (writable || !filterDirty);
-  const saveAndGo = async (go: () => void) => {
-    const going = { go, stays: false };
-    goingOn.current = going;
-    const saved = await save(() => going.stays);
-    if (goingOn.current !== going) return;
+  /** The one Save, and where it leads: on, once all of it is saved and nothing was changed since. */
+  const save = async () => {
+    const before = edits.now();
+    const saved = await write();
+    const go = goingOn.current;
+    if (go === null) return;
     goingOn.current = null;
+    // Changed since: what is not saved is asked about again.
+    if (saved && edits.now() !== before) return;
+    // Refused: the reason stands on Save, under the question.
     setLeaving(null);
-    if (saved) going.go();
+    if (saved) go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -823,9 +912,7 @@ export function FilterEditor({
   };
 
   const putPlaces = (next: Places) => {
-    const written = withPlacesSynced(withPlaces(all, next));
-    setPlacesHeld({ base: JSON.stringify(written), places: next });
-    set(written);
+    setPlacesHeld({ base: JSON.stringify(set(withPlaces(all, next))), places: next });
   };
   const pickedCount = places.whole.length + Object.keys(places.zoned).length;
   const hiddenNotes = all.flatMap((condition, index) => {
@@ -845,7 +932,7 @@ export function FilterEditor({
         }
       >
         <CameraPlaces
-          key={`places-${savedKey}-${String(round)}`}
+          key={`places-${filter.id}-${String(round)}`}
           onDrawZones={(cameraId) => {
             leave(t('filters.leave.zones'), () => {
               drawZonesOn(cameraId);
@@ -877,7 +964,7 @@ export function FilterEditor({
           </SettingRow>
         )}
         {/* Groups saved without the object condition get it with an edit of Where: said once. */}
-        {placesWithoutLabel(base.conditions.all) && placesCarryLabel(all) && (
+        {placesWithoutLabel(opened.all) && placesCarryLabel(all) && (
           <SettingNote>{t('filterWhere.sameObjectAdded')}</SettingNote>
         )}
         {hiddenNotes
@@ -911,7 +998,7 @@ export function FilterEditor({
   const what = (
     <Section title="What">
       <ObjectsGroup
-        key={`objects-${savedKey}-${String(round)}`}
+        key={`objects-${filter.id}-${String(round)}`}
         pick={picks.labels ?? NO_PICK}
         objectsOnly={objectsOnly}
         leastScore={leastScore}
@@ -935,7 +1022,7 @@ export function FilterEditor({
       />
       {listShown('source') && (
         <PickGroup
-          key={`sources-${savedKey}-${String(round)}`}
+          key={`sources-${filter.id}-${String(round)}`}
           title="Sources"
           allWords="All sources"
           pick={picks.sources ?? NO_PICK}
@@ -964,7 +1051,7 @@ export function FilterEditor({
       )}
       {listShown('kind') && (
         <PickGroup
-          key={`kinds-${savedKey}-${String(round)}`}
+          key={`kinds-${filter.id}-${String(round)}`}
           title="Event types"
           allWords="All event types"
           pick={picks.kinds ?? NO_PICK}
@@ -1104,6 +1191,19 @@ export function FilterEditor({
     </Section>
   );
 
+  const copyButton = (
+    <Button
+      variant="secondary"
+      className={styles.filtersCopyLink}
+      disabled={busy || unreadable || cut || copy === null}
+      onClick={() => {
+        setSavingAs(true);
+      }}
+    >
+      Save as copy
+    </Button>
+  );
+
   const visibilityWords = visibility === 'public' ? 'Everyone' : 'Only me';
   const head = (
     <div className={styles.filtersEditorHead}>
@@ -1121,12 +1221,7 @@ export function FilterEditor({
             maxLength={FILTER_NAME_MAX}
             error={errors.get('name')}
             onChange={(event) => {
-              setHeld({
-                key: savedKey,
-                conditions: current?.conditions ?? null,
-                name: event.target.value,
-                visibility,
-              });
+              change({ name: event.target.value });
             }}
           />
         ) : (
@@ -1150,12 +1245,7 @@ export function FilterEditor({
             onChange={(event) => {
               const next = event.target.value as FilterVisibility;
               if (filter.visibility === 'public' && next === 'private') return;
-              setHeld({
-                key: savedKey,
-                conditions: current?.conditions ?? null,
-                name,
-                visibility: next,
-              });
+              change({ visibility: next });
             }}
           />
         ) : (
@@ -1205,6 +1295,7 @@ export function FilterEditor({
       aria-label={`${filter.name}: conditions`}
       role="region"
       data-wide={wide || undefined}
+      data-place={place}
     >
       {head}
       {/* A column, not a settings page: each row's label at the left, its control at the right end. */}
@@ -1218,7 +1309,7 @@ export function FilterEditor({
               {what}
             </>
           )}
-          {thenSection}
+          {!deleted && thenSection}
         </Groups>
       </CompactRows>
       <div className={styles.filtersEditorFoot}>
@@ -1244,13 +1335,47 @@ export function FilterEditor({
           </p>
         )}
         {refusals.announcer}
+        {/* In the foot, which is always in sight: Save beside it is what it is about. */}
+        <div role="status" className={styles.filtersElsewhere}>
+          {deleted || (elsewhere !== null && !writable && filterDirty) ? (
+            <Callout tone="warning">
+              {deleted ? t('filters.elsewhere.deleted') : t('filters.elsewhere.notMine')}
+              {held.name !== null && ` ${t('filters.elsewhere.copyName', { name: held.name })}`}
+            </Callout>
+          ) : elsewhere === 'said' && filterDirty ? (
+            <Callout
+              tone="warning"
+              action={
+                <ActionLinks>
+                  <Button
+                    variant="link"
+                    disabled={busy}
+                    onClick={() => {
+                      setElsewhere('kept');
+                    }}
+                  >
+                    {t('filters.elsewhere.keep')}
+                  </Button>
+                  <Button variant="link" disabled={busy} onClick={putBack}>
+                    {t('filters.elsewhere.take')}
+                  </Button>
+                </ActionLinks>
+              }
+            >
+              {t('filters.elsewhere.words')}
+            </Callout>
+          ) : (
+            elsewhere === 'kept' &&
+            filterDirty && <SettingNote>{t('filters.elsewhere.kept')}</SettingNote>
+          )}
+        </div>
         <div
           className={styles.filtersFooter}
           role="group"
           aria-label="Save"
           // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
           // Where the conditions cannot be saved (a built-in), Save as copy is the way to keep them.
-          data-saving={(dirty && (writable || !filterDirty)) || undefined}
+          data-saving={(dirty && !deleted && (writable || !filterDirty)) || undefined}
         >
           {/* Only where I may delete it (a built-in and a module's never; a public filter an administrator's). */}
           {writable &&
@@ -1263,6 +1388,7 @@ export function FilterEditor({
                 title={`Delete ${filter.name}?`}
                 confirmLabel="Delete"
                 destructive
+                layer={place}
                 disabled={busy || undeletable}
                 saveFailure={refusals.of('delete')}
                 onConfirm={remove}
@@ -1270,42 +1396,34 @@ export function FilterEditor({
                 The filter goes, with its subscriptions and rules. The events stay.
               </ConfirmAction>
             )}
-          <span className={styles.filtersFooterGap} />
-          {dirty && !isNew && (
-            <Button disabled={busy} onClick={discard}>
-              Discard
-            </Button>
-          )}
-          {!isNew && (
+          <div className={styles.filtersFooterMain}>
+            {dirty && !isNew && (
+              <Button disabled={busy} onClick={discard}>
+                Discard
+              </Button>
+            )}
+            {!isNew && copyButton}
+            {/* Save states live on the button: off with nothing to save, busy
+              while saving, never a status line. */}
             <Button
-              className={styles.filtersCopyLink}
-              disabled={busy || unreadable || cut || copy === null}
+              variant="primary"
+              disabled={!saveable}
+              title={tooMany ? t('filterWhere.tooMany', { max: FILTER_CONDITIONS_MAX }) : undefined}
+              busy={busy}
+              saveFailure={refusals.of('save')}
               onClick={() => {
-                setSavingAs(true);
+                void save();
               }}
             >
-              Save as copy
+              Save
             </Button>
-          )}
-          {/* Save states live on the button: off with nothing to save, busy
-              while saving, never a status line. */}
-          <Button
-            variant="primary"
-            disabled={!saveable}
-            title={tooMany ? t('filterWhere.tooMany', { max: FILTER_CONDITIONS_MAX }) : undefined}
-            busy={busy}
-            saveFailure={refusals.of('save')}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save
-          </Button>
+          </div>
         </div>
       </div>
 
       {previewOpen && (
         <Modal
+          key={place}
           title="Matches in the last 24 h"
           onClose={() => {
             setPreviewOpen(false);
@@ -1314,25 +1432,29 @@ export function FilterEditor({
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </Modal>
       )}
+      {/* A dialog over the editor opens anew with the editor's place: one left open would lie under the
+          dialog the editor now stands in, out of reach. What it holds is kept here. */}
       {leaving !== null && (
         <LeaveFilter
+          key={place}
           words={leaving.words}
           saving={busy}
           onSave={
-            savesAll
+            saveable && savesAll
               ? () => {
-                  void saveAndGo(leaving.go);
+                  goingOn.current = leaving.go;
+                  void save();
                 }
               : null
           }
           onDiscard={() => {
             const { go } = leaving;
+            goingOn.current = null;
             setLeaving(null);
             discard();
             go();
           }}
           onStay={() => {
-            if (goingOn.current !== null) goingOn.current.stays = true;
             goingOn.current = null;
             setLeaving(null);
           }}
@@ -1340,7 +1462,10 @@ export function FilterEditor({
       )}
       {savingAs && copy !== null && (
         <SaveAsDialog
+          place={place}
           conditions={copy}
+          // The name I typed for a filter I may no longer name, or the one a deleted filter had.
+          name={held.name ?? (deleted ? filter.name : '')}
           leftOut={leftOut.map(({ kind, ids }) => ({ kind, count: ids?.length ?? 0 }))}
           admin={isAdmin}
           onCancel={() => {
@@ -1403,13 +1528,18 @@ export function useZones(cameras: readonly SheetCamera[]): FoundZones {
 
 /** "Save as copy": a name (and, for an administrator, who sees it); the 422s at their fields. */
 function SaveAsDialog({
+  place,
   conditions,
+  name: startName,
   leftOut,
   admin,
   onCancel,
   onSaved,
 }: {
+  place: EditorPlaceName;
   conditions: FilterConditions;
+  /** What the name field starts as. */
+  name: string;
   /** How many lists, and people or things, I am not shown the copy goes without. */
   leftOut: readonly { kind: NamedKind; count: number }[];
   admin: boolean;
@@ -1418,7 +1548,7 @@ function SaveAsDialog({
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const [name, setName] = useState('');
+  const [name, setName] = useState(startName);
   const [visibility, setVisibility] = useState<FilterVisibility>('private');
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
   const [saving, setSaving] = useState(false);
@@ -1440,30 +1570,32 @@ function SaveAsDialog({
       });
   };
   return (
-    <Modal title="Save as copy" onClose={onCancel} compact>
+    <Modal key={place} title="Save as copy" onClose={onCancel} compact>
       <form onSubmit={submit} className={styles.filtersForm}>
-        <TextInput
-          label="Name"
-          value={name}
-          maxLength={FILTER_NAME_MAX}
-          error={errors.get('name')}
-          onChange={(event) => {
-            setName(event.target.value);
-            setErrors(new Map());
-          }}
-        />
-        {admin && (
-          <SegmentedControl<FilterVisibility>
-            label="Who sees it"
-            fill
-            options={[
-              { value: 'private', label: 'Only me' },
-              { value: 'public', label: 'Everyone' },
-            ]}
-            value={visibility}
-            onChange={setVisibility}
+        <SavingFields busy={saving}>
+          <TextInput
+            label="Name"
+            value={name}
+            maxLength={FILTER_NAME_MAX}
+            error={errors.get('name')}
+            onChange={(event) => {
+              setName(event.target.value);
+              setErrors(new Map());
+            }}
           />
-        )}
+          {admin && (
+            <SegmentedControl<FilterVisibility>
+              label="Who sees it"
+              fill
+              options={[
+                { value: 'private', label: 'Only me' },
+                { value: 'public', label: 'Everyone' },
+              ]}
+              value={visibility}
+              onChange={setVisibility}
+            />
+          )}
+        </SavingFields>
         {[...errors]
           .filter(([place]) => place !== 'name')
           .map(([place, message]) => (

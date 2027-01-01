@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Suspense, lazy } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { RELOAD_GRACE_MS, page } from './staleBuild';
+import { RELOAD_GRACE_MS, loadSheetsAgain, page } from './staleBuild';
 
 /*
  * A screen's code that cannot be fetched is either a tab left open across an update (the server
@@ -146,4 +146,47 @@ test('without session storage to remember the try, the page does not reload: the
 
   expect(await screen.findByRole('alert')).toHaveTextContent('This screen could not be loaded.');
   expect(reload).not.toHaveBeenCalled();
+});
+
+/** A style sheet's link, as the bundler puts one in for a part's code; this page fetches none. */
+function sheet(href: string) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.append(link);
+  return link;
+}
+const linkTo = (href: string) => document.head.querySelector(`link[href="${href}"]`);
+
+test('only a style sheet that failed is asked for again: one still on its way is left alone', async () => {
+  const slow = sheet('/slow.css');
+  const failed = sheet('/failed.css');
+  failed.dispatchEvent(new Event('error'));
+
+  const again = loadSheetsAgain();
+  expect(linkTo('/slow.css')).toBe(slow);
+  const asked = linkTo('/failed.css');
+  expect(asked).not.toBe(failed);
+  asked?.dispatchEvent(new Event('load'));
+  await again;
+
+  // It came now: nothing is left to ask for.
+  await loadSheetsAgain();
+  expect(linkTo('/failed.css')).toBe(asked);
+  slow.remove();
+  asked?.remove();
+});
+
+test('a style sheet that fails again says so, and is asked for again the next time', async () => {
+  sheet('/failed.css').dispatchEvent(new Event('error'));
+  const again = loadSheetsAgain();
+  const second = linkTo('/failed.css');
+  second?.dispatchEvent(new Event('error'));
+  await expect(again).rejects.toThrow('Unable to preload CSS');
+
+  const third = loadSheetsAgain();
+  expect(linkTo('/failed.css')).not.toBe(second);
+  linkTo('/failed.css')?.dispatchEvent(new Event('load'));
+  await third;
+  linkTo('/failed.css')?.remove();
 });

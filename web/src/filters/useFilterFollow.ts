@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import type { FilterSubscription } from '../api/types';
 import { notifyDraftOf, subscriptionDraftOf } from './notifyDraft';
+import { isGone } from './problems';
 
 interface Read {
   id: string;
@@ -10,8 +10,6 @@ interface Read {
   /** `gone`: the filter itself was deleted, so nobody is told through it. */
   state: 'read' | 'failed' | 'gone';
 }
-
-const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 /** A pause that is still ahead; one that has passed is not sent again. */
 const pauseAhead = (until: string | null | undefined) =>

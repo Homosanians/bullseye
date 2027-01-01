@@ -78,6 +78,8 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
   const sent: Sent[] = [];
   let subscription: FilterSubscription | null = null;
   let rules: FilterRule[] = [];
+  /** The filter as it is stored: the one opened (`edit`), then what a PUT made of it. */
+  let stored: SavedFilter | null = null;
   const api = createApiClient({
     fetch: (input, init) => {
       const url = new URL(input, 'https://box.example');
@@ -155,8 +157,11 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           rules.find((rule) => rule.id === id),
         );
       }
-      if (/^PUT filters\/[^/]+$/.test(route))
-        return json(200, { ...DOOR, id: path.split('/')[1], ...(body as object) });
+      if (/^GET filters\/[^/]+$/.test(route) && stored !== null) return json(200, stored);
+      if (/^PUT filters\/[^/]+$/.test(route)) {
+        stored = { ...DOOR, id: path.split('/')[1] as string, ...(body as object) };
+        return json(200, stored);
+      }
       if (route === 'POST filters')
         return json(201, { ...MINE, id: 'made', ...(body as object), revision: 1 });
       if (/^DELETE filters\/[^/]+\/rules\/[^/]+$/.test(route)) {
@@ -168,7 +173,13 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
       return json(404, { type: 'about:blank', title: 'Not found', status: 404 });
     },
   });
-  return { api, sent };
+  return {
+    api,
+    sent,
+    store: (filter: SavedFilter) => {
+      stored = filter;
+    },
+  };
 }
 
 function edit(
@@ -183,6 +194,7 @@ function edit(
     onDeleted: vi.fn(),
     ...handlers,
   };
+  box.store(filter);
   render(
     <ApiContext value={box.api}>
       <AsAdmin me={me}>

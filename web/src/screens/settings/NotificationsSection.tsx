@@ -25,6 +25,7 @@ import {
 import { useMyDevices } from '../../push/myDevices';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
+import { useSelfSavingText } from '../useSelfSavingText';
 import { deviceFacts, docsLink, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
 import { DurationSetting, NumberSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
@@ -76,6 +77,63 @@ export function PushUnavailable({
   );
 }
 
+const trimmed = (text: string) => text.trim();
+
+/** A device's name while it is renamed: it saves itself, and closes once the name is stored. */
+function DeviceName({
+  device,
+  onRenamed,
+  onClose,
+}: {
+  device: PushDevice;
+  onRenamed: (device: PushDevice) => void;
+  onClose: () => void;
+}) {
+  const api = useApi();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  const name = useSelfSavingText({
+    stored: device.label,
+    clean: trimmed,
+    save: async (next) => {
+      const named = await api.renamePushDevice(device.id, next);
+      onRenamed(named);
+      return named.label;
+    },
+    onSaved: onClose,
+  });
+  const commit = () => {
+    // A device keeps its name rather than have none.
+    if (trimmed(name.text) === '') name.revert();
+    if (!name.commit()) onClose();
+  };
+  return (
+    <TextInput
+      ref={input}
+      label={`Name of ${device.label}`}
+      hideLabel
+      compact
+      value={name.text}
+      maxLength={100}
+      invalid={name.failure !== null}
+      onChange={(event) => {
+        name.type(event.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commit();
+        if (event.key === 'Escape') {
+          name.revert();
+          // One on its way closes the field as it is stored.
+          if (!name.commit()) onClose();
+        }
+      }}
+    />
+  );
+}
+
 /**
  * One of my devices: its name (renamed in place), a warning badge while pushes do not get
  * through, a muted line with when it was added and last sent to, and Send a test, Rename and
@@ -100,33 +158,8 @@ function DeviceRow({
   const tested = useConfirmation();
   const failures = useSaveFailures();
   const [testing, setTesting] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const editing = draft !== null;
+  const [editing, setEditing] = useState(false);
   const mine = device.id === thisDeviceId();
-  useEffect(() => {
-    if (editing) input.current?.focus();
-  }, [editing]);
-
-  const commit = async () => {
-    if (draft === null) return;
-    const label = draft.trim();
-    if (label === '' || label === device.label) {
-      setDraft(null);
-      setRefused(false);
-      return;
-    }
-    try {
-      onRenamed(await api.renamePushDevice(device.id, label));
-      setDraft(null);
-      setRefused(false);
-    } catch {
-      // The owner's rule for a control that saves itself: back to what was kept, marked.
-      setDraft(device.label);
-      setRefused(true);
-    }
-  };
 
   const test = () => {
     setTesting(true);
@@ -151,26 +184,11 @@ function DeviceRow({
     <li className={styles.device}>
       <div className={styles.deviceText}>
         {editing ? (
-          <TextInput
-            ref={input}
-            label={`Name of ${device.label}`}
-            hideLabel
-            compact
-            value={draft}
-            maxLength={100}
-            invalid={refused}
-            onChange={(event) => {
-              setDraft(event.target.value);
-            }}
-            onBlur={() => {
-              void commit();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void commit();
-              if (event.key === 'Escape') {
-                setDraft(null);
-                setRefused(false);
-              }
+          <DeviceName
+            device={device}
+            onRenamed={onRenamed}
+            onClose={() => {
+              setEditing(false);
             }}
           />
         ) : (
@@ -210,7 +228,7 @@ function DeviceRow({
             disabled={busy}
             aria-label={`Rename ${device.label}`}
             onClick={() => {
-              setDraft(device.label);
+              setEditing(true);
             }}
           >
             Rename
@@ -585,26 +603,12 @@ export function BreakTimeCard({ scope }: { scope: SettingsScope }) {
 export function MyEmailRow() {
   const api = useApi();
   const { me } = usePermissions();
-  const [kept, setKept] = useState<string | null>(me?.email ?? null);
-  const [draft, setDraft] = useState(me?.email ?? '');
-  const [refused, setRefused] = useState(false);
-
-  const commit = async () => {
-    const next = draft.trim() === '' ? null : draft.trim();
-    if (next === kept) {
-      setDraft(kept ?? '');
-      return;
-    }
-    try {
-      const stored = await api.putMyEmail(next);
-      setKept(stored);
-      setDraft(stored ?? '');
-      setRefused(false);
-    } catch {
-      setDraft(kept ?? '');
-      setRefused(true);
-    }
-  };
+  // No address is an empty field.
+  const email = useSelfSavingText({
+    stored: me?.email ?? '',
+    clean: trimmed,
+    save: async (next) => (await api.putMyEmail(next === '' ? null : next)) ?? '',
+  });
 
   return (
     <SettingRow label="E-mail address" labelFor="group">
@@ -615,18 +619,15 @@ export function MyEmailRow() {
           type="email"
           autoComplete="email"
           placeholder="name@example.com"
-          value={draft}
-          invalid={refused}
+          value={email.text}
+          invalid={email.failure !== null}
           aria-describedby={ids.describedBy}
           onChange={(event) => {
-            setDraft(event.target.value);
-            setRefused(false);
+            email.type(event.target.value);
           }}
-          onBlur={() => {
-            void commit();
-          }}
+          onBlur={email.commit}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void commit();
+            if (event.key === 'Enter') email.commit();
           }}
         />
       )}

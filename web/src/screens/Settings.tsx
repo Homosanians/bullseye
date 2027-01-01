@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -7,7 +7,13 @@ import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SETTINGS_CAMERA_UNDOCKED_QUERY, SETTINGS_MENU_PAGE_QUERY } from '../breakpoints';
 import { useMediaQuery } from '../components/useMediaQuery';
-import { navigate, replaceAddress, setNavigationGuard, type NavigationGuard } from '../navigation';
+import {
+  currentHash,
+  navigate,
+  replaceAddress,
+  setNavigationGuard,
+  type NavigationGuard,
+} from '../navigation';
 import type { Device, Health } from '../api/types';
 import { SearchField } from '../components/SearchField';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
@@ -15,6 +21,7 @@ import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
 import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
+import { lazyPart } from './lazyPart';
 import { ScreenPending } from './ScreenPending';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
@@ -62,12 +69,12 @@ export const STORAGE_TABS = [
 ];
 
 /** The access tokens, whose code is asked for when their section opens: the settings' own is near its budget. */
-const ApiSection = lazy(async () => ({
+const ApiSection = lazyPart(async () => ({
   default: (await import('./settings/ApiSection')).ApiSection,
 }));
 
 /** The users and their panel, later for the same reason. */
-const UsersSection = lazy(async () => ({
+const UsersSection = lazyPart(async () => ({
   default: (await import('./settings/UsersSection')).UsersSection,
 }));
 
@@ -304,7 +311,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   useEffect(() => {
     const jumping = pendingJump.current;
     if (!jumping) return;
-    if (window.location.hash !== jumping.card.href) {
+    if (currentHash() !== jumping.card.href) {
       // Gone somewhere else, or the change was refused and the person stayed.
       if (path !== jumping.from || leaving !== null) {
         if (jumping.asked !== null && global.focusRequest === jumping.asked) {
@@ -418,7 +425,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   // A module's old address, `#/settings/modules/<id>`, is its tab now: replaced, so Back skips it.
   const oldModule = sectionId === 'modules' && sub !== '' ? decodeURIComponent(sub) : null;
   useEffect(() => {
-    if (oldModule !== null) window.location.replace(intelligenceTabHref(oldModule));
+    if (oldModule !== null) navigate(intelligenceTabHref(oldModule), { replace: true });
   }, [oldModule]);
   // Settings is an admin's (the shell opens Preferences for anyone else): every page but these two
   // waits on the server-wide settings.
@@ -635,7 +642,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               tabs={STORAGE_TABS}
               value={storageTab}
               onChange={(next) => {
-                window.location.hash = `${sectionHref('storage')}/${next}`;
+                navigate(`${sectionHref('storage')}/${next}`);
               }}
             />
           ) : section?.id === 'intelligence' && !searching && intelligenceTab ? (
@@ -645,7 +652,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               tabs={intelligence}
               value={intelligenceTab.value}
               onChange={(next) => {
-                window.location.hash = intelligenceTabHref(next);
+                navigate(intelligenceTabHref(next));
               }}
             />
           ) : undefined

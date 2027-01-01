@@ -28,6 +28,7 @@ import { LoadFailure } from '../../components/LoadFailure';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { SearchField } from '../../components/SearchField';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
@@ -114,39 +115,41 @@ function MergeDialog({
           void merge();
         }}
       >
-        {others.length === 0 ? (
-          <p className={styles.hint}>{t('faces.noOneToMerge')}</p>
-        ) : (
-          <>
-            <Select
-              label={t('faces.person')}
-              options={others.map((one) => ({
-                value: one.id,
-                label: t('faces.mergeOption', { name: one.name, count: one.sampleCount }),
-              }))}
-              value={picked}
-              onChange={(event) => {
-                setPicked(event.target.value);
-              }}
-            />
-            {into && (
-              <p className={styles.hint}>
-                {t('faces.mergeWhat', {
-                  from: person.name,
-                  fromCount: person.sampleCount,
-                  into: into.name,
-                  intoCount: into.sampleCount,
-                })}{' '}
-                {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
-                  `${t('faces.mergeDropped', {
-                    most: MOST_SAMPLES,
-                    count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
-                  })} `}
-                {t('faces.mergeUndo')}
-              </p>
-            )}
-          </>
-        )}
+        <SavingFields busy={busy}>
+          {others.length === 0 ? (
+            <p className={styles.hint}>{t('faces.noOneToMerge')}</p>
+          ) : (
+            <>
+              <Select
+                label={t('faces.person')}
+                options={others.map((one) => ({
+                  value: one.id,
+                  label: t('faces.mergeOption', { name: one.name, count: one.sampleCount }),
+                }))}
+                value={picked}
+                onChange={(event) => {
+                  setPicked(event.target.value);
+                }}
+              />
+              {into && (
+                <p className={styles.hint}>
+                  {t('faces.mergeWhat', {
+                    from: person.name,
+                    fromCount: person.sampleCount,
+                    into: into.name,
+                    intoCount: into.sampleCount,
+                  })}{' '}
+                  {person.sampleCount + into.sampleCount > MOST_SAMPLES &&
+                    `${t('faces.mergeDropped', {
+                      most: MOST_SAMPLES,
+                      count: person.sampleCount + into.sampleCount - MOST_SAMPLES,
+                    })} `}
+                  {t('faces.mergeUndo')}
+                </p>
+              )}
+            </>
+          )}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -672,6 +675,7 @@ function PersonSightings({
           </>
         ))}
       {next !== null && found !== null && (
+        // eslint-disable-next-line bullseye/saving-fields -- It reads more; the camera chosen stays.
         <Button busy={more} onClick={() => void showMore()}>
           {t('faces.showMore')}
         </Button>
@@ -854,20 +858,22 @@ function PersonCard({
         </div>
         <div className={styles.nameRow}>
           {canManage ? (
-            <TextInput
-              className={styles.nameField}
-              label={t('faces.name')}
-              hideLabel
-              value={name}
-              maxLength={64}
-              error={nameError ?? undefined}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void save();
-              }}
-            />
+            <SavingFields busy={saving}>
+              <TextInput
+                className={styles.nameField}
+                label={t('faces.name')}
+                hideLabel
+                value={name}
+                maxLength={64}
+                error={nameError ?? undefined}
+                onChange={(event) => {
+                  setName(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void save();
+                }}
+              />
+            </SavingFields>
           ) : (
             <h2 className={styles.name}>{person.name}</h2>
           )}
@@ -973,6 +979,7 @@ function PersonCard({
                       )}
                       {canManage && !selecting && (
                         <span className={styles.sampleAction}>
+                          {/* eslint-disable-next-line bullseye/saving-fields -- Ticked samples are no part of this. */}
                           <Button
                             busy={removing === sample.id}
                             saveFailure={failures.of(sample.id)}
@@ -1051,12 +1058,14 @@ function PersonCard({
             )}
           </div>
           {changingLists && lists !== null && (
-            <CheckboxTree
-              label={t('faces.listsLabel')}
-              items={lists.map((list) => ({ id: list.id, label: list.name }))}
-              checked={ticked}
-              onChange={setTicked}
-            />
+            <SavingFields busy={saving}>
+              <CheckboxTree
+                label={t('faces.listsLabel')}
+                items={lists.map((list) => ({ id: list.id, label: list.name }))}
+                checked={ticked}
+                onChange={setTicked}
+              />
+            </SavingFields>
           )}
         </div>
       </div>

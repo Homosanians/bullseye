@@ -29,14 +29,9 @@ export interface FilterColumnProps {
   filters: Filters;
   choice: FeedChoice;
   onChoose: (choice: FeedChoice) => void;
-  /** The editor, shown under the selected filter. */
-  editor: ReactNode;
   /** The cameras' names, for others' filters read here. */
   cameraName: (id: string) => string;
-  /**
-   * A wide screen edits in the middle column: the row's pencil opens it there.
-   * Absent: the editor sits under the row.
-   */
+  /** A wide screen edits in the middle column: the row's pencil opens it there. Absent: no pencil. */
   editingElsewhere?: { id: string | null; onEdit: (filter: SavedFilter | null) => void };
   /** Edit list: grips, pin and hide on the rows, the hidden ones greyed. */
   arranging?: boolean;
@@ -58,7 +53,6 @@ export function FilterColumn({
   filters,
   choice,
   onChoose,
-  editor,
   cameraName,
   editingElsewhere,
   arranging = false,
@@ -66,9 +60,6 @@ export function FilterColumn({
 }: FilterColumnProps) {
   const { lists } = filters;
   const [othersOpen, setOthersOpen] = useState<string | null>(null);
-  // The editor under the selected filter (no middle column): open on my own filters and the
-  // public ones, folded on All events and Detections until asked; each filter keeps its choice.
-  const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
   const summary = useFilterSummary(filters);
   const moduleWords = useModuleConditionWords();
@@ -201,17 +192,6 @@ export function FilterColumn({
                 </button>
               )}
         </div>
-        {current && !arranging && editingElsewhere === undefined && (
-          <EditorFold
-            filter={filter}
-            open={editing[filter.id]}
-            onOpen={(open) => {
-              setEditing((was) => ({ ...was, [filter.id]: open }));
-            }}
-          >
-            {editor}
-          </EditorFold>
-        )}
       </Tag>
     );
   };

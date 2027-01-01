@@ -82,6 +82,7 @@ async function renderEditor({
     const route = `${init?.method ?? 'GET'} ${input.replace(/^.*api\/v1\//, '').replace(/\?.*$/, '')}`;
     const answer = answers[route];
     if (answer !== undefined) return answer();
+    if (route === 'GET filters/held') return json(filter);
     if (/^(POST filters|PUT filters\/[^/]+)$/.test(route) && typeof init?.body === 'string') {
       const { conditions } = JSON.parse(init.body) as { conditions?: { all: FilterCondition[] } };
       if (conditions !== undefined) written.push(conditions.all);

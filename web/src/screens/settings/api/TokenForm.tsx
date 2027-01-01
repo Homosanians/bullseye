@@ -18,6 +18,7 @@ import { Group, Groups } from '../../../components/Grouping';
 import { InfoTip } from '../../../components/InfoTip';
 import { Modal, ModalActions } from '../../../components/Modal';
 import { useSaveFailures } from '../../../components/saveFailure';
+import { SavingFields } from '../../../components/SavingFields';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { SettingNote } from '../../../components/SettingRow';
 import { Skeleton, SkeletonGroup } from '../../../components/Skeleton';
@@ -256,61 +257,63 @@ export function TokenForm({
           make();
         }}
       >
-        <Groups>
-          {isPlain() && <Callout tone="warning">{t('accessTokens.plainHttp')}</Callout>}
-          {linked && <SettingNote icon={Info}>{t('accessTokens.byLink')}</SettingNote>}
-          <TextInput
-            label={t('accessTokens.name')}
-            value={draft.name}
-            maxLength={ACCESS_TOKEN_NAME_MAX}
-            error={nameError}
-            onChange={(event) => {
-              change({ name: event.target.value });
-              setNameError(undefined);
-            }}
-          />
-          <RightsField
-            rights={draft.rights}
-            onChange={(rights) => {
-              change({ rights });
-            }}
-          />
-          {reads && (
-            <CamerasField
-              chosen={draft.cameras}
-              ticked={ticked}
-              onChange={(chosen) => {
-                if (chosen !== null) setTicked(chosen);
-                change({ cameras: chosen });
-              }}
-              devices={devices}
-              failure={devicesFailure}
-              onRead={onReadDevices}
-            />
-          )}
-          <Group label={t('accessTokens.expires')}>
-            <ExpiryChoice
-              value={draft.expiresInDays}
-              onChange={(expiresInDays) => {
-                change({ expiresInDays });
+        <SavingFields busy={busy}>
+          <Groups>
+            {isPlain() && <Callout tone="warning">{t('accessTokens.plainHttp')}</Callout>}
+            {linked && <SettingNote icon={Info}>{t('accessTokens.byLink')}</SettingNote>}
+            <TextInput
+              label={t('accessTokens.name')}
+              value={draft.name}
+              maxLength={ACCESS_TOKEN_NAME_MAX}
+              error={nameError}
+              onChange={(event) => {
+                change({ name: event.target.value });
+                setNameError(undefined);
               }}
             />
-          </Group>
-          {running && (
-            <Group label={t('accessTokens.oldStops')}>
-              <SegmentedControl<OldTokenStops>
-                label={t('accessTokens.oldStops')}
-                fill
-                value={stops}
-                onChange={setStops}
-                options={[
-                  { value: 'in24Hours', label: t('accessTokens.in24Hours') },
-                  { value: 'now', label: t('accessTokens.now') },
-                ]}
+            <RightsField
+              rights={draft.rights}
+              onChange={(rights) => {
+                change({ rights });
+              }}
+            />
+            {reads && (
+              <CamerasField
+                chosen={draft.cameras}
+                ticked={ticked}
+                onChange={(chosen) => {
+                  if (chosen !== null) setTicked(chosen);
+                  change({ cameras: chosen });
+                }}
+                devices={devices}
+                failure={devicesFailure}
+                onRead={onReadDevices}
+              />
+            )}
+            <Group label={t('accessTokens.expires')}>
+              <ExpiryChoice
+                value={draft.expiresInDays}
+                onChange={(expiresInDays) => {
+                  change({ expiresInDays });
+                }}
               />
             </Group>
-          )}
-        </Groups>
+            {running && (
+              <Group label={t('accessTokens.oldStops')}>
+                <SegmentedControl<OldTokenStops>
+                  label={t('accessTokens.oldStops')}
+                  fill
+                  value={stops}
+                  onChange={setStops}
+                  options={[
+                    { value: 'in24Hours', label: t('accessTokens.in24Hours') },
+                    { value: 'now', label: t('accessTokens.now') },
+                  ]}
+                />
+              </Group>
+            )}
+          </Groups>
+        </SavingFields>
         <ModalActions>
           <Button block onClick={onClose}>
             {t('accessTokens.cancel')}
