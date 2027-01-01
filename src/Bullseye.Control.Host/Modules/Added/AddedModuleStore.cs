@@ -162,7 +162,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
         if (found.Key.EndedWhy is { } why)
         {
-            if (why == ModuleKeys.Unused && Write("key_ended = 'unused'", "key_first_used_ms IS NULL"))
+            if (why == ModuleKeys.Unused && Write("key_ended = 'unused'", "key_first_used_ms IS NULL") is not null)
             {
                 KeysEnded([found.Number], ModuleKeys.Unused);
             }
@@ -178,9 +178,10 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         }
 
         // Nothing is written when the key ended since it was found, and then it is let in no more.
-        return Write("key_first_used_ms = IFNULL(key_first_used_ms, $now), last_seen_ms = $now", "1") ? Get(found.Number, now) : null;
+        return Write("key_first_used_ms = IFNULL(key_first_used_ms, $now), last_seen_ms = $now", "1");
 
-        bool Write(string what, string when) => database.Write((connection, transaction) =>
+        // The module as it is in that write, or null when nothing was written.
+        AddedModule? Write(string what, string when) => database.Write((connection, transaction) =>
         {
             using SqliteCommand command = Command(
                 connection,
@@ -189,7 +190,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
                 ("$number", found.Number),
                 ("$hash", stored));
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery() == 1;
+            return command.ExecuteNonQuery() == 1 ? Find(connection, transaction, found.Number, now) : null;
         });
     }
 
@@ -203,7 +204,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
     /// <summary>
     /// Changes a module in one write and answers it as it is then; null when there is no such module. <paramref name="change"/> is given the
-    /// module as it is in that write. Only what it made different is written, so what no longer reads is not lost by a change of something else.
+    /// module as it is in that write. Only what it made different is written, so what no longer reads is not lost by a change of something else, but for rights that are none.
     /// A module that is no longer live has no key. <paramref name="with"/> writes what goes with the change, in the same transaction.
     /// </summary>
     /// <exception cref="ArgumentException">
@@ -222,7 +223,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             }
 
             AddedModule after = change(before);
-            List<(string Column, object? Value)> changes = Differences(before, after);
+            using SqliteCommand rights = Command(connection, transaction, "SELECT rights FROM added_modules WHERE number = $number;", ("$number", number));
+            List<(string Column, object? Value)> changes = Differences(before, after, (TokenRights)(long)rights.ExecuteScalar()!);
             if (changes.Count > 0)
             {
                 string sets = string.Join(", ", changes.Select(each => $"{each.Column} = ${each.Column}"));
@@ -307,9 +309,21 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             ModuleKeys.MakerDemoted => "the person who made it is no longer an administrator",
             _ => "no one used it within 24 hours",
         };
-        foreach (AddedModule module in List().Where(module => numbers.Contains(module.Number)))
+        try
         {
-            Record(null, module, $"The key of {Named(module)} ended: {because}.");
+            foreach (AddedModule module in List().Where(module => numbers.Contains(module.Number)))
+            {
+                Record(null, module, $"The key of {Named(module)} ended: {because}.");
+            }
+        }
+#pragma warning disable CA1031 // The keys have ended, and whoever holds a stream of theirs open has to hear it, log or no log.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            if (logger is not null)
+            {
+                ControlLog.ModuleKeyEndNotLogged(logger, error.GetType().Name);
+            }
         }
 
         Tell();
@@ -365,7 +379,11 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     }
 
     /// <summary>The columns in which <paramref name="after"/> is not <paramref name="before"/>, with what to write in each.</summary>
-    private static List<(string Column, object? Value)> Differences(AddedModule before, AddedModule after)
+    /// <param name="storedRights">
+    /// The number that is stored: it may hold a right this version does not know, which <paramref name="before"/> shows as none. It is written over
+    /// by any change, or the right would come back with the next version, against what the person saw and chose.
+    /// </param>
+    private static List<(string Column, object? Value)> Differences(AddedModule before, AddedModule after, TokenRights storedRights)
     {
         if ((before.Number, before.Key, before.CreatedAt, before.CreatedByName) != (after.Number, after.Key, after.CreatedAt, after.CreatedByName))
         {
@@ -386,7 +404,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         Compare("revision", before.Revision, after.Revision, each => each);
         Compare("refused_revision", before.RefusedRevision, after.RefusedRevision, each => each);
         Compare("old_kinds", before.OldKinds, after.OldKinds, each => JsonSerializer.Serialize(each.ToDictionary(kind => kind.Key, kind => kind.Value.ByLanguage)));
-        Compare("rights", before.Rights, after.Rights, each =>
+        Compare("rights", storedRights, after.Rights, each =>
             ModuleRightRules.IsClosed(each) ? (int)each : throw new ArgumentException("Each right comes with the one it needs.", nameof(after)));
         Compare("cameras", before.Cameras, after.Cameras, each =>
             each is null ? null : each.All(CameraIds.IsCanonical) ? CameraLists.Write(each) : throw new ArgumentException("A camera id is not canonical.", nameof(after)));
@@ -427,12 +445,6 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         ModuleStage.Remains => "remains",
         _ => throw new ArgumentOutOfRangeException(nameof(stage)),
     };
-
-    private AddedModule? Get(long number, DateTimeOffset now)
-    {
-        using SqliteConnection connection = database.Connect();
-        return Find(connection, null, number, now);
-    }
 
     /// <summary>The module of that number, and with <paramref name="hash"/> only while its key has that hash.</summary>
     private AddedModule? Find(SqliteConnection connection, SqliteTransaction? transaction, long number, DateTimeOffset now, string? hash = null)
@@ -482,7 +494,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             reader.GetInt32(3),
             reader.IsDBNull(4) ? null : reader.GetInt32(4),
             Stored(5, ReadKinds) ?? new Dictionary<string, ModuleWords>(),
-            (TokenRights)reader.GetInt32(6) is var rights && ModuleRightRules.IsClosed(rights) ? rights : TokenRights.None,
+            (TokenRights)reader.GetInt32(6) is var rights && ModuleRightRules.IsClosed(rights) ? rights : Unreadable(6, TokenRights.None),
             reader.IsDBNull(7) ? null : Stored(7, text => CameraLists.TryRead(text, out string[] cameras) ? cameras : null) ?? [],
             reader.GetBoolean(8),
             reader.GetBoolean(9),
@@ -491,11 +503,13 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             At(reader.GetInt64(16)),
             reader.GetString(17),
             reader.IsDBNull(18) ? null : At(reader.GetInt64(18)),
-            reader.IsDBNull(19) || !DateOnly.TryParseExact(reader.GetString(19), DayForm, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? null : day,
+            reader.IsDBNull(19) ? null
+                : DateOnly.TryParseExact(reader.GetString(19), DayForm, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day
+                : Unreadable<DateOnly?>(19, null),
             reader.GetInt32(20),
             stage);
 
-        // What a column of text holds; nothing for one that no longer reads, which is told once.
+        // What a column of text holds; nothing for one that no longer reads.
         T? Stored<T>(int column, Func<string, T?> read)
             where T : class
         {
@@ -504,13 +518,18 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
                 return null;
             }
 
-            T? value = read(reader.GetString(column));
-            if (value is null && logger is not null && _toldUnreadable.TryAdd((number, reader.GetName(column)), true))
+            return read(reader.GetString(column)) ?? Unreadable<T?>(column, null);
+        }
+
+        // Told once, and then what the module goes on with.
+        T Unreadable<T>(int column, T instead)
+        {
+            if (logger is not null && _toldUnreadable.TryAdd((number, reader.GetName(column)), true))
             {
                 ControlLog.AddedModuleUnreadable(logger, number, reader.GetName(column));
             }
 
-            return value;
+            return instead;
         }
     }
 

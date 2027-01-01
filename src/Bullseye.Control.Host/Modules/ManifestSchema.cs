@@ -239,24 +239,36 @@ public sealed class ManifestSchema
             return;
         }
 
-        JsonElement[] items = [.. value.EnumerateArray()];
-        if (schema.TryGetProperty("uniqueItems", out JsonElement unique) && unique.GetBoolean())
+        bool ruled = schema.TryGetProperty("items", out JsonElement itemSchema);
+        bool unique = schema.TryGetProperty("uniqueItems", out JsonElement once) && once.GetBoolean();
+        var good = new List<JsonElement>();
+        int i = 0;
+        foreach (JsonElement item in value.EnumerateArray())
         {
-            for (int i = 0; i < items.Length; i++)
+            if (problems.Full)
             {
-                if (items.Take(i).Any(earlier => Same(earlier, items[i])))
-                {
-                    problems.Add(new($"{path}[{i}]", "repeats an earlier item."));
-                }
+                return;
             }
-        }
 
-        if (schema.TryGetProperty("items", out JsonElement itemSchema))
-        {
-            for (int i = 0; i < items.Length && !problems.Full; i++)
+            string at = string.Create(CultureInfo.InvariantCulture, $"{path}[{i++}]");
+            int before = problems.All.Count;
+            if (ruled)
             {
-                Check(itemSchema, items[i], string.Create(CultureInfo.InvariantCulture, $"{path}[{i}]"), problems);
+                Check(itemSchema, item, at, problems);
             }
+
+            // Only what is no mistake by itself is compared: what a module sent may be wide, and comparing it costs the most.
+            if (!unique || problems.All.Count > before)
+            {
+                continue;
+            }
+
+            if (good.Exists(earlier => Same(earlier, item)))
+            {
+                problems.Add(new(at, "repeats an earlier item."));
+            }
+
+            good.Add(item);
         }
     }
 

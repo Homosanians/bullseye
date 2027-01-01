@@ -1336,6 +1336,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the added modules failed ({ErrorType}); the change is made all the same")]
     public static partial void ModuleListenerFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Keys of added modules ended, but writing that to the audit log failed ({ErrorType}); they are ended all the same")]
+    public static partial void ModuleKeyEndNotLogged(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The {Column} stored for the added module {Number} can no longer be read; the module goes on without it, and no other module is touched")]
     public static partial void AddedModuleUnreadable(ILogger logger, long number, string column);
 
