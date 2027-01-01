@@ -1,16 +1,46 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useRef, useState } from 'react';
-import { expect, test } from 'vitest';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { expect, test, vi } from 'vitest';
 import { Modal } from './Modal';
 import { SavingFields } from './SavingFields';
 import { TextInput } from './TextInput';
 
-/** A form in a dialog whose Save ends when the test says so. */
+/**
+ * Some browsers take the focus from a field the moment its fieldset is switched off, in the middle of
+ * React's commit, others only later. The test's DOM never does.
+ */
+function focusGoesAtOnce(field: HTMLElement) {
+  const fieldset = field.closest('fieldset');
+  if (fieldset === null) throw new Error('The field stands in no fieldset.');
+  const setAttribute = fieldset.setAttribute.bind(fieldset);
+  vi.spyOn(fieldset, 'setAttribute').mockImplementation((name, value) => {
+    // Before, not after: this DOM takes no focus from a field that is off already.
+    if (name === 'disabled' && document.activeElement === field) field.blur();
+    setAttribute(name, value);
+  });
+}
+
+function Dialog({ children }: { children: ReactNode }) {
+  return (
+    <Modal title="Form" onClose={() => undefined}>
+      {children}
+    </Modal>
+  );
+}
+
+/** The page itself, for a form that stands in no dialog. */
+function Page({ children }: { children: ReactNode }) {
+  return <main>{children}</main>;
+}
+
+/** A form, in a dialog unless told otherwise, whose Save ends when the test says so. */
 function Form({
+  inDialog = true,
   focusOnRefusal = false,
   refuses,
 }: {
+  inDialog?: boolean;
   focusOnRefusal?: boolean;
   /** The field the answer refuses, which is marked with the reason. */
   refuses?: 'First';
@@ -22,8 +52,9 @@ function Form({
   useEffect(() => {
     if (refused > 0 && focusOnRefusal) first.current?.focus();
   }, [refused, focusOnRefusal]);
+  const Around = inDialog ? Dialog : Page;
   return (
-    <Modal title="Form" onClose={() => undefined}>
+    <Around>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -61,7 +92,7 @@ function Form({
       >
         Refuse
       </button>
-    </Modal>
+    </Around>
   );
 }
 
@@ -86,6 +117,28 @@ test('a field that had the focus has it again once the save is refused, and the 
   const name = screen.getByLabelText('Name');
   await user.type(name, 'Gate{Enter}');
   expect(screen.getByRole('dialog')).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(name).toHaveFocus();
+});
+
+test('the dialog has the focus meanwhile, never Cancel, where the browser takes it from the field at once', async () => {
+  const user = userEvent.setup();
+  render(<Form />);
+  const name = screen.getByLabelText('Name');
+  focusGoesAtOnce(name);
+  await user.type(name, 'Gate{Enter}');
+  expect(screen.getByRole('dialog')).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Refuse' }));
+  expect(name).toHaveFocus();
+});
+
+test('a field on a page has the focus again after a refusal, where the browser takes it at once', async () => {
+  const user = userEvent.setup();
+  render(<Form inDialog={false} />);
+  const name = screen.getByLabelText('Name');
+  focusGoesAtOnce(name);
+  await user.type(name, 'Gate{Enter}');
+  expect(name).not.toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'Refuse' }));
   expect(name).toHaveFocus();
 });
