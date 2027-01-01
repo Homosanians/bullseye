@@ -149,11 +149,14 @@ export function useThen({
   filterId,
   others,
   startsOn = false,
+  onEdit,
 }: {
   filterId: string | null;
   others: boolean;
   /** A new filter's Notify me is on from the start: held like a change of mine, so Save writes it. */
   startsOn?: boolean;
+  /** Told of every change the person makes. */
+  onEdit: () => void;
 }) {
   const api = useApi();
   const { me } = usePermissions();
@@ -292,11 +295,13 @@ export function useThen({
     settled: (mine.loaded || mine.failed) && push.deliveryRead && push.known,
     notify,
     setNotify: (next: Omit<NotifyHeld, 'key'>) => {
+      onEdit();
       setNotifyHeld({ key: notifyKey, ...next });
     },
     audience,
     others: held,
     setOthers: (next: Omit<OthersHeld, 'key'>) => {
+      onEdit();
       setOthersHeld({ key: othersKey, ...next });
     },
     errors,

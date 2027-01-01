@@ -115,6 +115,7 @@ import {
   refusalWords,
 } from './problems';
 import { PreviewStrip } from './PreviewStrip';
+import { useEditCount } from './useEditCount';
 import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 import { useFilters } from './useFilters';
@@ -361,15 +362,19 @@ export function FilterEditor({
   // Another page asked for while there is a draft ("Draw zones…", a card's "Open Face lists"): what
   // it opens, in words, and the way there.
   const [leaving, setLeaving] = useState<{ words: string; go: () => void } | null>(null);
-  // The Save and continue that is running and where it leads; null once the person chose to stay
-  // meanwhile, or the editor is gone: then it leads nowhere.
-  const goingOn = useRef<{ go: () => void; stays: boolean } | null>(null);
-  useEffect(
-    () => () => {
+  // Where the Save that is running leads once it has succeeded: asked for with Save and continue, or
+  // by closing the editor meanwhile. Null while nobody leaves, and once the person chose to stay.
+  const goingOn = useRef<(() => void) | null>(null);
+  // A Save that outlives the editor leads nowhere.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       goingOn.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
+  const edits = useEditCount();
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -383,6 +388,7 @@ export function FilterEditor({
     filterId: isNew ? null : filter.id,
     startsOn: isNew && notifyMe,
     others: isAdmin && writable && visibility === 'public',
+    onEdit: edits.add,
   });
 
   const changed = !sameConditions(draft, base.conditions);
@@ -397,6 +403,7 @@ export function FilterEditor({
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
+    edits.add();
     // The object condition each camera's group carries follows the Objects card (`places.ts`).
     setHeld({
       key: savedKey,
@@ -499,11 +506,9 @@ export function FilterEditor({
     } else refusals.fail('save', 'The filter', refusalWords(failure));
   };
 
-  /**
-   * The one Save: the filter first, then my notifications (and who else it notifies). Whether all of it
-   * was saved; `stays` says at the end whether the page then shows a filter just made.
-   */
-  const save = async (stays: () => boolean = () => true): Promise<boolean> => {
+  /** Writes the filter first, then my notifications (and who else it notifies). Whether all of it was saved. */
+  const write = async (): Promise<boolean> => {
+    const before = edits.now();
     setBusy(true);
     setErrors(new Map());
     setFieldErrors(new Map());
@@ -533,7 +538,9 @@ export function FilterEditor({
           onChanged();
         }
         await then.save(made.id);
-        if (stays()) onSavedAs(made);
+        // The page then shows the filter just made; not while the person leaves, nor over a change made
+        // meanwhile, which the next Save writes to it.
+        if (!gone.current && goingOn.current === null && edits.now() === before) onSavedAs(made);
         return true;
       }
       if (writable && filterDirty) {
@@ -550,8 +557,6 @@ export function FilterEditor({
       }
       if (then.dirty) await then.save(filter.id);
       if (writable && filterDirty) onChanged();
-      // Asked to close while this Save was on its way: there is nothing left to ask about.
-      setLeaving(null);
       return true;
     } catch (failure) {
       if (failure instanceof ThenRefused)
@@ -584,9 +589,18 @@ export function FilterEditor({
     setRound((was) => was + 1);
   };
 
+  /**
+   * Asks about what is not saved. While it is being saved it goes on by itself once that succeeded;
+   * asked again meanwhile (the browser's Back), the last way asked for is the one it takes.
+   */
+  const ask = (words: string, go: () => void) => {
+    if (busy) goingOn.current = go;
+    setLeaving({ words, go });
+  };
+
   /** Goes to another page, after a question while there is anything to save. */
   const leave = (words: string, go: () => void) => {
-    if (dirty) setLeaving({ words, go });
+    if (dirty || busy) ask(words, go);
     else go();
   };
   // A new filter is all to be saved, yet nothing is lost with one that nobody touched. One whose
@@ -597,28 +611,27 @@ export function FilterEditor({
     return () => onTouched?.(false);
   }, [touched, onTouched]);
   useImperativeHandle(ref, () => ({
-    touched: () => touched || goingOn.current !== null,
+    touched: () => touched || busy,
     leave: (way, go) => {
-      // Asked again while it saves (the browser's Back): the last way asked for is the one it takes.
-      if (goingOn.current !== null) goingOn.current.go = go;
-      else if (touched)
-        setLeaving({
-          words: way === 'close' ? t('filters.leave.close') : t('filters.leave.page'),
-          go,
-        });
+      if (touched || busy)
+        ask(way === 'close' ? t('filters.leave.close') : t('filters.leave.page'), go);
       else go();
     },
   }));
   // Conditions I may not write would be left behind by a Save of my notifications alone.
   const savesAll = saveable && (writable || !filterDirty);
-  const saveAndGo = async (go: () => void) => {
-    const going = { go, stays: false };
-    goingOn.current = going;
-    const saved = await save(() => going.stays);
-    if (goingOn.current !== going) return;
+  /** The one Save, and where it leads: on, once all of it is saved and nothing was changed since. */
+  const save = async () => {
+    const before = edits.now();
+    const saved = await write();
+    const go = goingOn.current;
+    if (go === null) return;
     goingOn.current = null;
+    // Changed since: what is not saved is asked about again.
+    if (saved && edits.now() !== before) return;
+    // Refused: the reason stands on Save, under the question.
     setLeaving(null);
-    if (saved) going.go();
+    if (saved) go();
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -1134,6 +1147,7 @@ export function FilterEditor({
             maxLength={FILTER_NAME_MAX}
             error={errors.get('name')}
             onChange={(event) => {
+              edits.add();
               setHeld({
                 key: savedKey,
                 conditions: current?.conditions ?? null,
@@ -1163,6 +1177,7 @@ export function FilterEditor({
             onChange={(event) => {
               const next = event.target.value as FilterVisibility;
               if (filter.visibility === 'public' && next === 'private') return;
+              edits.add();
               setHeld({
                 key: savedKey,
                 conditions: current?.conditions ?? null,
@@ -1339,18 +1354,19 @@ export function FilterEditor({
           onSave={
             savesAll
               ? () => {
-                  void saveAndGo(leaving.go);
+                  goingOn.current = leaving.go;
+                  void save();
                 }
               : null
           }
           onDiscard={() => {
             const { go } = leaving;
+            goingOn.current = null;
             setLeaving(null);
             discard();
             go();
           }}
           onStay={() => {
-            if (goingOn.current !== null) goingOn.current.stays = true;
             goingOn.current = null;
             setLeaving(null);
           }}
