@@ -266,7 +266,7 @@ test('a row opened while it is off has the line already, so the switch pressed d
   await user.click(await screen.findByRole('button', { name: /^Gate cars/ }));
   const panel = await screen.findByRole('dialog', { name: 'Gate cars' });
   expect(within(panel).getByRole('switch', { name: 'Notify me' })).not.toBeChecked();
-  expect(within(panel).getByText(WORDS)).toBeInTheDocument();
+  expect(await within(panel).findByText(WORDS)).toBeInTheDocument();
 });
 
 test("a camera's Notifications tab says it over its rows", async () => {

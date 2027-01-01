@@ -114,7 +114,8 @@ export function NotificationPanel({
   const pausedNow = subscription !== null && isPaused(subscription, now);
   const editable = systemTriggerOf(filter) === null;
   const locked = subscription !== null && !subscription.mayLeave;
-  const push = useNoDevice(subscription === null ? [] : [subscription]);
+  // Said of a row that is off too: the line stands over the switch, which must not move when pressed.
+  const push = useNoDevice(subscription === null ? [] : [subscription], { orNew: true });
 
   useEffect(() => {
     let live = true;
