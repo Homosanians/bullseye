@@ -2314,3 +2314,87 @@ test('the presets menu has the menu sizing of the design system', async () => {
   expect(row).toMatch(/min-height:\s*var\(--size-menu-item\)/);
   expect(row).toMatch(/padding:\s*0 calc\(var\(--space-3\) - var\(--border-width\)\)/);
 });
+
+/*
+ * What the camera answers about one preset may come after another one's question was opened.
+ */
+test.each([
+  { how: 'is in use', answer: 'in use' as const },
+  { how: 'is gone', answer: 'gone' as const },
+])("the answer that one preset $how leaves another preset's question alone", async ({ answer }) => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const real = client.deletePtzPreset.bind(client);
+  let settle: () => void = () => undefined;
+  const removal = vi.spyOn(client, 'deletePtzPreset').mockImplementationOnce(
+    (...asked) =>
+      new Promise((resolve, reject) => {
+        settle = () => {
+          if (answer === 'gone') real(...asked).then(resolve, reject);
+          else {
+            reject(
+              problem(PROBLEM_PTZ_PRESET_IN_USE, 409, {
+                uses: [{ kind: 'return-home', description: 'The camera goes home.' }],
+              }),
+            );
+          }
+        };
+      }),
+  );
+  await user.click(await within(panel).findByRole('button', { name: 'Delete preset Door' }));
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  // Every other question waits for the camera; a name is Bullseye's own, and is not held up.
+  await user.click(within(panel).getByRole('button', { name: 'Rename Gate' }));
+  const question = await screen.findByRole('dialog', { name: 'Rename preset' });
+  const field = within(question).getByRole('textbox');
+  await user.clear(field);
+  await user.type(field, 'North gate');
+
+  settle();
+  // The first one's answer is said in the window behind.
+  await waitFor(() => {
+    if (answer === 'in use') expect(panel).toHaveTextContent('“Door” is in use');
+    else expect(panel.querySelector('[aria-label="Delete preset Door"]')).toBeNull();
+  });
+  expect(screen.getByRole('dialog')).toBe(question);
+  expect(field).toHaveValue('North gate');
+  await user.click(within(question).getByRole('button', { name: 'Rename' }));
+  await waitFor(() => {
+    expect(question).not.toBeInTheDocument();
+  });
+  expect(removal.mock.calls.map(([, key, force]) => [key, force])).toEqual([['slot:1', false]]);
+});
+
+test("a name that is saved late leaves another preset's question alone", async () => {
+  const { client } = await renderPtz('yard', async (c) => {
+    await c.testPtz('yard', true);
+  });
+  const user = await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const real = client.renamePtzPreset.bind(client);
+  let settle: () => void = () => undefined;
+  vi.spyOn(client, 'renamePtzPreset').mockImplementationOnce(
+    (...asked) =>
+      new Promise((resolve, reject) => {
+        settle = () => {
+          real(...asked).then(resolve, reject);
+        };
+      }),
+  );
+  await user.click(await within(panel).findByRole('button', { name: 'Rename Door' }));
+  await user.type(within(screen.getByRole('dialog')).getByRole('textbox'), ' two');
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(within(panel).getByRole('button', { name: 'Delete preset Gate' }));
+  const question = await screen.findByRole('dialog', { name: 'Delete preset' });
+  settle();
+  await waitFor(() => {
+    expect(panel).toHaveTextContent('Door two');
+  });
+  expect(screen.getByRole('dialog')).toBe(question);
+  expect(question).toHaveTextContent('Delete “Gate”?');
+});

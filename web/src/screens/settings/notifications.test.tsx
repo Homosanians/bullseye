@@ -240,24 +240,35 @@ test('removing the mail server waits for the server with the question open', asy
   expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
 });
 
-test('a mail server that could not be removed leaves the question open, the reason on its button', async () => {
+test('a mail server that could not be removed stays, and the card says why in words', async () => {
   const harness = setup();
   vi.spyOn(harness.api, 'deleteMailServer').mockRejectedValueOnce(
-    new ApiError({ type: 'about:blank', title: 'The server is busy', status: 503 }),
+    new ApiError({
+      type: 'about:blank',
+      title: 'The server is busy',
+      detail: 'Try again.',
+      status: 503,
+    }),
   );
   const { user, ask } = await askToRemoveMailServer(harness);
   await user.click(within(ask).getByRole('button', { name: 'Remove' }));
 
-  await waitFor(() => {
-    expect(within(ask).getByRole('button', { name: 'Remove' })).toHaveAccessibleDescription(
-      'The server is busy',
-    );
-  });
-  expect(ask).toBeInTheDocument();
-  await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+  // On the page, not behind a hover: a phone has none.
   await waitFor(() => {
     expect(ask).not.toBeInTheDocument();
   });
+  expect(screen.getByText('The server is busy. Try again.')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Remove' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Remove the mail server?' })).getByRole(
+      'button',
+      { name: 'Remove' },
+    ),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+  expect(screen.queryByText('The server is busy. Try again.')).not.toBeInTheDocument();
 });
 
 test('turning push on lists the device, and turning it off removes it', async () => {
