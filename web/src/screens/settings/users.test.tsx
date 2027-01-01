@@ -1512,3 +1512,29 @@ test('a space after the name is nothing to send: Save closes the panel', async (
   });
   expect(sent).toEqual([]);
 });
+
+test('a password refused after its dialog was closed is said above the list, by name', async () => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method !== 'PUT') return sent;
+    await held;
+    return REFUSED();
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Set password' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Set a password for Ann' });
+  await user.type(within(dialog).getByLabelText('New password'), 'made-up-for-this-test');
+  await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
+  await user.keyboard('{Escape}');
+  expect(dialog).not.toBeInTheDocument();
+  refuse();
+  const said = await screen.findByText(
+    'The password of Ann was not set. The server is busy. Try again.',
+  );
+  expect(said).toHaveAttribute('role', 'alert');
+  expect(form).not.toContainElement(said);
+});

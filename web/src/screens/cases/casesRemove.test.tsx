@@ -351,3 +351,59 @@ test('a case deleted after its page was left takes nobody away from where they w
   expect(window.location.hash).toBe('#/live');
   window.location.hash = '';
 });
+
+test('a refusal that comes late leaves the focus with whoever is typing', async () => {
+  const { user, api, ask, press } = await twoClips();
+  const late = byHand();
+  vi.spyOn(api, 'removeClip').mockImplementationOnce(late.call);
+  const saved = vi.spyOn(api, 'updateCase');
+  await ask(0);
+  await press('Remove clip');
+  await press('Cancel');
+  const summary = screen.getByRole('textbox', { name: 'Summary' });
+  await user.click(summary);
+  await user.type(summary, 'Two people');
+  late.refuse();
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(/was not removed\. The server is busy/);
+  });
+  expect(summary).toHaveFocus();
+  expect(saved).not.toHaveBeenCalled();
+});
+
+test('a refusal takes the focus once, not again each time a question closes', async () => {
+  const { user, api, ask, press } = await twoClips();
+  vi.spyOn(api, 'removeClip').mockRejectedValueOnce(BUSY);
+  const question = await ask(0);
+  await press('Remove clip');
+  await waitFor(() => {
+    expect(
+      within(question).getByRole('button', { name: 'Remove clip' }),
+    ).toHaveAccessibleDescription('The server is busy');
+  });
+  await press('Cancel');
+  expect(screen.getByRole('alert')).toHaveFocus();
+  await ask(1);
+  await user.keyboard('{Escape}');
+  expect(screen.getAllByRole('button', { name: /^Remove the clip/ })[1]).toHaveFocus();
+  expect(screen.getByRole('alert')).toHaveTextContent(/was not removed/);
+});
+
+test('a refused clip and a case that could not be closed are both said', async () => {
+  const { api, ask, press } = await twoClips();
+  vi.spyOn(api, 'removeClip').mockRejectedValueOnce(BUSY);
+  vi.spyOn(api, 'updateCase').mockRejectedValueOnce(
+    new ApiError({ type: 'about:blank', title: 'The disk is full', status: 507 }),
+  );
+  const question = await ask(0);
+  await press('Remove clip');
+  await waitFor(() => {
+    expect(
+      within(question).getByRole('button', { name: 'Remove clip' }),
+    ).toHaveAccessibleDescription('The server is busy');
+  });
+  await press('Cancel');
+  await press('Mark as closed');
+  expect(await screen.findByText('The disk is full')).toBeInTheDocument();
+  expect(screen.getByText(/was not removed\. The server is busy/)).toBeInTheDocument();
+});

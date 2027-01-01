@@ -201,7 +201,10 @@ test.each([
 );
 
 /** The mail card with a server set, and its question before removing it. */
-async function askToRemoveMailServer(harness: ReturnType<typeof setup>) {
+async function askToRemoveMailServer(
+  harness: ReturnType<typeof setup>,
+  beside: React.ReactNode = null,
+) {
   await harness.api.putMailServer({
     host: 'mail.example.net',
     port: 587,
@@ -211,7 +214,13 @@ async function askToRemoveMailServer(harness: ReturnType<typeof setup>) {
     fromAddress: 'box@example.net',
   });
   const user = userEvent.setup();
-  show(<MailServerCard />, harness);
+  show(
+    <>
+      {beside}
+      <MailServerCard />
+    </>,
+    harness,
+  );
   await user.click(await screen.findByRole('button', { name: 'Remove' }));
   return { user, ask: await screen.findByRole('dialog', { name: 'Remove the mail server?' }) };
 }
@@ -269,6 +278,27 @@ test('a mail server that could not be removed stays, and the card says why in wo
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
   });
   expect(screen.queryByText('The server is busy. Try again.')).not.toBeInTheDocument();
+});
+
+test('a mail refusal that comes late leaves the focus with whoever is typing', async () => {
+  const harness = setup();
+  let refuse: () => void = () => undefined;
+  vi.spyOn(harness.api, 'deleteMailServer').mockImplementationOnce(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        refuse = () => {
+          reject(new ApiError({ type: 'about:blank', title: 'The server is busy', status: 503 }));
+        };
+      }),
+  );
+  const { user, ask } = await askToRemoveMailServer(harness, <input aria-label="Another card" />);
+  await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const field = screen.getByRole('textbox', { name: 'Another card' });
+  await user.type(field, 'half');
+  refuse();
+  expect(await screen.findByText('The server is busy')).toBeInTheDocument();
+  expect(field).toHaveFocus();
 });
 
 test('turning push on lists the device, and turning it off removes it', async () => {
