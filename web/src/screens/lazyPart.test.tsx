@@ -64,6 +64,8 @@ test('a part whose code does not come says so in its place, and comes when it is
   const user = userEvent.setup();
   await user.type(screen.getByRole('textbox', { name: 'Typed' }), 'kept');
   expect(await screen.findByRole('alert')).toHaveTextContent('This part could not be loaded.');
+  // Once is a slow moment: nothing to reload the page for.
+  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('This part could not be loaded.');
@@ -74,6 +76,19 @@ test('a part whose code does not come says so in its place, and comes when it is
   expect(screen.getByRole('textbox', { name: 'Typed' })).toHaveValue('kept');
   expect(load).toHaveBeenCalledTimes(3);
   expect(reload).not.toHaveBeenCalled();
+});
+
+test('a part that fails a second time offers Reload beside Try again', async () => {
+  renderPart([GONE, GONE, COMES]);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+  // A browser may keep the failed code for as long as the page is open.
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  await user.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+  await user.click(again);
+  expect(await screen.findByText('The part is here')).toBeInTheDocument();
 });
 
 test('a part opened again after it failed is asked for again by itself', async () => {
@@ -93,6 +108,8 @@ test('with a newer build on the server the part offers Reload, and the page wait
 
   const button = await screen.findByRole('button', { name: 'Reload' });
   expect(screen.getByRole('alert')).toHaveTextContent('Changes that are not saved are lost.');
+  // Nothing failed: it is a notice, in no error's red.
+  expect(screen.getByRole('alert').querySelector('[data-tone="info"]')).not.toBeNull();
   expect(reload).not.toHaveBeenCalled();
   await userEvent.click(button);
   await waitFor(() => {

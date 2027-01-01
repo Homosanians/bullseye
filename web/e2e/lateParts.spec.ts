@@ -74,6 +74,33 @@ for (const part of [
   });
 }
 
+test('asking again for one part leaves the style sheet of another, still on its way, alone', async ({
+  page,
+}) => {
+  await page.route(/\/UsersSection-.*\.js/, (route) => route.abort(), { times: 1 });
+  const came: (() => void)[] = [];
+  await page.route(/\/ApiSection-.*\.css/, async (route) => {
+    await new Promise<void>((resolve) => {
+      came.push(resolve);
+    });
+    await route.continue();
+  });
+  await page.goto('./#/settings/system');
+  await openSection(page, 'Users & Access');
+  await expect(failureOn(page)).toContainText('This part could not be loaded.');
+
+  await openSection(page, 'API');
+  await expect.poll(() => came.length).toBe(1);
+  // Opened again, it is asked for again, the other part's style sheet not there yet.
+  await openSection(page, 'Users & Access');
+  await expect(page.getByRole('table', { name: 'Users' })).toBeVisible();
+
+  for (const go of came.splice(0)) go();
+  await openSection(page, 'API');
+  await expect(page.getByRole('button', { name: 'New token' })).toBeVisible();
+  await expect(failureOn(page)).toHaveCount(0);
+});
+
 test('the access tokens fail in their own place, with the limits still on the page', async ({
   page,
 }) => {
