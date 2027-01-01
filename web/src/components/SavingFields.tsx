@@ -22,11 +22,14 @@ export interface SavingFieldsProps {
 export function SavingFields({ busy, className, children }: SavingFieldsProps) {
   const fields = useRef<HTMLFieldSetElement>(null);
   const focused = useRef<{ field: HTMLElement; meanwhile: Element | null } | null>(null);
-  const wasBusy = useRef(false);
+  /** What was marked at the press, while a save is on its way: an older refusal, not this answer's. */
+  const marked = useRef<Set<Element> | null>(null);
   useLayoutEffect(() => {
-    const answered = wasBusy.current && !busy;
-    wasBusy.current = busy;
+    const marks = [
+      ...(fields.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? []),
+    ];
     if (busy) {
+      marked.current = new Set(marks);
       const field = document.activeElement;
       if (!(field instanceof HTMLElement) || fields.current?.contains(field) !== true) return;
       const dialog = field.closest<HTMLElement>('[role="dialog"]');
@@ -36,9 +39,9 @@ export function SavingFields({ busy, className, children }: SavingFieldsProps) {
     }
     const was = focused.current;
     focused.current = null;
-    const refused = answered
-      ? fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
-      : null;
+    const before = marked.current;
+    marked.current = null;
+    const refused = before === null ? undefined : marks.find((field) => !before.has(field));
     refused?.focus();
     if (was === null || (refused && document.activeElement === refused)) return;
     // Somebody who went on to Cancel meanwhile stays there.
