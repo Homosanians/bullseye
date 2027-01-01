@@ -1609,25 +1609,34 @@ function Molecules() {
           example: (
             <div className={styles.row}>
               {['Gate', 'Front garden'].map((name) => (
-                <span key={name} className={styles.chipTarget}>
+                <span key={name} className={styles.chipTouch}>
                   <Chip label={name} onRemove={() => undefined} />
                 </span>
               ))}
             </div>
           ),
-          why: 'the chip gives its × a finger’s target by itself (dashed here): it starts after the words, reaches past the chip, and the chip keeps that room free.',
+          why: 'on touch the chip itself is higher and holds its ×’s target (dashed here), from the end of the words to its own end; the chips stand as near each other as with a mouse.',
         }}
         bad={{
           example: (
-            <div className={styles.row}>
-              {['Gate', 'Front garden'].map((name) => (
-                <span key={name} className={styles.chipStretched}>
-                  <Chip label={name} onRemove={() => undefined} />
-                </span>
-              ))}
+            <div>
+              <div className={styles.row}>
+                {['Gate', 'Front garden'].map((name) => (
+                  <span key={name} className={styles.chipStretched}>
+                    <Chip label={name} onRemove={() => undefined} />
+                  </span>
+                ))}
+              </div>
+              <div className={styles.row}>
+                {['Gate', 'Yard'].map((name) => (
+                  <span key={name} className={styles.chipScattered}>
+                    <Chip label={name} onRemove={() => undefined} />
+                  </span>
+                ))}
+              </div>
             </div>
           ),
-          why: 'a screen that stretches the chip’s button from outside: the × hangs over the edge, and its target lies over the line above.',
+          why: 'a screen that stretches the chip’s button from outside: the × hangs over the edge. Nor the target’s room left empty around small chips: they look scattered.',
         }}
       />
       <h3 className={styles.sub}>A refused chip field</h3>

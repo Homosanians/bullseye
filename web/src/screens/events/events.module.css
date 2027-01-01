@@ -195,13 +195,6 @@
   list-style: none;
 }
 
-/* On touch the room a chip keeps for its remove button's target is the gap. */
-@media (pointer: coarse) {
-  .eventsChips {
-    gap: 0;
-  }
-}
-
 /* A line over the results of what the address asked for and is not there. */
 .eventsGone {
   margin-bottom: var(--space-3);

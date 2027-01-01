@@ -334,10 +334,13 @@ test.describe('on a phone', () => {
     await page.goto('./#/settings/users');
     await page.getByRole('button', { name: /^Ann/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Ann' });
-    await expectTall(
-      dialog.getByRole('group', { name: 'Actions' }).getByRole('button'),
-      'an action',
-    );
+    // Drawn as high as their words; what a finger finds of them is higher.
+    const actions = dialog.getByRole('group', { name: 'Actions' }).getByRole('button');
+    await expect(actions.first()).toBeVisible();
+    for (const action of await actions.all()) {
+      const reach = await hitArea(action);
+      expect(reach.height, 'an action is too short').toBeGreaterThanOrEqual(TARGET);
+    }
     await dialog.getByRole('button', { name: 'Send reset link' }).click();
     await page
       .getByRole('dialog', { name: 'Send an invite to reset the password' })

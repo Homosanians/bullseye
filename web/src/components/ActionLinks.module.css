@@ -33,18 +33,24 @@
 }
 
 /*
- * Touch: each link is as tall as a finger, and takes that room, so that the lines of a row that wraps
- * and the control under the row keep their own targets. The height is the room between the lines.
+ * Touch: a link's target is a finger's (--size-touch-target), drawn as high as its words: it reaches
+ * past them over the words and the air above and below. A row keeps its height; only the lines of a
+ * row that wraps stand further apart, so that their targets never overlap. A control within 12 px
+ * of a row needs that much room: the place that puts it there gives it.
  */
 @media (pointer: coarse) {
   .links {
-    row-gap: 0;
+    row-gap: calc(var(--size-touch-target) - var(--line-height-md));
   }
 
   .item > :is(a, button) {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--size-touch-target);
+    position: relative;
+  }
+
+  .item > :is(a, button)::after {
+    position: absolute;
+    inset: min(0px, calc((100% - var(--size-touch-target)) / 2)) 0;
+    content: '';
   }
 }
 

@@ -219,6 +219,7 @@
   --size-dot: 6px;                        /* status dot */
   --size-tile: 64px;                      /* tile tab height */
   --size-chip: 24px;
+  --size-chip-control: 24px;              /* a chip that holds a button (its remove): as any chip with a mouse, 36 px on touch, as a list row */
   --size-mark-pill: 18px;                 /* every timeline event mark's pill (one event's glyph, or a fold's count): its height */
   --size-mark-pill-width: 32px;           /* and its width: a single event and "5 ○" are the same pill */
   --size-avatar-sm: 20px;
@@ -476,5 +477,7 @@
     /* A list of ticks is read as one list: 36 px, the whole row the target. */
     --size-list-row: 36px;
     --size-list-row-dense: 36px;
+    /* A chip with a button in it holds the button's target, and 8 px between two chips parts the targets. */
+    --size-chip-control: 36px;
   }
 }

@@ -69,13 +69,6 @@
   list-style: none;
 }
 
-/* On touch the room a chip keeps for its remove button's target is the gap. */
-@media (pointer: coarse) {
-  .rankedChips {
-    gap: 0;
-  }
-}
-
 /* A long name gives way in its chip: the line never runs past the results. */
 .rankedChips > li {
   display: flex;

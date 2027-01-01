@@ -231,7 +231,9 @@ function innerControlsSizedForAFinger(css: string): string[] {
 
 /** Keep it short: a new entry needs its reason. */
 const INNER_CONTROL_KNOWN = [
-  // The design system's own "Don't" for this rule.
+  // The design system draws a chip as it is on touch, for a reader with a mouse.
+  'designSystem/designSystem.module.css: .chipTouch button { width: var(--size-touch-target) }',
+  // Its own "Don't" for this rule.
   'designSystem/designSystem.module.css: .chipStretched button { min-width: var(--size-touch); min-height: var(--size-touch) }',
   // The "⋯" of a phone's control bar: every item of that bar is --size-touch, a little more than a
   // control, and this one is redrawn whole as an item of the bar, not stretched.

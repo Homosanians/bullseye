@@ -181,27 +181,43 @@
   min-height: var(--size-control);
 }
 
-/* A chip's finger target, drawn: the room the chip keeps on touch, shown with a mouse too. */
-.chipTarget {
-  position: relative;
+/* A chip as it is on touch, its remove button's target dashed, shown with a mouse too. */
+.chipTouch {
+  --size-chip-control: calc(var(--size-touch-target) - var(--space-2));
+
   display: inline-flex;
-  margin: var(--space-3) var(--space-5) var(--space-3) 0;
 }
 
-/* Chip's own margins are on touch only; here the specimen's stand for them. */
-.chipTarget > * {
-  margin: 0;
+/* The specimen's row is looser than a list of chips, which stands --space-2 apart. */
+.chipTouch + .chipTouch {
+  margin-left: calc(-1 * var(--space-2));
 }
 
-.chipTarget::after {
-  position: absolute;
-  top: calc(50% - var(--size-touch-target) / 2);
-  right: calc(-1 * var(--space-5));
+/* Two classes, to beat the chip's own. */
+.chipTouch.chipTouch > * {
+  gap: 0;
+  padding-right: 0;
+}
+
+.chipTouch button {
+  position: relative;
+  align-items: center;
+  justify-content: center;
   width: var(--size-touch-target);
-  height: var(--size-touch-target);
+  height: 100%;
+}
+
+.chipTouch button::after {
+  position: absolute;
+  inset: calc(-1 * var(--space-1)) 0;
   border: var(--border-width) dashed var(--color-border-control);
   content: '';
-  pointer-events: none;
+}
+
+/* The other Don't: the room of a target left empty around a small chip. */
+.chipScattered {
+  display: inline-flex;
+  margin: var(--space-3) var(--space-5) var(--space-3) 0;
 }
 
 /* The Don't: what the screens did. */
