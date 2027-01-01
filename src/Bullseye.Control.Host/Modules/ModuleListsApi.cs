@@ -266,16 +266,11 @@ public static class ModuleListsApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     /// <summary>
-    /// Whether the user may read the module's lists and identities, every member's text among them: an admin, a user with the module's
-    /// feature at manage (who changes them, so sees them), or a user who may see the recordings of every camera. A camera-scoped user at
-    /// view sees none (the read routes refuse only below view, so this narrows what they answer): only the reads of their own cameras, with
-    /// the names of the lists those reads matched.
+    /// Whether the user may read the module's lists and identities (<see cref="ListReaders.SeesAll"/>). The read routes refuse only below view,
+    /// so this narrows what they answer.
     /// </summary>
     private static bool Readable(HttpContext context, UserFeature? feature) =>
-        context.Principal() is { } principal
-        && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || (feature is not null && AccessControl.DecideFeature(principal, feature, FeatureLevel.Manage).Allowed)
-            || context.RequestServices.GetRequiredService<CameraStore>().List().All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
+        ListReaders.SeesAll(context.Principal(), feature, context.RequestServices.GetRequiredService<CameraStore>().List().Select(camera => camera.Id));
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -595,6 +590,8 @@ public static class ModuleListsApi
                 : null)
             .OfType<Known>()];
 
+        IReadOnlyList<(string, string)> texts = people.TextsOf(module);
+
         // The SQL narrows by the folded key (keys and GLOB patterns, a length window); the pure matcher decides each row.
         List<string>? patterns = null;
         (int, int)? length = null;
@@ -631,7 +628,9 @@ public static class ModuleListsApi
                     continue;
                 }
 
-                Known[] matched = [.. known.Where(each => each.Texts.Any(entry => EnrichmentText.Matches(entry, row.Text)))];
+                // Whose it is, and so its lists, as the read's event says them (ListMatcher).
+                IReadOnlyList<string> whose = ListMatcher.Whose(row.Text, texts);
+                Known[] matched = [.. known.Where(each => whose.Contains(each.Identity.Id, StringComparer.Ordinal))];
                 ModuleNamedRef[] onLists = [.. matched.SelectMany(each => each.Lists).DistinctBy(list => list.Id).OrderBy(list => list.Name, StringComparer.Ordinal)];
                 if (query.List is { } wanted && !onLists.Any(list => list.Id == wanted))
                 {
@@ -646,7 +645,7 @@ public static class ModuleListsApi
                     break;
                 }
 
-                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(), crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
+                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(each => each.Identity.Id == whose[0]), crops) with { Match = MatchOf(text, row.Text), Part = PartOf(text, row.Text) });
                 (lastTier, lastAt, lastId) = (row.Tier, row.At.ToUnixTimeMilliseconds(), row.Id);
             }
 

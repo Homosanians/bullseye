@@ -11,9 +11,9 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import manifest from './manifest.json';
 
 /*
- * Person and Unknown face are conditions of a saved filter, drawn
- * in the filter editor only while faces are on and the user views them. The mock's people are
- * made up ("Person A", "Person B").
+ * A person by name and Unknown face are conditions of a saved filter, drawn in the filter editor
+ * only while faces are on and the user views them. The mock's people are made up ("Person A",
+ * "Person B").
  */
 
 afterEach(() => {
@@ -85,8 +85,8 @@ async function renderEditor({
 test('a person and an unknown face are added in the editor and saved by id', async () => {
   const { user, posted, onSavedAs } = await renderEditor();
   await user.click(await screen.findByRole('button', { name: 'Add condition' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Person' }));
-  const card = await screen.findByRole('region', { name: 'Person' });
+  await user.click(await screen.findByRole('menuitem', { name: 'By name' }));
+  const card = await screen.findByRole('region', { name: 'By name' });
   await user.click(await within(card).findByRole('checkbox', { name: 'Person A' }));
 
   await user.click(screen.getByRole('button', { name: 'Add condition' }));
@@ -104,15 +104,14 @@ test('a person and an unknown face are added in the editor and saved by id', asy
   expect(JSON.stringify(all)).not.toContain('Person A');
 });
 
-test('with no people to show, the person picker is an empty state', async () => {
+test('with no people to show, their row is an empty state that leads to where they are added', async () => {
   const { user } = await renderEditor({ noPeople: true });
   await user.click(await screen.findByRole('button', { name: 'Add condition' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Person' }));
-  const card = await screen.findByRole('region', { name: 'Person' });
+  await user.click(await screen.findByRole('menuitem', { name: 'By name' }));
+  const card = await screen.findByRole('region', { name: 'By name' });
   // An empty list is an EmptyState: one line, no full stop (patterns/feedback.md, Empty).
-  expect(await within(card).findByRole('status')).toHaveTextContent(
-    /^No people you are shown yet$/,
-  );
+  expect(await within(card).findByRole('status')).toHaveTextContent(/^None added yet/);
+  expect(within(card).getByRole('button', { name: 'Open People' })).toBeInTheDocument();
   expect(within(card).queryByRole('checkbox')).toBeNull();
 });
 
@@ -121,7 +120,7 @@ test('neither is offered while faces are off or to a user who does not view face
     const { user } = await renderEditor(setup);
     await user.click(await screen.findByRole('button', { name: 'Add condition' }));
     expect(await screen.findAllByRole('menuitem')).not.toHaveLength(0);
-    expect(screen.queryByRole('menuitem', { name: 'Person' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'By name' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Unknown face' })).toBeNull();
     cleanup();
   }

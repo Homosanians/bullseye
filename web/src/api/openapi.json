@@ -35183,10 +35183,30 @@
           }
         }
       },
+      "ModuleByNameModel": {
+        "required": [
+          "label",
+          "read",
+          "route"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "read": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          }
+        }
+      },
       "ModuleContributesModel": {
         "required": [
           "settings",
-          "filterConditions"
+          "filterConditions",
+          "byName"
         ],
         "type": "object",
         "properties": {
@@ -35201,6 +35221,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "byName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleByNameModel"
+              }
+            ]
           }
         }
       },

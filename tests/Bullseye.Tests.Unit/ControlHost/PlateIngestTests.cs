@@ -67,8 +67,17 @@ public sealed class PlateIngestTests : IDisposable
         _plates = new EnrichmentIngest(registry.Find("plates")!, _enrichments, _crops, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
         {
             Lists = _lists,
+            Identities = _people,
             Places = _places,
         };
+    }
+
+    /// <summary>A known vehicle on no list.</summary>
+    private string Known(string text)
+    {
+        Identity vehicle = _people.Create("plates", "plate", "Family car", "admin");
+        Assert.NotNull(_people.AddMember("plates", vehicle.Id, "plate_text", text, EnrichmentText.Fold(text)));
+        return vehicle.Id;
     }
 
     /// <summary>A list "Banned" holding a vehicle known by <paramref name="text"/>: the list's id and the vehicle's.</summary>
@@ -426,6 +435,132 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
         Assert.Equal(vehicle, ListMatchCondition.Identities(plate.Data)[banned]);
         Assert.False(plate.Data.ContainsKey(ListMatchCondition.QuietKey));
+    }
+
+    [Fact]
+    public void A_read_of_a_known_vehicle_on_no_list_names_the_vehicle_and_no_name_nor_list()
+    {
+        Known("ZZ0000");
+        string vehicle = Known("QX7-KZ93");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        // A vehicle known by a plate with a character no camera reads comes later: the older one is the read's, as the page of reads shows it.
+        Known("QX7KZ9?");
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(vehicle, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Empty(ListMatchCondition.Matched(plate.Data));
+        Assert.False(plate.Data.ContainsKey(ListMatchCondition.NameKey));
+        Assert.False(plate.Data.ContainsKey(ListMatchCondition.QuietKey));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_read_of_a_vehicles_very_plate_is_on_no_list_of_another_known_by_a_wildcard(bool onAListOfItsOwn)
+    {
+        (string staff, string contractor) = Listed("QX7KZ9?", "Staff");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        (string? family, string van) = onAListOfItsOwn ? Listed("QX7KZ93", "Family") : (null, Known("QX7KZ93"));
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(van, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Equal(family is null ? [] : [family], ListMatchCondition.Matched(plate.Data));
+        Assert.DoesNotContain(staff, ListMatchCondition.Identities(plate.Data).Keys);
+        Assert.DoesNotContain(contractor, ListMatchCondition.Identities(plate.Data).Values);
+    }
+
+    [Fact]
+    public void A_read_that_only_wildcards_fit_names_the_same_vehicle_on_its_list_as_by_itself()
+    {
+        // The newer vehicle went on the list first: the list's order is not the vehicles'.
+        IdentityList staff = _lists.Create("plates", "Staff")!;
+        string older = Known("QX7KZ9?");
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        string newer = Known("QX7K?93");
+        Assert.True(_lists.AddMember("plates", staff.Id, newer, "admin"));
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(_lists.AddMember("plates", staff.Id, older, "admin"));
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(older, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Equal(older, ListMatchCondition.Identities(plate.Data)[staff.Id]);
+    }
+
+    [Fact]
+    public void A_read_of_no_known_vehicle_names_none_and_a_better_one_names_its_own()
+    {
+        string vehicle = Known(Plate);
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.55)));
+        Assert.False(Assert.Single(PlateEvents()).Data.ContainsKey(IdentityMatchCondition.DataKey));
+        _jobs.Complete(first.Id);
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Tier2QueuedJob second = Assert.Single(Jobs());
+
+        _plates.Accept(second, Reply(second, (Plate, 0.97)));
+
+        Assert.Equal(vehicle, Assert.Single(PlateEvents()).Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+    }
+
+    [Fact]
+    public void A_re_index_read_of_a_known_vehicle_on_no_list_names_it_quietly()
+    {
+        string vehicle = Known(Plate);
+        Tier2QueuedJob job = ConfirmedCar() with { Klass = Tier2Classes.Reindex };
+
+        _plates.Accept(job, Reply(job, (Plate, 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(vehicle, plate.Data.GetValueOrDefault(IdentityMatchCondition.DataKey));
+        Assert.Equal("true", plate.Data.GetValueOrDefault(ListMatchCondition.QuietKey));
+    }
+
+    [Theory]
+    [InlineData(Tier2Classes.Reindex, "true")]
+    [InlineData(Tier2Classes.Catchup, "true")]
+    [InlineData(Tier2Classes.Detection, null)]
+    public void Every_read_of_old_footage_is_marked_so_one_of_no_known_vehicle_too(string klass, string? old)
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job with { Klass = klass }, Reply(job, (Plate, 0.95)));
+
+        Assert.Equal(old, Assert.Single(PlateEvents()).Data.GetValueOrDefault(ListMatchCondition.QuietKey));
+    }
+
+    [Fact]
+    public void A_re_index_over_a_car_still_in_view_leaves_its_read_to_the_pass()
+    {
+        // Its first look read nothing. Read as old footage now, it would be settled at its end, and no one told.
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first));
+        _jobs.Complete(first.Id);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var reindex = new ReindexJobs(_control, _harness.Database, _jobs,
+            new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), ModuleRegistry.Builtin().All, _harness.Time);
+
+        Assert.Equal(0, reindex.Start(Camera, "plates", B.AddMinutes(-1), B.AddMinutes(1), new GrantRequester("u1", "Ann", "192.0.2.5")).Total);
+        foreach (Tier2QueuedJob old in Jobs())
+        {
+            _plates.Accept(old, Reply(old, (Plate, 0.95)));
+            _jobs.Complete(old.Id);
+        }
+
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        _plates.Accept(second, Reply(second, (Plate, 0.95)));
+
+        Assert.False(Assert.Single(PlateEvents()).Data.ContainsKey(ListMatchCondition.QuietKey));
     }
 
     [Fact]

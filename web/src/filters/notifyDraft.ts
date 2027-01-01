@@ -2,10 +2,13 @@
 // what only reads or sends a subscription does not load the form with it.
 import type { TFunction } from 'i18next';
 import type {
+  DeliverySettings,
   FilterSubscription,
   FilterSubscriptionDraft,
+  NoticeLevel,
   SubscriptionChannel,
 } from '../api/types';
+import { nudged } from './urgencyWords';
 
 /**
  * A subscription as the editor holds it until Save: my nudge of the filter's urgency,
@@ -78,10 +81,51 @@ export function pausedUntilWords(
   now: number,
 ): string | null {
   if (pausedUntil === null || Date.parse(pausedUntil) <= now) return null;
-  return t('filters.notify.pausedUntil', {
-    until: new Date(pausedUntil).toLocaleString('en-GB', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }),
-  });
+  return t('filters.notify.pausedUntil', { until: untilWords(pausedUntil) });
 }
+
+/** "7 Nov 2026, 18:00". */
+export const untilWords = (moment: string) =>
+  new Date(moment).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** What comes to me of a filter's matches: `off` when Notify me is, nothing without a channel or in a pause. */
+export type Telling = 'on' | 'off' | 'noChannel' | { pausedUntil: string };
+
+/**
+ * What would come to me once `draft` is saved, by my channels and my pause in Settings too, as the
+ * server decides it: a critical notice goes through the pause of all, never through the filter's own,
+ * and like any other it needs a channel.
+ */
+export function tellingOf(
+  {
+    draft,
+    pausedUntil,
+    urgency,
+    delivery,
+  }: {
+    draft: NotifyDraft;
+    /** The filter's own pause as stored. */
+    pausedUntil: string | null;
+    urgency: NoticeLevel;
+    delivery: DeliverySettings;
+  },
+  now: number,
+): Telling {
+  const level = nudged(urgency, draft.nudge);
+  const critical = level === 'critical' || (urgency === 'critical' && !draft.kept);
+  const channels = (draft.custom ? draft.channels : delivery.channels[level]).filter((one) =>
+    delivery.available.includes(one),
+  );
+  if (channels.length === 0) return 'noChannel';
+  const pauses = [
+    subscriptionDraftOf(draft, pausedUntil, now).pausedUntil ?? null,
+    critical ? null : delivery.pausedUntil,
+  ]
+    .filter((until) => until !== null)
+    .filter((until) => Date.parse(until) > now)
+    .sort((one, other) => Date.parse(other) - Date.parse(one));
+  return pauses[0] === undefined ? 'on' : { pausedUntil: pauses[0] };
+}
+
+/** The least time between two notices of one name on one camera, whatever the filter's own is. */
+export const NAME_BREAK_SECONDS = 300;

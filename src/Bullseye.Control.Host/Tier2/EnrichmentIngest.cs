@@ -29,11 +29,11 @@ namespace Bullseye.Control.Host.Tier2;
 /// consensus read over its surer voted one, which is kept as the raw record and drives nothing; of two consensus reads one not low wins,
 /// then the one of more frames, a tie to the later. A read whose value says it fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/> true) is
 /// low whatever its confidence. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
-/// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
+/// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>, and the known identity the text is, on a list or not, in <c>identityId</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
 /// not yet calibrated, is stored and searchable at its own confidence and named on its lists as any read, and its event says so
-/// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
+/// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's read is marked <c>listsQuiet</c>, on a list or not: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
 /// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention.</item>
 /// </list>
@@ -44,9 +44,9 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>The names of the track event's data.</summary>
     public const string TextData = Domain.Filters.TextMatchCondition.DataKey, ConfidenceData = "confidence", ListsData = Domain.Filters.ListMatchCondition.DataKey,
         EnrichmentData = Domain.Filters.TextMatchCondition.ReadKey,
-        ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = "low", ModelData = "model", ModelVersionData = "modelVersion",
+        ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = Domain.Filters.FilterEvent.LowKey, ModelData = "model", ModelVersionData = "modelVersion",
         ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey,
-        UncalibratedData = Domain.Filters.FilterEvent.UncalibratedKey;
+        UncalibratedData = Domain.Filters.FilterEvent.UncalibratedKey, IdentityData = Domain.Filters.IdentityMatchCondition.DataKey;
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -82,6 +82,9 @@ public sealed class EnrichmentIngest : ITier2Results
 
     /// <summary>The module's lists a read is matched against; null: no read is on a list.</summary>
     public ListStore? Lists { get; init; }
+
+    /// <summary>The module's known identities a read with a text is matched against, on a list or not; null: no read names one.</summary>
+    public IdentityStore? Identities { get; init; }
 
     /// <summary>
     /// The static places a module with <see cref="ModuleTier2.StaticPlaces"/> learns from its reads (plates precision, stage 1); null: none
@@ -284,7 +287,7 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
-    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody, and is no live change of the journal. Better is, for a module that pools its frames,
+    /// is gone, and it is marked quiet: a re-read of old footage alerts nobody, and is no live change of the journal. Better is, for a module that pools its frames,
     /// a consensus read over a read that is none (never the other way); of two consensus reads, one that is not low (sure, and of a format)
     /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
     /// consensus never replaces a better one. Without consensus reads, the surer read.
@@ -311,7 +314,12 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
-        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
+        // Whose it is, first: a list's wildcard never takes the read of one whose very plate is known, on that list, another or none.
+        IReadOnlyList<ListEntry> entries = text is not null && Lists is not null ? Lists.Entries(_module.Id) : [];
+        bool names = _module.Identities is not null && Identities is not null;
+        IReadOnlyList<string> whose = ListMatcher.Whose(text, text is not null && names ? Identities!.TextsOf(_module) : entries.Select(entry => (entry.IdentityId, entry.Text)));
+        IReadOnlyList<ListMatch> matched = ListMatcher.Match(whose, entries);
+        string? known = names && whose is [var first, ..] ? first : null;
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
@@ -329,10 +337,18 @@ public sealed class EnrichmentIngest : ITier2Results
         if (matched.Count > 0)
         {
             data[ListIdentitiesData] = JsonSerializer.Serialize(matched.ToDictionary(match => match.ListId, match => match.IdentityId, StringComparer.Ordinal));
-            if (reindex || foundLater)
-            {
-                data[ListsQuietData] = "true";
-            }
+        }
+
+        if (known is not null)
+        {
+            // The id alone: what tells of it reads the name of the moment, so a rename is followed and a deleted one is not named.
+            data[IdentityData] = known;
+        }
+
+        if (reindex || foundLater)
+        {
+            // Whoever's it is, and no one's too: a filter may ask for the text itself.
+            data[ListsQuietData] = "true";
         }
 
         if (foundLater)

@@ -56,7 +56,7 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   counted: 'Counted by the camera events rule',
   any_of: 'Any of these groups',
   list_match: 'On a list',
-  identity_match: 'Person',
+  identity_match: 'By name',
   unknown_face: 'Unknown face',
   text_match: 'Read text',
   // A module's kinds: its own words name them where it is installed (`modules/conditions.ts`).
@@ -357,23 +357,42 @@ export function withSearch(
   return { ...conditions, all };
 }
 
-/** Whether the conditions ask for lists, in an OR group too, with none ticked yet as well. */
-export const asksForLists = (all: readonly FilterCondition[]): boolean =>
+/** The kinds that name a module's things by their ids: its lists, and whom or what it knows by name. */
+export type NamedKind = 'list_match' | 'identity_match';
+
+/** The ids a condition names; null for a kind that names none. */
+export const idsOf = (condition: FilterCondition): readonly string[] | null =>
+  condition.kind === 'list_match'
+    ? condition.lists
+    : condition.kind === 'identity_match'
+      ? condition.identities
+      : null;
+
+/** The condition naming these ids instead; one of a kind that names none as it was. */
+export const withIds = (condition: FilterCondition, ids: string[]): FilterCondition =>
+  condition.kind === 'list_match'
+    ? { ...condition, lists: ids }
+    : condition.kind === 'identity_match'
+      ? { ...condition, identities: ids }
+      : condition;
+
+/** Whether the conditions hold this kind, in an OR group too, with nothing ticked yet as well. */
+export const asksFor = (kind: NamedKind, all: readonly FilterCondition[]): boolean =>
   all.some(
     (condition) =>
-      condition.kind === 'list_match' ||
-      (condition.kind === 'any_of' && condition.groups.some(asksForLists)),
+      condition.kind === kind ||
+      (condition.kind === 'any_of' && condition.groups.some((group) => asksFor(kind, group))),
   );
 
-/** The lists the conditions name, each once, in an OR group too. */
-export function listsIn(all: readonly FilterCondition[]): string[] {
+/** The ids the conditions of this kind name, each once, in an OR group too. */
+export function namedIn(kind: NamedKind, all: readonly FilterCondition[]): string[] {
   return [
     ...new Set(
       all.flatMap((condition) =>
-        condition.kind === 'list_match'
-          ? condition.lists
-          : condition.kind === 'any_of'
-            ? condition.groups.flatMap(listsIn)
+        condition.kind === 'any_of'
+          ? condition.groups.flatMap((group) => namedIn(kind, group))
+          : condition.kind === kind
+            ? (idsOf(condition) ?? [])
             : [],
       ),
     ),
@@ -381,31 +400,33 @@ export function listsIn(all: readonly FilterCondition[]): string[] {
 }
 
 /**
- * The conditions without these lists, as a copy takes them. Null when a list condition would have
- * none left: without it the copy would match far more than the filter does. An OR group's branch
- * with none left goes, as it matched nothing for me anyway, while another branch stays.
+ * The conditions without these lists, people and things, as a copy takes them. Null when a
+ * condition would have none left: without it the copy would match far more than the filter does. An
+ * OR group's branch with none left goes, as it matched nothing for me anyway, while another branch
+ * stays.
  */
-export function withoutLists(
+export function withoutNamed(
   conditions: FilterConditions,
   hidden: ReadonlySet<string>,
 ): FilterConditions | null {
-  const all = withoutListsIn(conditions.all, hidden);
+  const all = withoutNamedIn(conditions.all, hidden);
   return all === null ? null : { ...conditions, all };
 }
 
-function withoutListsIn(
+function withoutNamedIn(
   all: readonly FilterCondition[],
   hidden: ReadonlySet<string>,
 ): FilterCondition[] | null {
   const next: FilterCondition[] = [];
   for (const condition of all) {
-    if (condition.kind === 'list_match') {
-      const lists = condition.lists.filter((id) => !hidden.has(id));
-      if (lists.length === 0 && condition.lists.length > 0) return null;
-      next.push({ ...condition, lists });
+    const ids = idsOf(condition);
+    if (ids !== null) {
+      const left = ids.filter((id) => !hidden.has(id));
+      if (left.length === 0 && ids.length > 0) return null;
+      next.push(withIds(condition, left));
     } else if (condition.kind === 'any_of') {
       const groups = condition.groups
-        .map((group) => withoutListsIn(group, hidden))
+        .map((group) => withoutNamedIn(group, hidden))
         .filter((group) => group !== null);
       if (groups.length === 0 && condition.groups.length > 0) return null;
       next.push({ ...condition, groups });

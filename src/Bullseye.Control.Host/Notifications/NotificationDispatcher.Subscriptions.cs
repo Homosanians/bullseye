@@ -84,6 +84,9 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     public Modules.ListReaders? ListReaders { get; init; }
 
+    /// <summary>The people and things the modules know: whose rule says who is told of one, and the name a notice gives it; null: none is known.</summary>
+    public IdentityStore? Identities { get; init; }
+
     /// <summary>The lists' cooldowns; null: no list match is held.</summary>
     public ListCooldowns? Cooldowns { get; init; }
 
@@ -255,6 +258,7 @@ public sealed partial class NotificationDispatcher
         var built = new Dictionary<string, Notice>(StringComparer.Ordinal);
         var cameraMatch = new Dictionary<string, string?>(StringComparer.Ordinal);
         var cut = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool aRead = ReaderOf(e) is not null;
         bool pushed = false;
         string? pushedMatch = null;
         foreach (UserRecord user in _accounts.ListUsers())
@@ -286,10 +290,12 @@ public sealed partial class NotificationDispatcher
                 }
             }
 
-            // Critical before the rest of those that go: a normal notice the break holds must never take the channel from a critical one.
+            // Critical before the rest of those that go, then the ones about someone the filter names: a notice the camera's break holds must
+            // never take the channel from one it does not hold.
             foreach ((Subscription subscription, DeliveryPlan plan) in mine
                 .OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1)
-                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1))
+                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1)
+                .ThenBy(one => AboutFor(user, filters[one.Subscription.FilterId], e) is null ? 1 : 0))
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
@@ -298,8 +304,10 @@ public sealed partial class NotificationDispatcher
                 string trigger = found.Trigger;
                 NoticeDelivery decided = plan.Outcome;
 
-                // One push per track: what a module added, or a zone after it, never repeats one. A channel that already told this user of the event is left out.
-                HashSet<string> toldOn = told == EventPhase.Enriched
+                // One push per track, whichever of the user's filters told it: what a module added, a zone after it, or a surer read of the
+                // same pass never repeats one, unless that read names someone else than before. A channel that already told this user of the
+                // event is left out.
+                HashSet<string> toldOn = told == EventPhase.Enriched || aRead && change.Phase == EventPhase.Updated && !NamesAnew(user, filter, trigger, change)
                     ? [.. _notices!.ForEvent(e.Id, user.Id, 200).Where(row => row.Result is DeliveryStates.Sent or DeliveryStates.Sending or DeliveryStates.Pending).Select(row => row.Channel)]
                     : [];
                 bool Reachable(INotificationChannel channel) =>
@@ -359,21 +367,19 @@ public sealed partial class NotificationDispatcher
                     built[builtKey] = baseNotice;
                 }
 
-                var taken = new List<INotificationChannel>();
-                foreach (INotificationChannel channel in _channels.Values)
-                {
-                    if (Wanted(channel) && _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now))
-                    {
-                        taken.Add(channel);
-                        _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, channel.Name,
-                            NoticeLevels.ForChannel(subscription.Level, channel.Name), DeliveryStates.Sending, decided));
-                    }
-                }
-
-                if (taken.Count == 0)
+                // The channels no notice of this change went by. Of a module's read, one another filter's break held is still free: a filter that is
+                // held never keeps another from telling who came. A send that a restart cut off is not: it may have reached them. A detection's
+                // channel is its first notice's, held or not, as the alert rules always had it.
+                INotificationChannel[] free = [.. _channels.Values.Where(channel => Wanted(channel)
+                    && (_store.StateOf(e.Id, phase, user.Id, channel.Name) is null
+                        || aRead && _notices!.Find(e.Id, phase, user.Id, channel.Name) is { } logged && NoticeReasons.HeldBack(logged)))];
+                if (free.Length == 0)
                 {
                     continue;
                 }
+
+                NoticeLogRow LogOf(INotificationChannel channel, string result, NoticeReason? reason = null) => new(now, user.Id, subscription.Id, filter.Id,
+                    filter.Revision, e.Id, phase, trigger, channel.Name, NoticeLevels.ForChannel(subscription.Level, channel.Name), result, decided, reason);
 
                 // The subscription's own break, a slot of its own per user, camera and filter (a rule's cooldown); none: the camera's break.
                 // A critical notice is held by neither break, nor by the window or the cap: read on the subscription's own
@@ -382,21 +388,22 @@ public sealed partial class NotificationDispatcher
                     ? (TimeSpan.Zero, null)
                     : subscription.Break is { } own ? (own, filter.Id) : (_settings.Resolve(held).Settings.NotificationBreakTime, null);
                 bool critical = Urgencies.TimingLevel(subscription, subscription.Level) == NoticeLevel.Critical;
-                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical);
+                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical, AboutFor(user, filter, e), aRead ? e.Id : null);
                 if (!decision.Send)
                 {
+                    // Logged for the first filter that is held; one that tells after all takes the channel and the log's row over.
                     NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
-                    foreach (INotificationChannel channel in taken)
+                    foreach (INotificationChannel channel in free.Where(channel => _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now)))
                     {
                         _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
-                        _notices!.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now, reason: heldBy);
+                        _notices!.Begin(LogOf(channel, DeliveryStates.Skipped, heldBy));
                         _held.Add(1);
                     }
 
                     if (decision.Summarise)
                     {
                         ControlLog.NotificationCapReached(_logger, NoticeCoalescer.MaxPerHour);
-                        foreach (INotificationChannel channel in taken)
+                        foreach (INotificationChannel channel in free)
                         {
                             await SendSummaryAsync(user, channel, cancellation).ConfigureAwait(false);
                         }
@@ -410,10 +417,11 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice worded = found.ForCameraViewers ? baseNotice : FaceWords(baseNotice, trigger, e, filter, user);
+                Notice worded = found.ForCameraViewers ? baseNotice : WordsOfWho(baseNotice, trigger, e, filter, user);
                 Notice notice = NoticeTexts.WithHeld(worded, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
-                foreach (INotificationChannel channel in taken)
+                foreach (INotificationChannel channel in free.Where(channel => _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now, overHeld: true)))
                 {
+                    _notices!.Begin(LogOf(channel, DeliveryStates.Sending));
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
                     _notices!.Finish(e.Id, phase, user.Id, channel.Name, state, _time.GetUtcNow());
                     if (state == DeliveryStates.Sent)
@@ -481,7 +489,7 @@ public sealed partial class NotificationDispatcher
             }
 
             // A retry is worded for its recipient as the first try was: a face's person only to one who may see it now.
-            Notice notice = FaceWords(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
+            Notice notice = WordsOfWho(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
                 with
             { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
@@ -590,11 +598,24 @@ public sealed partial class NotificationDispatcher
             return null;
         }
 
+        // A read of old footage tells no one, whatever the filter asks of it: a list, a name, its text or an unknown face.
+        if (e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
+        {
+            return null;
+        }
+
         // A read on one of the filter's lists is told as a list match; any other event it passes (an OR group's person) as ever.
         if (filter.Conditions is { } conditions && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named
             && ListMatchCondition.Matched(e.Data).Any(id => named.Contains(id, StringComparer.Ordinal)))
         {
             return ListNoticing(named, change, read.Value);
+        }
+
+        // A read of someone known is told by their name by any filter that asks who was seen, whichever branch it passed by and whether or not the
+        // filter names them: so one that is not sure, or is of old footage, tells no one, as a list's does.
+        if (WhoIn(filter, e) is not null && ReadAlerting.RefusesName(read.Value.Event, read.Value.Context))
+        {
+            return null;
         }
 
         if (_rules?.Find(filter.Id) is { Builtin: null } rule)
@@ -683,7 +704,7 @@ public sealed partial class NotificationDispatcher
 
     /// <summary>
     /// What a filter with a <c>list_match</c> notices: a read on one of its lists, at the read's first change and at each better
-    /// read after, never a low read nor a re-index's (<see cref="ListMatchCondition.QuietKey"/>). The first of its lists the read is on whose
+    /// read after, never a low read. The first of its lists the read is on whose
     /// cooldown lets it through (per list, identity and camera, <see cref="ListCooldowns"/>) words the notice; when every one holds it,
     /// nothing. The camera's break never holds it.
     /// </summary>
@@ -694,7 +715,7 @@ public sealed partial class NotificationDispatcher
         // An OR filter ("a car OR on list X") passes by its other branch: the list notice itself must still refuse a read no calibrated reader made.
         if (Lists is null || ReadAlerting.Refuses(read.Event, read.Context) || e.CameraId is not { } camera
             || change.Phase == EventPhase.Updated && !change.NewFacts.Contains(Tier2.EnrichmentIngest.EnrichmentData) && !change.NewFacts.Contains(ListMatchCondition.DataKey)
-            || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true" || e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
+            || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true")
         {
             return null;
         }
@@ -779,7 +800,7 @@ public sealed partial class NotificationDispatcher
 
         // A filter that matches by a module's condition (a plate's text or list) tells only a user who views that module's feature now
         // (permissions layer 1): the notice would carry the plate.
-        if (!ViewsModulesOf(user, filter.Conditions, trigger, cameraId))
+        if (!ViewsModulesOf(user, filter.Conditions, trigger))
         {
             return false;
         }
@@ -788,20 +809,13 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// Whether the user views the feature of every module whose conditions a notice is driven by, a list's by the module whose list it is
-    /// (permissions layer 1); a notice they may not have is skipped and logged. True without a registry.
+    /// Whether the user views the feature of every module whose conditions a notice is driven by (permissions layer 1); a notice they may not
+    /// have is skipped and logged. True without a registry.
     /// </summary>
-    private bool ViewsModulesOf(UserRecord user, FilterConditions? conditions, string trigger, string? cameraId)
+    private bool ViewsModulesOf(UserRecord user, FilterConditions? conditions, string trigger)
     {
-        if (conditions is not null && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named && !named.Any(id => ReadsList(user, id, cameraId)))
-        {
-            ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, ListMatchCondition.Name);
-            return false;
-        }
-
-        // Its face conditions, and its lists while the user reads one of them, are read per recipient instead (ReadsItsMatch): a filter is
-        // never refused whole for them.
-        if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), conditions, Registry, Lists, reading: true) is not { } feature)
+        // What the filter names is read per recipient instead (ReadsItsMatch): a filter is never refused whole for it.
+        if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), conditions, Registry, Reading, Modules.ConditionUse.Read) is not { } feature)
         {
             return true;
         }
@@ -811,28 +825,78 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// The words of a notice of a filter holding a face condition, for one recipient: "Person A, Door" with how sure and
-    /// the face's crop to one who may see the face (the faces access and the camera's recordings, <see cref="Modules.FaceConditionReaders"/>),
-    /// the filter's name to anyone else (<see cref="NoticeTexts.FaceFilter"/>). Any other filter's notice, and a list's, as they are.
+    /// The words of a notice of a filter that asks who was seen, for one recipient: "Person A, Door" with how sure and the read's crop to one
+    /// who may read that module's reads on the event's camera (<see cref="Modules.FilterReading.Reads"/>), the filter's name to anyone else
+    /// (<see cref="NoticeTexts.WhoWasSeen"/>). Any other filter's notice, and a list's, as they are.
     /// </summary>
-    private Notice FaceWords(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
+    private Notice WordsOfWho(Notice notice, string trigger, BoxEvent e, Filter filter, UserRecord user)
     {
-        if (filter.Conditions is not { } conditions || !FaceScope.Holds(conditions.All) || NotificationTriggers.ListOf(trigger) is not null)
+        if (filter.Conditions is not { } conditions || !FilterScope.AsksWho(conditions.All) || NotificationTriggers.ListOf(trigger) is not null)
         {
             return notice;
         }
 
-        bool may = Modules.FaceConditionReaders.Of(Registry, ListReaders).MayRead(new Domain.Access.Principal(user.ToAccessUser()), e.CameraId);
+        string? who = WhoIn(filter, e);
+        bool may = ReadsWho(user, e, who);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
-        return NoticeTexts.FaceFilter(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may, may ? CropOf(e) : null);
+        return NoticeTexts.WhoWasSeen(notice, e, filter.Name, CameraName(e.CameraId), settings.TimeZone, settings.TimeClockFormat, may,
+            may ? NameOf(who) : null, may ? CropOf(e) : null);
     }
 
     /// <summary>
-    /// Whether what the filter matched is this recipient's to read. Its face conditions count for a recipient who may read faces on the event's
-    /// camera (the faces access and its recordings, <see cref="Modules.FaceConditionReaders"/>), and each list it names for one who may read that
-    /// list (<see cref="ReadsList"/>). For anyone else the filter must pass the event with those finding nothing, and a match of a list is told
-    /// only to who reads that list, whichever branch it passed by: so one filter of a face list and a plate list tells each person of theirs, and
-    /// no notice is about a face, a name or a list its reader may not see. <paramref name="cut"/> keeps each filter's answers for the event.
+    /// Whether this recipient may read that module's reads on the event's camera, and the known thing <paramref name="who"/> it named (null for
+    /// none) by the rule of the module that one is of.
+    /// </summary>
+    private bool ReadsWho(UserRecord user, BoxEvent e, string? who)
+    {
+        var reader = new Domain.Access.Principal(user.ToAccessUser());
+        return ReaderOf(e) is { } module && Reading.Reads(reader, module.Id, e.CameraId) && (who is null || Reading.ReadsNamed(reader, who, e.CameraId));
+    }
+
+    /// <summary>
+    /// Who the notice of a filter that asks who was seen would name: the known thing the filter names, else the one the read names; null for a
+    /// filter that does not ask, and for a read of no one known.
+    /// </summary>
+    private static string? WhoIn(Filter filter, BoxEvent e) =>
+        filter.Conditions is { } conditions && FilterScope.AsksWho(conditions.All)
+            ? NamedByBoth(filter, e) ?? (IdentityMatchCondition.NamedBy(e.Data) is [var first, ..] ? first : null)
+            : null;
+
+    /// <summary>
+    /// Whom or what the filter names a notice to this recipient is about, which has a break of its own; null for none, and for one they may not
+    /// see: a notice sent sooner would tell them that someone known was there.
+    /// </summary>
+    private string? AboutFor(UserRecord user, Filter filter, BoxEvent e) => NamedByBoth(filter, e) is { } named && ReadsWho(user, e, named) ? named : null;
+
+    /// <summary>
+    /// Whether a later look names whom this filter's notice to the recipient is about for the first time: another than the pass was told by, which
+    /// is news even to someone told of the pass.
+    /// </summary>
+    private bool NamesAnew(UserRecord user, Filter filter, string trigger, EventChange change)
+    {
+        BoxEvent e = change.Event;
+        string? about = NotificationTriggers.ListOf(trigger) is { } list ? ListMatchCondition.Identities(e.Data).GetValueOrDefault(list) : AboutFor(user, filter, e);
+        return about is not null
+            && change.NewFacts.Contains(e.Data.GetValueOrDefault(IdentityMatchCondition.DataKey) == about ? IdentityMatchCondition.DataKey : ListMatchCondition.IdentitiesKey);
+    }
+
+    /// <summary>The known thing the filter names that this event names too; null for none.</summary>
+    private static string? NamedByBoth(Filter filter, BoxEvent e) =>
+        filter.Conditions is { } conditions && IdentityMatchCondition.Named(conditions.All) is { Count: > 0 } named
+            ? IdentityMatchCondition.NamedBy(e.Data).FirstOrDefault(id => named.Contains(id, StringComparer.Ordinal))
+            : null;
+
+    /// <summary>The name of a known thing as it is now; null for one with no name, one that is gone, or none.</summary>
+    private string? NameOf(string? identityId) => identityId is { Length: > 0 } id && Identities?.Get(id)?.Name is { Length: > 0 } name ? name : null;
+
+    /// <summary>Who reads what a filter names: the one rule the feed, Search and the notices share.</summary>
+    private Modules.FilterReading Reading => new(Registry, ListReaders, Lists, Identities);
+
+    /// <summary>
+    /// Whether what the filter matched is this recipient's to read: it passes the event as they read it (<see cref="Modules.FilterReading"/>), and
+    /// a match of a list is told only to who reads that list, whichever branch it passed by. So one filter of a person and a car tells each person
+    /// of theirs, and no notice is about a face, a name or a list its reader may not see. <paramref name="cut"/> keeps each filter's answers for
+    /// the event.
     /// </summary>
     private bool ReadsItsMatch(UserRecord user, Filter filter, string trigger, BoxEvent e, Lazy<(FilterEvent Event, FilterContext Context)> read, Dictionary<string, bool> cut)
     {
@@ -841,43 +905,28 @@ public sealed partial class NotificationDispatcher
             return true;
         }
 
-        bool noFaces = FaceScope.Holds(conditions.All)
-            && !Modules.FaceConditionReaders.Of(Registry, ListReaders).MayRead(new Domain.Access.Principal(user.ToAccessUser()), e.CameraId);
-        string[] hidden = [.. ListMatchCondition.Named(conditions.All).Where(id => !ReadsList(user, id, e.CameraId))];
-        if (!noFaces && hidden.Length == 0)
+        var who = new Domain.Access.Principal(user.ToAccessUser());
+        FilterConditions theirs = Reading.Within(conditions, who, [e.CameraId]);
+        if (ReferenceEquals(theirs, conditions))
         {
             return true;
         }
 
-        string key = string.Join('\u0001', hidden.Prepend(noFaces ? IdentityMatchCondition.Name : string.Empty).Prepend(filter.Id));
+        // What is left of it for them: those of whom the same is left get the same answer.
+        string key = string.Join('\u0001', filter.Id, theirs.ToJson(), Reading.ReadsUnknown(who, e.CameraId));
         if (!cut.TryGetValue(key, out bool passes))
         {
-            FilterConditions theirs = ListScope.Within(conditions, id => hidden.Contains(id, StringComparer.Ordinal) ? new HashSet<string>() : null);
-            Filter asRead = filter with { Conditions = noFaces ? FaceScope.Within(theirs, new HashSet<string>(StringComparer.Ordinal)) : theirs };
-            passes = !(NotificationTriggers.ListOf(trigger) is { } matched && hidden.Contains(matched, StringComparer.Ordinal))
-                && asRead.Passes(read.Value.Event, FilterReader.Admin, read.Value.Context);
+            passes = (filter with { Conditions = theirs }).Passes(read.Value.Event, FilterReader.Admin, read.Value.Context);
             cut[key] = passes;
         }
 
+        passes = passes && !(NotificationTriggers.ListOf(trigger) is { } matched && !Reading.ReadsList(who, matched, e.CameraId));
         if (!passes)
         {
-            ControlLog.NoticeSkippedForFeature(_logger, user.Id, filter.Id, noFaces ? IdentityMatchCondition.Name : ListMatchCondition.Name);
+            ControlLog.NoticeSkippedForFeature(_logger, user.Id, filter.Id, FilterScope.AsksWho(conditions.All) ? IdentityMatchCondition.Name : ListMatchCondition.Name);
         }
 
         return passes;
-    }
-
-    /// <summary>
-    /// Whether the user may read a list for a match on this camera: its module's feature and that module's own rule (<see cref="ListReaders"/>);
-    /// of a list that is gone, those of every module that has lists (<see cref="Modules.ModuleGate.ModulesOfList"/>).
-    /// </summary>
-    private bool ReadsList(UserRecord user, string listId, string? cameraId)
-    {
-        var who = new Domain.Access.Principal(user.ToAccessUser());
-        IReadOnlyList<string> modules = Registry is not null ? Modules.ModuleGate.ModulesOfList(listId, Registry, Lists)
-            : Lists?.Get(listId) is { } list ? [list.Module] : [];
-        return (Registry is null || Modules.ModuleGate.ListNotViewed(who, listId, Registry, Lists) is null)
-            && !modules.Any(module => ListReaders?.Refuses(who, module, cameraId) == true);
     }
 
     /// <summary>
@@ -886,7 +935,8 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     private bool ViewsListOf(UserRecord user, string trigger, string? cameraId)
     {
-        if (NotificationTriggers.ListOf(trigger) is not { } listId || Lists?.Get(listId) is not { } list || ReadsList(user, listId, cameraId))
+        if (NotificationTriggers.ListOf(trigger) is not { } listId || Lists?.Get(listId) is not { } list
+            || Reading.ReadsList(new Domain.Access.Principal(user.ToAccessUser()), listId, cameraId))
         {
             return true;
         }

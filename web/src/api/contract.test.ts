@@ -51,19 +51,23 @@ const NOT_YET_SERVED: readonly string[] = [
 ];
 
 /** Routes this app builds from a module's manifest: each module that declares them serves them under its own prefix. */
-const BY_MANIFEST = 'GET {module}/lists';
+const BY_MANIFEST = 'GET {module}/{things}';
 
-test('every module whose lists a filter may name serves them under its own prefix', () => {
-  const manifests = Object.values(
+test('every module whose lists, people or things a filter may name serves them under its own prefix', () => {
+  const read = Object.values(
     import.meta.glob<{
       api: { prefix: string };
-      contributes?: { filterConditions?: string[] };
+      contributes?: { filterConditions?: string[]; byName?: { read: string } };
     }>('../modules/*/manifest.json', { eager: true, import: 'default' }),
-  ).filter((manifest) => manifest.contributes?.filterConditions?.includes('list_match'));
-  expect(manifests.length).toBeGreaterThan(1);
-  const served = serverRoutes();
-  for (const manifest of manifests)
-    expect(served).toContain(`GET ${manifest.api.prefix.replace(/^\/api\/v1\//, '')}/lists`);
+  ).flatMap(({ api, contributes }) => {
+    const prefix = api.prefix.replace(/^\/api\/v1\//, '');
+    return [
+      ...(contributes?.filterConditions?.includes('list_match') ? [`${prefix}/lists`] : []),
+      ...(contributes?.byName === undefined ? [] : [`${prefix}/${contributes.byName.read}`]),
+    ];
+  });
+  expect(read.length).toBeGreaterThan(3);
+  expect(serverRoutes()).toEqual(expect.arrayContaining(read.map((route) => `GET ${route}`)));
 });
 
 test('the face sightings take the query the client sends', () => {

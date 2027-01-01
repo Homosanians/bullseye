@@ -118,11 +118,13 @@ test.describe('a phone 375 px wide', () => {
     const menu = page.getByRole('menu', { name: 'Saved filters' });
     await expect(menu).toBeVisible();
     expect(await groupNames(page)).toEqual(['Shared']);
-    // The Events page's conditions are the menu's last row, apart: one filter control.
+    // The Events page's commands, New filter and its conditions, are the menu's last rows, apart: one filter control.
     await expect(menu.getByRole('menuitem').last()).toHaveText(/^Edit conditions/);
     await expectNoSidewaysScroll(page, '#/events');
     await shoot(page, 'events-picker-375-dark');
-    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    // The menu is a sheet over its button here.
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
 
     await goTo(page, '#/live');
     await expect(page.getByRole('radiogroup', { name: 'Show' })).toBeVisible();

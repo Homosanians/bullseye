@@ -384,6 +384,12 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public bool BottomCutMoments { get; init; }
 
+    /// <summary>
+    /// The control host has an ingest of its own for the module's reads, which decides itself whom or what one is of (the faces' galleries).
+    /// False: the shared ingest writes them, and names one by its text alone, among the module's <see cref="ModuleManifest.Identities"/>.
+    /// </summary>
+    public bool OwnIngest { get; init; }
+
     /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
     public bool Pooled => PoolMoments || ConsensusKey is not null;
 

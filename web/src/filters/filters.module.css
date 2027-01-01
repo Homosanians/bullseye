@@ -429,11 +429,26 @@
   font-size: var(--font-size-sm);
 }
 
+/* What is set and whether it notifies me: its room is kept while the names are read, and as the
+   words grow. A narrow editor breaks it in two, so it keeps two lines. */
+.filtersSentence {
+  min-height: calc(2 * var(--line-height-md));
+  margin: 0;
+  line-height: var(--line-height-md);
+  overflow-wrap: anywhere;
+}
+
+.filtersSentence[data-wide] {
+  min-height: var(--line-height-md);
+}
+
+/* Its line is kept while the count is asked, so the cards under it stay where they are. */
 .filtersPreviewLine {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
+  min-height: var(--line-height-md);
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);

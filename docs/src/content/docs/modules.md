@@ -144,6 +144,9 @@ such as after a model update. It is on the **Background analysis** tab of **Sett
 
 - **It runs in the background,** after the reads of new footage and at the background pace, so a
   long one may take a while.
+- **What is still going on is left out:** an object that is still in view, or one whose first reads still wait
+  their turn, is read live, so that you are told of it. The run does not count it; start another once it is over
+  if you want it read again.
 - **A track read again with a new result loses its older results** of this module. A track whose
   footage is gone, or where nothing is found this time, keeps its older ones.
 - **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by
@@ -202,12 +205,38 @@ Each kind in `contributes.filterConditions` needs a card in the filter editor. A
   `{ "items": [{ "id": "…", "name": "…", "ruleId": "…" }] }`; anything more in an item is the module's own
   business. `ruleId` is the filter made with the list (null for none): in that filter's editor the list is
   shown and cannot be taken off.
-  They are shown under the `filterGroup`'s label, and its `route` is where a user who may make lists
+  Beside it, another list the filter holds can be taken off. They are shown under the `filterGroup`'s
+  label, and its `route` is where a user who may make lists
   (`userAccess` at Manage) is led while there is none. A filter takes the condition once.
+- **`identity_match` needs no card either.** One card, **By name**, shows whom and what every module that
+  declares it knows by name. The module says so in its manifest, beside `filterConditions`:
+
+  ```json
+  "byName": { "label": "Vehicles", "read": "vehicles", "route": "/plates/vehicles" }
+  ```
+
+  `label` is the title of its row. The module answers `GET {its API prefix}/{read}` with
+  `{ "items": [{ "id": "…", "name": "…" }] }`. `route` is the page they are kept on, where a user who may
+  add one is led while there is none. An id must be unique among all modules, as one filter holds the ids of
+  several. A module that does not pass one of these is off, as its filters could never tell of anything:
+
+  - `byName` and `identity_match` come together.
+  - `tier2.event` is an event of the source `server_analytics` (`"server_analytics.plate"`): a notice comes
+    of that event.
+  - Bullseye's own ingest names a read by its text. So the module has an `identities` block, which serves
+    them at `read`, and `"text": true` in `tier2`.
+  - A module that is recognised by anything else, as a face is, needs an ingest of its own in Bullseye. It
+    says so with `"ownIngest": true` in `tier2`, has routes of its own, and lists the shared table
+    `identities` under `tables`. That table alone does nothing: only an ingest matches a read with it.
+
+  To offer **New filter** where the module shows one of them, draw `NamedFilterAction`
+  (`web/src/filters/NamedFilterAction.tsx`) with its id and name.
 - **Any other kind is drawn by the module:** `CONDITIONS` in `web/src/modules/<id>/conditions.tsx`.
-- **Access comes from `userAccess`.** A reader who views some of the modules whose lists a shared filter
-  names finds, and is told of, only those lists' matches. One who may view none of its lists is refused
-  the filter and told nothing by it, its other conditions included. A module may also tie its lists to
+- **Access comes from `userAccess`.** A reader who views some of the modules whose lists, people or things
+  a shared filter names finds, and is told of, only those modules' matches. For one who may view none of
+  them the condition finds nothing: the filter opens, and never says that there was anything to see. One
+  that was deleted is shown only to those who may view every module that offers the kind, as nothing says
+  whose it was. A module may also tie its lists and names to
   the event's camera (face recognition needs that camera's recordings): the notices, the feed, Search,
   the preview, the count and "Why is this here?" all ask that rule.
 - **A match's break** is the list's own, then the setting named in `tier2.listCooldown`, then the

@@ -217,7 +217,7 @@ import {
   type PlateListMembersResponse,
   type PlateListRef,
   type PlateListsResponse,
-  type ModuleListsResponse,
+  type ModuleThingsResponse,
   PLATE_READ_MATCHES,
   type PlateRead,
   type PlateReadMatch,
@@ -2611,6 +2611,12 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
     isRecord(value.contributes) &&
     (value.contributes.filterConditions === undefined ||
       isTexts(value.contributes.filterConditions)) &&
+    (value.contributes.byName === undefined ||
+      value.contributes.byName === null ||
+      (isRecord(value.contributes.byName) &&
+        isString(value.contributes.byName.label) &&
+        isString(value.contributes.byName.read) &&
+        isString(value.contributes.byName.route))) &&
     Array.isArray(value.contributes.settings) &&
     value.contributes.settings.every(
       (entry) =>
@@ -2767,16 +2773,16 @@ export function isPlateList(value: unknown): value is PlateList {
   );
 }
 
-export function isModuleListsResponse(value: unknown): value is ModuleListsResponse {
+export function isModuleThingsResponse(value: unknown): value is ModuleThingsResponse {
   return (
     isRecord(value) &&
     Array.isArray(value.items) &&
     value.items.every(
-      (list) =>
-        isRecord(list) &&
-        isString(list.id) &&
-        isString(list.name) &&
-        (list.ruleId === undefined || isNullable(isString)(list.ruleId)),
+      (thing) =>
+        isRecord(thing) &&
+        isString(thing.id) &&
+        isString(thing.name) &&
+        (thing.ruleId === undefined || isNullable(isString)(thing.ruleId)),
     )
   );
 }

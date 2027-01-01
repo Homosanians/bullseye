@@ -3287,8 +3287,11 @@ export interface ApiRoutes {
   /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
   'GET plates/reads': Route<undefined, PlateReadsPage>;
   'GET plates/lists': Route<undefined, PlateListsResponse>;
-  /** The lists of any module that declares `list_match`, by its API prefix: what the filter editor offers. */
-  'GET {module}/lists': Route<undefined, ModuleListsResponse>;
+  /**
+   * What a filter may name of a module, by its API prefix: the lists of one that declares
+   * `list_match`, and whom or what one that declares `identity_match` knows by name.
+   */
+  'GET {module}/{things}': Route<undefined, ModuleThingsResponse>;
   /** Admin. 201; 422 `PROBLEM_VALIDATION`; 409 `PROBLEM_MODULE_OFF` while plates are off. */
   'POST plates/lists': Route<SavePlateListRequest, PlateList>;
   'PUT plates/lists/{id}': Route<SavePlateListRequest, PlateList>;
@@ -4673,7 +4676,7 @@ export const PHASE_1F_ROUTES = [
   'GET tier2/backlog',
   'GET plates/reads',
   'GET plates/lists',
-  'GET {module}/lists',
+  'GET {module}/{things}',
   'POST plates/lists',
   'PUT plates/lists/{id}',
   'DELETE plates/lists/{id}',
@@ -5608,8 +5611,20 @@ export interface ModuleSettingsContribution {
   rows: string[];
 }
 
+/** What a module knows by name: its row in the filter condition By name. */
+export interface ModuleByName {
+  /** The row's title ("People", "Vehicles"). */
+  label: string;
+  /** The route of its API that answers them: `GET {apiPrefix}/{read}`. */
+  read: string;
+  /** The page they are kept on. */
+  route: string;
+}
+
 export interface ModuleContributes {
   settings: ModuleSettingsContribution[];
+  /** Null or absent for a module that knows no one by name. */
+  byName?: ModuleByName | null;
   /**
    * The filter condition kinds it adds (`list_match` for a module with lists): the
    * filter editor offers one only while a module that adds it is on, and the server refuses it in
@@ -5806,16 +5821,16 @@ export interface SavePlateListRequest {
   name: string;
 }
 
-/** What every module's list has, whatever else its own API says of it. */
-export interface ModuleList {
+/** A list, a person, a vehicle: what a filter names of a module has, whatever else its own API says of it. */
+export interface ModuleThing {
   id: string;
   name: string;
-  /** The filter made with the list, which keeps that list; absent or null where the module says none. */
+  /** Of a list: the filter made with it, which keeps that list; absent or null where the module says none. */
   ruleId?: string | null;
 }
 
-export interface ModuleListsResponse {
-  items: ModuleList[];
+export interface ModuleThingsResponse {
+  items: ModuleThing[];
 }
 
 export interface PlateListsResponse {

@@ -1246,8 +1246,9 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())
             {
-                // A module with identities matches its reads against its lists.
+                // A module with identities matches its reads against its lists and the identities themselves.
                 Lists = module.Identities is not null ? services.GetRequiredService<ListStore>() : null,
+                Identities = module.Identities is not null ? services.GetRequiredService<IdentityStore>() : null,
                 Places = module.Tier2!.StaticPlaces ? services.GetRequiredService<StaticPlaceStore>() : null,
             }),
         ]);
@@ -1671,6 +1672,7 @@ public static class ControlApp
         {
             // A read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
             Lists = services.GetRequiredService<ListStore>(),
+            Identities = services.GetRequiredService<IdentityStore>(),
             Cooldowns = services.GetRequiredService<ListCooldowns>(),
             Registry = services.GetRequiredService<ModuleRegistry>(),
             ListReaders = services.GetRequiredService<Modules.ListReaders>(),

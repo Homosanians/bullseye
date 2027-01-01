@@ -42,6 +42,7 @@
     "kind": "face",
     "labels": ["person"],
     "event": "server_analytics.face",
+    "ownIngest": true,
     "minConfidence": "faces.match_threshold",
     "text": false,
     "moments": 5,
@@ -92,6 +93,7 @@
       }
     ],
     "filterConditions": ["list_match", "identity_match", "unknown_face"],
-    "filterGroup": { "label": "Face lists", "order": 210, "route": "/faces/lists" }
+    "filterGroup": { "label": "Face lists", "order": 210, "route": "/faces/lists" },
+    "byName": { "label": "People", "read": "identities", "route": "/faces" }
   }
 }

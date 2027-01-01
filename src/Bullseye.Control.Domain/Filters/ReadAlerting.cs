@@ -13,6 +13,16 @@ public static class ReadAlerting
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        return context.Alerting && e.Data.TryGetValue(FilterEvent.UncalibratedKey, out string? flag) && flag == "true";
+        return context.Alerting && Says(e, FilterEvent.UncalibratedKey);
     }
+
+    /// <summary>
+    /// Whether a condition on who a read names (<see cref="IdentityMatchCondition"/>) must refuse <paramref name="e"/> in this reading: as
+    /// <see cref="Refuses"/>, and a read the module is not sure of (<see cref="FilterEvent.LowKey"/>) or one of old footage
+    /// (<see cref="ListMatchCondition.QuietKey"/>), as a list's notice refuses them.
+    /// </summary>
+    public static bool RefusesName(FilterEvent e, FilterContext context) =>
+        Refuses(e, context) || context.Alerting && (Says(e, FilterEvent.LowKey) || Says(e, ListMatchCondition.QuietKey));
+
+    private static bool Says(FilterEvent e, string key) => e.Data.TryGetValue(key, out string? flag) && flag == "true";
 }

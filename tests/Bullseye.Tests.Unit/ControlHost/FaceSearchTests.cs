@@ -105,16 +105,26 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
-    public async Task The_person_filter_needs_the_faces_feature_and_never_tells_a_person_the_asker_is_not_shown()
+    public async Task The_person_filter_finds_nothing_without_the_faces_feature_and_never_tells_a_person_the_asker_is_not_shown()
     {
         await using ControlHostFixture host = await StartAsync();
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
         string yardPerson = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2)));
         string gatePerson = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1)));
 
+        // She views a module that names known things, not the one this person is of: the same nothing as a made-up id finds. A face of no one is of
+        // the faces module alone, and someone who views no module that names anything is refused, whatever they asked.
         HttpClient eve = await UserAsync(host, ScopedUser.ViewOnly("eve", "gate", "yard"), 101);
-        Assert.Equal(HttpStatusCode.Forbidden, (await eve.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
+        JsonElement hers = await Json(await eve.GetAsync($"{Search}?person={gatePerson}"), HttpStatusCode.OK);
+        Assert.Equal((await Json(await eve.GetAsync($"{Search}?person=no-such-person"), HttpStatusCode.OK)).ToString(), hers.ToString());
+        Assert.Empty(hers.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await eve.GetAsync($"{Search}?unknownFaces=true")).StatusCode);
+        HttpClient none = await UserAsync(host, ScopedUser.ViewOnly("none", "gate", "yard") with
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["faces"] = FeatureLevel.None, ["plates"] = FeatureLevel.None },
+        }, 100);
+        Assert.Equal(HttpStatusCode.Forbidden, (await none.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await none.GetAsync($"{Search}?person=no-such-person")).StatusCode);
 
         // A person whose only picture is from a camera the asker may not watch finds nothing, as a made-up id does: the same answer.
         HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 102);
@@ -125,6 +135,25 @@ public sealed class FaceSearchTests
         Assert.Equal(0, (await hidden.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength());
         Assert.Equal(0, (await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength());
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task While_its_module_is_off_a_hidden_person_still_answers_as_a_made_up_id()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
+        string yardPerson = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2)));
+        settings.SaveCamera("yard", new SettingsLayer { FaceRecognition = false, Plates = true });
+        settings.SaveCamera("gate", new SettingsLayer { FaceRecognition = false, Plates = true });
+        HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 102);
+
+        JsonElement madeUp = await Json(await gina.GetAsync($"{Search}?person=no-such-person"), HttpStatusCode.OK);
+        JsonElement hidden = await Json(await gina.GetAsync($"{Search}?person={yardPerson}"), HttpStatusCode.OK);
+
+        Assert.Equal(madeUp.ToString(), hidden.ToString());
+        // Who is shown the person is told that the module is off.
+        await Json(await host.Client.GetAsync($"{Search}?person={yardPerson}"), HttpStatusCode.Conflict);
     }
 
     [Fact]
@@ -340,7 +369,7 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
-    public async Task A_draft_s_preview_and_a_change_read_a_person_inside_an_any_of_and_refuse_one_the_writer_is_not_shown()
+    public async Task A_draft_s_preview_and_a_change_read_a_person_inside_an_any_of_and_one_the_writer_is_not_shown_is_cut_from_it_and_refused_by_a_save()
     {
         await using ControlHostFixture host = await StartAsync();
         (string person, _, _, _, _) = await FacesOnBothAsync(host);
@@ -356,7 +385,7 @@ public sealed class FaceSearchTests
         Assert.Equal(HttpStatusCode.OK, (await gina.PutAsJsonAsync($"{Filters}/{id}", FilterOf("Faces", "private", nested))).StatusCode);
         Assert.Equal(1, await PreviewCount(gina, id));
 
-        // Person B is named on no face Gina may watch, and none of their pictures is hers: answered as a made-up id, on save and in a draft.
+        // Person B is named on no face Gina may watch, and none of their pictures is hers: answered as a made-up id on save.
         object hidden = new { kind = "any_of", groups = new[] { new[] { PersonIs(other) }, new[] { UnknownFace } } };
         using HttpResponseMessage refused = await gina.PutAsJsonAsync($"{Filters}/{id}", FilterOf("Faces", "private", hidden));
         using HttpResponseMessage madeUp = await gina.PostAsJsonAsync(Filters, FilterOf("Faces", "private", PersonIs("no-such-person")));
@@ -364,8 +393,11 @@ public sealed class FaceSearchTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, madeUp.StatusCode);
         Assert.Equal((await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
             (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
-        Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await gina.PostAsJsonAsync($"{Filters}/preview", new { conditions = new { version = 1, all = new[] { hidden } } })).StatusCode);
+        // A draft is read as the saved filter would be: the rest of it, and nothing of Person B.
+        JsonElement rest = await Json(await gina.PostAsJsonAsync($"{Filters}/preview", new { conditions = new { version = 1, all = new[] { hidden } } }), HttpStatusCode.OK);
+        JsonElement unknownOnly = await Json(await gina.PostAsJsonAsync($"{Filters}/preview", new { conditions = new { version = 1, all = new[] { UnknownFace } } }), HttpStatusCode.OK);
+        Assert.Equal(1, unknownOnly.GetProperty("count").GetInt32());
+        Assert.Equal(unknownOnly.ToString(), rest.ToString());
 
         // A rename keeps the stored person, asked of no one again.
         Assert.Equal(HttpStatusCode.OK, (await gina.PutAsJsonAsync($"{Filters}/{id}", new { name = "Renamed" })).StatusCode);

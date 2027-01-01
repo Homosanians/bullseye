@@ -356,6 +356,10 @@ and takes one off (**Remove**). Each of these is written to the audit log.
   break, below.
 - **A list whose filter was deleted gets it back** the next time Bullseye starts, with no followers:
   turn **Notify me** on again. Until then the card says that the list notifies no one.
+- **For one person, no list is needed.** **New filter** on the person's page opens the filter editor with
+  them ticked under **By name**, their name as the filter's, and **Notify me** on. Nothing is made until
+  you press **Save**. Once a filter of that person alone, on any camera and at any time, notifies you, the
+  page says **Open filter** instead and opens it to change. Anyone who sees the person can do this.
 - **Any other filter can use the list too,** under **Add condition**, **On a list**, together with the
   lists of other modules: see [Lists and plates in a filter](./plates.md#lists-and-plates-in-a-filter).
 - **A list's break between pushes** is under **Change break** in the card's menu: see
@@ -516,7 +520,8 @@ for faces from cameras whose recordings they may watch.
   while a page still asks for a person or unknown faces, the search says Face recognition is off,
   with **Switch Face recognition on**, a link to its tab in Settings, Intelligence.
 - **Saved filters, the feed and notifications** hold the same two conditions (`identity_match`
-  and `unknown_face`): in the filter editor they are **Person** and **Unknown face** under
+  and `unknown_face`): in the filter editor they are **By name**, which also holds the vehicles that
+  [Licence plates](./plates.md#lists-and-plates-in-a-filter) knows, and **Unknown face** under
   **Add condition**, offered while face recognition is on and you have it at View, and a filter
   saved as a copy of the search keeps them. Every place that reads a filter decides its faces for
   the person reading it, event by event: the feed, Search's saved filter, the editor's preview and
@@ -529,12 +534,20 @@ for faces from cameras whose recordings they may watch.
   recordings): "Person A, Door", with how sure Bullseye is, or "Unknown face, Door"; a push
   also carries the face's picture, an e-mail never does. Everyone else told by the filter gets its
   name and the camera, never the person's name nor the face; a notification sent again later is
-  checked again for who receives it then. **Rules** for everyone (Urgency, Keep footage, Follow with
-  a PTZ camera) are not offered on a filter that holds a person or an unknown face, and Bullseye
-  refuses them for now, with the reason: a rule acts on the detection, not the face, so it would
-  never act on the face.
-  Everyone the filter tells is still told; only those who may see the face get the name. A rule
-  kept from before may only be turned off or removed. A filter that has a rule cannot take a face
+  checked again for who receives it then. Each person a filter names has a break of their own, the
+  camera's break between notices and 5 minutes at the least: nothing else that happens on the
+  camera, nor another person of the filter, holds the notification back, and the same person seen
+  again within it is counted into their next one. With a time under **At most once every** the
+  filter also sends at most one in that time for each camera; one shorter than 5 minutes does not shorten a
+  person's own break. A face of one pass notifies you once, however many of your
+  filters match it, and a filter that is held back never keeps another from telling you. The person's
+  detection has a notice of its own: with a filter for people on that camera too, you get one for the person
+  seen and one for who it is. Old footage read again notifies no one, neither of a name nor of an unknown face.
+  **Rules** for everyone (Urgency, Keep footage, Follow with a PTZ camera) are not offered on a filter that asks who was seen, by name or an unknown face, and
+  Bullseye refuses them for now, with the reason: a rule acts on the detection, not on who it was, so it
+  would never act on them.
+  Everyone the filter tells is still told; only those who may see who it was get the name. A rule
+  kept from before may only be turned off or removed. A filter that has a rule cannot take such a
   condition either. A person you are not shown can only be saved into a filter
   by someone who is shown them; a filter that already holds them keeps them, and the editor says
   how many it keeps without naming them.
@@ -777,6 +790,8 @@ calibration included.
 
 **Kept:**
 
+- **The filters that name them.** They stay, and find nothing new for that name; the question before the
+  delete says so.
 - **The recordings and the events.** Each face event of those sightings stays, marked as a
   deleted person's, with no name, no list, no score and no face picture, so the history still
   shows that a face was seen there. The detection events and tracks are not touched.
@@ -805,9 +820,9 @@ person is already gone and Bullseye finishes the rest by itself within minutes; 
 end row comes then.
 
 **Saved filters keep a deleted person.** A filter that asked for them keeps the person, so it is
-never widened to anyone, and finds nothing from then on. The filter editor counts them with the
-people you are not shown: "1 person you are not shown, or a deleted person, is kept. A deleted
-person matches nothing."
+never widened to anyone, and finds nothing new from then on. The filter editor counts them with the
+names you are not shown: "1 name you are not shown is kept: deleted, not yours to view, or of a module
+that is off. A deleted one matches nothing new."
 
 **Backups made before the delete still hold the person.** Bullseye cannot reach into a copy
 taken earlier, so a deleted person stays in:

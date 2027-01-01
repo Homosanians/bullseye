@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import { useTranslation } from 'react-i18next';
 import type { ExplainCondition, FilterCondition, ModuleInfo } from '../api/types';
 import { filterConditionsOn } from './contributions';
-import { LIST_CONDITION } from './listCondition';
+import { NAMED_CONDITIONS } from './namedConditions';
 import { isModuleOn } from './useModules';
 import { useViewedModules } from './ModuleSearchFilters';
 
@@ -37,6 +37,12 @@ export interface ConditionCardProps {
    * condition (`text`, `values`; empty for the condition as a whole).
    */
   error?: { field: string; message: string };
+  /**
+   * On the condition that holds the list a module's filter was made with: that list's id (null while
+   * it is not known which one). It is the filter's reason to be, so its box stays ticked, and the
+   * filter takes no other list; one it holds beside it can still be taken off.
+   */
+  own?: { id: string | null };
 }
 
 /** One kind a module draws in the filter editor. */
@@ -81,7 +87,7 @@ const FILES: ReadonlyMap<string, ConditionsModule> = new Map(
 );
 
 /** The kinds drawn by the core for every module that declares them. */
-const SHARED: Readonly<Record<string, ConditionSpec>> = { list_match: LIST_CONDITION };
+const SHARED: Readonly<Record<string, ConditionSpec>> = NAMED_CONDITIONS;
 
 /** A kind a module that is on draws: its module and its spec. */
 export interface PlacedCondition {

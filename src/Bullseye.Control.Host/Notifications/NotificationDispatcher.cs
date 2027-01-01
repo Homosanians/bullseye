@@ -545,9 +545,10 @@ public sealed partial class NotificationDispatcher : BackgroundService
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         if (NotificationTriggers.ListOf(trigger) is { } listId)
         {
-            // The plate, the list and the camera; the read's crop, fetched by the device, never in the payload.
+            // Who or what it was, the list and the camera; the read's crop, fetched by the device, never in the payload.
             string listName = Lists?.Get(listId)?.Name ?? "a list";
-            return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, CropOf(e));
+            string? known = NameOf(Domain.Filters.ListMatchCondition.Identities(e.Data).GetValueOrDefault(listId));
+            return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, known, CropOf(e));
         }
 
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0, nameOf: CameraName);
@@ -575,9 +576,12 @@ public sealed partial class NotificationDispatcher : BackgroundService
     /// <summary>The address of a list match's crop, relative to the app: the module whose event it is serves its reads' crops; null for none.</summary>
     private string? CropOf(BoxEvent e) =>
         e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.EnrichmentData) is { Length: > 0 } readId
-        && Registry?.All.FirstOrDefault(module => module.Tier2 is { } tier2 && tier2.EventParts == (e.Source, e.Kind)) is { } owner
+        && ReaderOf(e) is { } owner
             ? Bullseye.Control.Host.Modules.ModuleListsApi.CropPath(owner, readId)
             : null;
+
+    /// <summary>The module whose read this event is; null for any other event.</summary>
+    private Domain.Modules.ModuleManifest? ReaderOf(BoxEvent e) => Registry?.All.FirstOrDefault(module => module.Tier2 is { } tier2 && tier2.EventParts == (e.Source, e.Kind));
 
     /// <summary>The camera's display name for a notice; empty for the box's own.</summary>
     private string CameraName(string? cameraId) => cameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;

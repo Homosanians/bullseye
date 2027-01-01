@@ -208,6 +208,22 @@ public sealed class FaceIngestTests : IDisposable
         Assert.Single(Jobs());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_name_read_from_old_footage_is_marked_quiet_on_a_list_or_not(bool onList)
+    {
+        // The mark is what keeps it from a filter that names the person, as from a list's.
+        Enrol(Ann, "Ann", onList);
+        Tier2QueuedJob job = ConfirmedPerson() with { Klass = Tier2Classes.Reindex };
+
+        _faces.Accept(job, Reply(job, Crop(Ann), Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(FaceOutcome.Named, NamedOf(face));
+        Assert.Equal("true", face.Data.GetValueOrDefault(EnrichmentIngest.ListsQuietData));
+    }
+
     [Fact]
     public async Task A_second_pass_that_names_another_person_rewrites_the_name_quietly()
     {
@@ -241,6 +257,48 @@ public sealed class FaceIngestTests : IDisposable
         EventChange[] changes = await seen.AtLeastAsync(2);
         Assert.False(changes[0].Quiet);
         Assert.All(changes[1..], change => Assert.True(change.Quiet));
+    }
+
+    [Fact]
+    public void An_unknown_face_seen_once_more_after_a_name_was_withdrawn_is_no_news()
+    {
+        // Someone was told that it is Ann. The withdrawal is quiet, and the same face again is not a new unknown one.
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob second = NamedThenSecondPass();
+        _faces.Accept(second, Reply(second, Crop(Stranger), Crop(Stranger), Crop(Stranger)));
+        _jobs.Complete(second.Id);
+        BoxEvent withdrawn = Assert.Single(FaceEvents());
+        Assert.Equal("true", withdrawn.Data[EnrichmentIngest.ListsQuietData]);
+
+        Tier2QueuedJob third = _jobs.Enqueue(second.ObjectId, second.CameraId, second.Module, second.Klass, second.From, second.To, second.Moments);
+        _faces.Accept(third, Reply(third, Crop(Stranger) with { Quality = 0.01 }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(withdrawn.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal), face.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_corrected_name_that_a_later_look_says_again_is_told_once()
+    {
+        // The correction from Ann to Bob is quiet; a live look that says Bob again is news to whoever follows Bob, its crop no better than the best.
+        Enrol(Ann, "Ann", onList: true);
+        (string bob, _) = Enrol(Bob, "Bob", onList: true);
+        using var seen = new FaceChanges(_harness.Bus);
+        Tier2QueuedJob second = NamedThenSecondPass();
+        _faces.Accept(second, Reply(second, Crop(Bob), Crop(Bob), Crop(Bob)));
+        _jobs.Complete(second.Id);
+        BoxEvent corrected = Assert.Single(FaceEvents());
+        Assert.Equal((bob, "true"), (corrected.Data[FaceIngest.IdentityData], corrected.Data[EnrichmentIngest.ListsQuietData]));
+        Assert.True((await seen.AtLeastAsync(2))[^1].Quiet);
+
+        Tier2QueuedJob third = _jobs.Enqueue(second.ObjectId, second.CameraId, second.Module, second.Klass, second.From, second.To, second.Moments);
+        _faces.Accept(third, Reply(third, Crop(Bob) with { Quality = 0.01 }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey(EnrichmentIngest.ListsQuietData));
+        Assert.Equal(corrected.Data[EnrichmentIngest.EnrichmentData], face.Data[EnrichmentIngest.EnrichmentData]);
+        EventChange told = Assert.Single(await seen.AtLeastAsync(3), change => !change.Quiet && change.Event.Data.GetValueOrDefault(FaceIngest.IdentityData) == bob);
+        Assert.False(told.Event.Data.ContainsKey(EnrichmentIngest.ListsQuietData));
     }
 
     /// <summary>A track whose first pass names Ann on one crop, ended, its second pass queued and claimed.</summary>
@@ -302,6 +360,21 @@ public sealed class FaceIngestTests : IDisposable
         }
 
         public void Dispose() => _subscription.Dispose();
+    }
+
+    [Theory]
+    [InlineData(Tier2Classes.Reindex, "true")]
+    [InlineData(Tier2Classes.Catchup, "true")]
+    [InlineData(Tier2Classes.Detection, null)]
+    public void Every_face_of_old_footage_is_marked_so_an_unknown_one_too(string klass, string? old)
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job with { Klass = klass }, Reply(job, Crop(Ann)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal("true", face.Data[FaceIngest.UnknownData]);
+        Assert.Equal(old, face.Data.GetValueOrDefault(EnrichmentIngest.ListsQuietData));
     }
 
     [Theory]

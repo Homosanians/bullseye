@@ -119,6 +119,56 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task A_read_is_of_the_vehicle_whose_plate_it_is_not_of_an_older_one_with_a_wildcard()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string list = await NewList(host, "Known");
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ9?", vehicleName = "Any of them" }), HttpStatusCode.Created);
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ93", vehicleName = "Grey van" }), HttpStatusCode.Created);
+
+        JsonElement read = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+
+        Assert.Equal("Grey van", read.GetProperty("vehicle").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task A_read_of_a_vehicles_very_plate_is_on_no_list_of_another_known_by_a_wildcard()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string very = Read(host, "gate", "QX7KZ93", 0.9, 30), like = Read(host, "gate", "QX7KZ95", 0.9, 20);
+        string staff = await NewList(host, "Staff"), family = await NewList(host, "Family");
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{staff}/members", new { text = "QX7KZ9?", vehicleName = "Contractor" }), HttpStatusCode.Created);
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{family}/members", new { text = "QX7KZ93", vehicleName = "Grey van" }), HttpStatusCode.Created);
+
+        JsonElement read = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetString() == very);
+
+        Assert.Equal("Grey van", read.GetProperty("vehicle").GetProperty("name").GetString());
+        Assert.Equal("Family", Assert.Single(read.GetProperty("lists").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal([like], Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?list={staff}"), "id"));
+    }
+
+    [Fact]
+    public async Task Of_two_vehicles_known_by_a_wildcard_the_page_names_the_one_the_reads_event_names()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Read(host, "gate", "QX7KZ93", 0.9, 30);
+        IdentityStore vehicles = host.Services.GetRequiredService<IdentityStore>();
+        // The bus is the older vehicle, and got its wildcard after the truck did: plates are asked in the order they were added.
+        Identity bus = vehicles.Create("plates", "plate", "Bus", "admin");
+        Assert.NotNull(vehicles.AddMember("plates", bus.Id, "plate_text", "WW1234", EnrichmentText.Fold("WW1234")));
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+        Identity truck = vehicles.Create("plates", "plate", "Truck", "admin");
+        Assert.NotNull(vehicles.AddMember("plates", truck.Id, "plate_text", "QX7K?93", EnrichmentText.Fold("QX7K?93")));
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.NotNull(vehicles.AddMember("plates", bus.Id, "plate_text", "QX7KZ9?", EnrichmentText.Fold("QX7KZ9?")));
+
+        JsonElement read = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+
+        Assert.Equal("Truck", read.GetProperty("vehicle").GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Removing_from_a_list_keeps_the_vehicle()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -766,7 +816,9 @@ public sealed class ModuleListsApiTests
         using HttpResponseMessage off = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned anywhere", visibility = "public", conditions });
 
         // The module says which condition it adds, so the editor offers it only while the module is on.
-        Assert.Equal(["list_match", "text_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.Equal(["list_match", "identity_match", "text_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
+        // And what it knows by name, for the condition's row: its title, where it is read and the page it is kept on.
+        Assert.Equal("""{"label":"Vehicles","read":"vehicles","route":"/plates/vehicles"}""", plates.GetProperty("contributes").GetProperty("byName").GetRawText());
         Assert.Equal(HttpStatusCode.Created, on.StatusCode);
         JsonElement problem = await Json(off, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("conditions", problem.GetProperty("errors")[0].GetProperty("path").GetString());

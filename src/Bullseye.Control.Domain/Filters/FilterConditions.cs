@@ -239,7 +239,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 case IdentityMatchCondition identityMatch:
                     if (identityMatch.Identities.Count is 0 or > IdentityMatchCondition.MaxIdentities)
                     {
-                        problems.Add(new RuleProblem(at + ".identities", Invariant($"Give 1 to {IdentityMatchCondition.MaxIdentities} people.")));
+                        problems.Add(new RuleProblem(at + ".identities", Invariant($"Name 1 to {IdentityMatchCondition.MaxIdentities} known people or things.")));
                     }
 
                     if (identityMatch.Identities.Any(id => id.Length == 0 || id.Trim().Length != id.Length))

@@ -136,6 +136,11 @@
   color: var(--color-text-secondary);
 }
 
+/* Apart from the plates and the lists over it, which say what the vehicle is. */
+.newFilter {
+  margin: var(--space-2) 0 0;
+}
+
 .form {
   display: flex;
   flex-direction: column;

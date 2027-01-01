@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { createApiClient } from '../../api/client';
@@ -307,6 +307,32 @@ test('the break of a filter with a list says that a list keeps to its own', asyn
   const other = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(await within(other).findByRole('button', { name: /^At most once every: / }));
   expect(within(other).queryByText(words)).toBeNull();
+});
+
+test('a break under 5 minutes of a filter with a name says that each name keeps its own', async () => {
+  const harness = setup();
+  const made = await harness.api.createFilter({
+    name: 'Van',
+    visibility: 'private',
+    conditions: { version: 1, all: [{ kind: 'identity_match', identities: ['vehicle-van'] }] },
+  });
+  const words = 'Each name tells you at most once every 5 minutes, also with a shorter time here.';
+  for (const [breakSeconds, said] of [
+    [60, true],
+    [600, false],
+  ] as const) {
+    await harness.api.putMyFilterSubscription(made.id, {
+      channels: null,
+      level: 'normal',
+      breakSeconds,
+    });
+    show(<NotificationsList devices={[]} openFilterId={made.id} />, harness);
+    const user = userEvent.setup();
+    const panel = await screen.findByRole('complementary', { name: 'Van' });
+    await user.click(await within(panel).findByRole('button', { name: /^At most once every: / }));
+    expect(within(panel).queryByText(words) !== null).toBe(said);
+    cleanup();
+  }
 });
 
 test('a row opens its panel: the name, the notices, the fields, two text buttons and a plain link; Send a test calls the route', async () => {

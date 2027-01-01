@@ -112,12 +112,12 @@ public static class ExplainEventApi
         }
 
         // A module's conditions need its feature at view now (permissions layer 1): no plate is explained to a user without plates.
-        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, stored.Conditions, reading: true) is { } notViewed)
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, stored.Conditions, Modules.ConditionUse.Read) is { } notViewed)
         {
             return notViewed;
         }
 
-        // Its faces are checked only on a camera whose faces the viewer may read, and its lists only when they may view them.
+        // What it names is checked only as far as the viewer may read it.
         (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices), events: events);
         Filter asRead = Modules.FilterReading.For(context.RequestServices, stored, viewer, cameras);
         IReadOnlyList<ConditionExplained> lines = asRead.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];

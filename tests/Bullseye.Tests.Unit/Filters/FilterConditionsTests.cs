@@ -58,7 +58,7 @@ public sealed class FilterConditionsTests
         // The cameras a reader may read them on are the reader's, never stored with a saved filter.
         var conditions = new FilterConditions(
         [
-            new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["gate"]) },
+            new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["p-a"] = new HashSet<string>(["gate"]) } },
             new UnknownFaceCondition { Cameras = new HashSet<string>(["gate"]) },
             new ListMatchCondition(["l-a"]) { Cameras = new Dictionary<string, IReadOnlySet<string>> { ["l-a"] = new HashSet<string>(["gate"]) } },
         ]);

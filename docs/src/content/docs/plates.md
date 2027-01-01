@@ -86,7 +86,9 @@ it is still kept and shown, marked **Unsure**, and never notifies.
   the cameras they may play back.
 - **Lists:** your plate lists and the vehicles on them. See [Plate lists](#plate-lists).
 - **Vehicles:** the known vehicles, each with its name, its plates and the lists it is on. One
-  vehicle can have several plates. Deleting a vehicle takes it off every list it is on.
+  vehicle can have several plates. Deleting a vehicle takes it off every list it is on. **New
+  filter** on its card tells you when it comes: see
+  [Be told of one vehicle](#be-told-of-one-vehicle).
 
 The Lists and Vehicles tabs need the **Licence plates** feature: View to read them, Manage to
 change them (see [Users](./users.md#features)).
@@ -158,34 +160,78 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
 
 ### Lists and plates in a filter
 
-The filter editor's **Add condition** offers two conditions for plates, while Licence plates is on and
-you have it at View:
+The filter editor's **Add condition** offers three conditions for plates, while Licence plates is on
+and you have it at View:
 
 - **On a list:** a match of any of the lists ticked. The lists of every module are there together, so
   one filter can hold a plate list and a [face list](./faces.md#face-lists): "my cars or my family,
   only in Away". A filter takes this condition once: tick every list you want in it. A list's own
   filter keeps to its one list, so make a filter of your own for several.
+- **By name:** a match of any of the vehicles ticked, known by name on the **Vehicles** tab. The people
+  Face recognition knows are there too, so one filter can hold a person and a car. A filter takes this
+  condition once.
 - **Read text:** one plate, `?` and `*` included. It matches the whole plate: Search also
   finds parts of a plate, and a filter does not. Without `?` or `*` it also matches a plate one character
   off.
 
 A filter saved from a search keeps the plate and the lists searched for, and opens with both.
 
-**Each person is told only of the lists they may view.** Someone with Licence plates but without Face
+**Each person is told only of the lists, people and vehicles they may view.** Someone with Licence plates but without Face
 recognition gets a shared filter's plate notices, and none of its faces. A face list's match also needs
 the recordings of the camera it was seen on. The Events page, the filter's preview and its count follow
-the same rule. A filter that asks only for what you may not view shows you nothing, and no count.
+the same rule. A filter that asks only for what you may not view shows you nothing, and its count is 0.
 
-A list you are not shown is kept in the filter and counted under the card, never named. It was
-deleted, is not yours to view, or belongs to a module that is off. **Save as copy** leaves such lists out
-and says how many. A filter with a condition that asks only for such lists cannot be copied. A list you
-delete stays in the filters that name it, and shows its old matches to nobody who was not shown them
-before.
+A list, a person or a vehicle you are not shown is kept in the filter and counted under the card, never
+named. It was deleted, is not yours to view, or belongs to a module that is off. **Save as copy** leaves
+such ones out and says how many. A filter with a condition that asks only for such ones cannot be copied.
+One you delete stays in the filters that name it. It matches nothing new, and shows its old matches to
+nobody who was not shown them before.
+
+### Be told of one vehicle
+
+**New filter** on a vehicle's card, on the **Vehicles** tab, opens the filter editor with that vehicle
+ticked under **By name**, the vehicle's name as the filter's, and **Notify me** on. Nothing is made until
+you press **Save**. Add a camera, a schedule or a **Mode** first if you like, or turn **Notify me** off.
+Anyone who sees the vehicle can do this: the filter is theirs alone.
+
+- **Once a filter of that vehicle alone notifies you,** the card says **Open filter** and opens it to
+  change. A shared one you follow counts too. One that does not notify you, that names others beside
+  it, or that is kept to a camera, hours or a mode, does not. If a filter of yours has the vehicle's name
+  already, a new one gets a number: "Grey van 2".
+- **Under the filter's name one sentence says what is set** and whether it notifies you: "Grey van, on any
+  camera. Notifies me." It says so only when something would come: a pause says until when, and with no
+  channel on for it, or with none in your Settings, it says that. If you are shown none of the names in the
+  filter, it says nothing of notices, as nothing would come.
+- **A vehicle needs no list for this.** The filter matches the plates the vehicle has when it is read, so
+  a plate you add to the vehicle counts from then on. **A read is of one vehicle, decided once for
+  every list, filter and page.** If you know a vehicle with that very plate, the read is of that one alone: a
+  vehicle whose plate has a `?` is not taken for it, also when only the other is on a list. If only plates
+  with a `?` fit, the read is of the one whose plate you added first, and is on the lists of each that fits. Reads from before the vehicle was known, or from
+  before this version while it was on no list, stay without its name, and the filter does not find them.
+- **The notice names the vehicle:** "Grey van, Drive", with the time, the plate and how sure the read is.
+  Only someone who may view Licence plates is told. Of a shared filter that also matches in another way,
+  anyone else gets its name and the camera, never the vehicle. A read Bullseye is not sure of tells no one.
+- **Each vehicle has a break of its own:** the camera's break between notices, and 5 minutes at the
+  least. A vehicle that comes again to the same camera within it is counted into its next notice. What else
+  happens on the camera does not hold the vehicle's notice back, nor does another vehicle of the same
+  filter. If you choose a time under **At most once every**, the filter also sends at most one notice in
+  that time for each camera. A time shorter than 5 minutes does not shorten a vehicle's own break.
+- **The read of one pass rings once,** however many of your filters match it. The vehicle's detection has a
+  notice of its own: with a filter for vehicles on that camera too, you get one for the vehicle seen and one
+  for whose it is. A filter that is held back never keeps
+  another from telling you: of a vehicle on a list that a filter also names, the list tells by its own
+  break while the other waits.
+
+- **Old footage read again tells no one,** neither by a name, a list nor the text of a plate. Its reads
+  are only added to what you can find.
+- **If you delete the vehicle,** the filters that name it stay, and find nothing new for that name. The
+  question before you delete it says so.
 
 ### When a list notifies
 
-A read on a list sends a notice through the list's filter, such as "A12BC45 on Staff", with the
-camera, the time and how sure the read was, and the plate's crop as its picture.
+A read on a list sends a notice through the list's filter, such as "Grey van on Staff", with the
+camera, the time, the plate and how sure the read was, and the plate's crop as its picture. A vehicle
+without a name is told by its plate.
 
 - **Only sure reads notify.** A read below **Minimum confidence**, and any read of unknown format,
   is kept and found but never notifies.
@@ -195,7 +241,7 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
   list holds each match by its own list's break. **At most once every** in the filter's **Notify me** does
   not hold a list's matches; it holds what the filter's other conditions let through.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
-- **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
+- **Reads that can notify go first.** On a camera where a filter of a list, a plate or a name could fire, the reads run
   at once, ahead of other
   [background analysis](./modules.md#background-analysis). Even so, a notice comes a few seconds
   after the vehicle: the plate is read from the recording, about one keyframe gap later.

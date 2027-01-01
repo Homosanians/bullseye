@@ -4,6 +4,8 @@ import {
   LIST_AS_IS,
   eventHref,
   eventsHref,
+  editsFilter,
+  filterEditHref,
   filterHref,
   isListAsIs,
   legacyEventsHref,
@@ -11,6 +13,8 @@ import {
   notificationFilterOf,
   notificationHref,
   parseEvents,
+  namedFilterHref,
+  namedFilterOf,
   zoneFilterHref,
   zoneFilterOf,
 } from './eventsAddress';
@@ -57,6 +61,10 @@ test('the old Rules tab goes: a rule opens its filter (same id), the tab the lis
   expect(parseEvents('rules').list).toBeNull();
   expect(parseEvents('rules/new').list).toBeNull();
   expect(filterHref('rule gate')).toBe('#/events?filter=rule+gate');
+  expect(filterEditHref('rule gate')).toBe('#/events?filter=rule+gate&edit=1');
+  expect(editsFilter('?filter=rule+gate&edit=1')).toBe(true);
+  expect(editsFilter('?filter=rule+gate')).toBe(false);
+  expect(editsFilter('?edit=1')).toBe(false);
 });
 
 test('a list as it is has no conditions in its address, and a search keeps them', () => {
@@ -115,4 +123,15 @@ test('make a filter for this zone opens a new filter of the camera and its zone,
   expect(parseEvents(path).conditions.cameras).toEqual([]);
   expect(zoneFilterOf('?newFilterCamera=gate')).toBeNull();
   expect(zoneFilterOf('notifications?newFilterCamera=gate&newFilterZone=z-1')).toBeNull();
+});
+
+test('a new filter of a person or a vehicle by name is asked for by its id and its name', () => {
+  const href = namedFilterHref({ id: 'vehicle-van', name: 'Grey van & trailer' });
+  expect(href).toBe('#/events?newFilterFor=vehicle-van&newFilterName=Grey+van+%26+trailer');
+  const path = href.slice('#/events'.length);
+  expect(namedFilterOf(path)).toEqual({ id: 'vehicle-van', name: 'Grey van & trailer' });
+  expect(namedFilterOf('?newFilterName=Grey+van')).toBeNull();
+  expect(namedFilterOf('notifications?newFilterFor=vehicle-van')).toBeNull();
+  // It is not a search, and not a zone's.
+  expect(zoneFilterOf(path)).toBeNull();
 });

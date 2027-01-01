@@ -267,9 +267,9 @@ public sealed class IdentityMergeTests : IDisposable
         Assert.Equal((_a.Id, NameA), ((string)suggestion["identityId"]!, (string)suggestion["name"]!));
 
         // Saved filters: B is A now, once; C's and the unreadable one are as they were.
-        Assert.Equal([_a.Id], FaceScope.People(_filters.Find(_onlyB)!.Conditions!.All));
-        Assert.Equal(new[] { _a.Id, _decoy.Id }, FaceScope.People(_filters.Find(_bothAB)!.Conditions!.All));
-        Assert.Equal([_c.Id], FaceScope.People(_filters.Find(_onlyC)!.Conditions!.All));
+        Assert.Equal([_a.Id], IdentityMatchCondition.Named(_filters.Find(_onlyB)!.Conditions!.All));
+        Assert.Equal(new[] { _a.Id, _decoy.Id }, IdentityMatchCondition.Named(_filters.Find(_bothAB)!.Conditions!.All));
+        Assert.Equal([_c.Id], IdentityMatchCondition.Named(_filters.Find(_onlyC)!.Conditions!.All));
         Assert.Null(_filters.Find(_unreadable)!.Conditions);
 
         // B's id is left in no row, but in the old audit row and the filter this release cannot read; never by a pattern (the decoy).

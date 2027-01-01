@@ -356,3 +356,28 @@ test('no sideways scroll at 375 px: the reads are a list of rows, never a wide t
   expect(screen.queryByRole('table')).toBeNull();
   expect(list).toHaveAttribute('data-phone', '');
 });
+
+test("a vehicle's card offers New filter to one who only views plates", async () => {
+  const { api } = await box({ as: 'view' });
+  const viewer: Me = { ...VIEWER, features: { cases: 'view', plates: 'view' } };
+  const user = renderPlates(api, 'vehicles', viewer);
+  const card = await screen.findByRole('region', { name: 'Grey van' });
+  expect(within(card).queryByRole('button', { name: 'Edit' })).toBeNull();
+  await user.click(await within(card).findByRole('button', { name: 'New filter for Grey van' }));
+  expect(window.location.hash).toBe('#/events?newFilterFor=vehicle-van&newFilterName=Grey+van');
+});
+
+test('deleting a vehicle says what comes of any filter that names it, whatever is read of them', async () => {
+  // Always, so that the open question never grows or shrinks while the filters are read.
+  const words = 'Any filter that names Grey van stays, and finds nothing new for that name.';
+  for (const slow of [false, true]) {
+    const { api } = await box();
+    if (slow) api.listFilters = () => new Promise(() => undefined);
+    const user = renderPlates(api, 'vehicles', ADMIN_ME);
+    const card = await screen.findByRole('region', { name: 'Grey van' });
+    await user.click(within(card).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Grey van' });
+    expect(dialog).toHaveTextContent(words);
+    cleanup();
+  }
+});

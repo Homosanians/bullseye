@@ -33,6 +33,12 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     /// </summary>
     public const string UncalibratedKey = "uncalibrated";
 
+    /// <summary>
+    /// The key of <c>events.data</c> that marks a read its module is not sure of: below its least confidence, or of a text that fits no format.
+    /// It is kept and found, and alerts no one by who it names.
+    /// </summary>
+    public const string LowKey = "low";
+
     private static readonly Dictionary<string, string> NoData = [];
 
     /// <summary>The event's data; empty when it has none.</summary>

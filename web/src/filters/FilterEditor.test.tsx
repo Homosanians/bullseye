@@ -155,7 +155,8 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           rules.find((rule) => rule.id === id),
         );
       }
-      if (/^PUT filters\/[^/]+$/.test(route)) return json(200, { ...DOOR, ...(body as object) });
+      if (/^PUT filters\/[^/]+$/.test(route))
+        return json(200, { ...DOOR, id: path.split('/')[1], ...(body as object) });
       if (route === 'POST filters')
         return json(201, { ...MINE, id: 'made', ...(body as object), revision: 1 });
       if (/^DELETE filters\/[^/]+\/rules\/[^/]+$/.test(route)) {
@@ -1441,6 +1442,46 @@ test('a new filter whose notification is refused stays on the page, its draft an
   });
   expect(posted(box, 'POST', /^filters$/)).toHaveLength(1);
   expect(posted(box, 'PUT', /^filters\/made\/subscription$/)).toHaveLength(2);
+});
+
+test('what I change after a new filter was made and its notification refused is written to that filter first', async () => {
+  let refuse = true;
+  const box = stubBox((sent) =>
+    refuse && sent.method === 'PUT' && /^filters\/made\/subscription$/.test(sent.path)
+      ? { status: 403, body: { type: 'about:blank', title: 'Not now', status: 403 } }
+      : undefined,
+  );
+  const { user, onSavedAs } = edit(newFilterDraft(ADMIN_ME), box);
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(save);
+  await waitFor(() => {
+    expect(save).toHaveAttribute('data-save-failed');
+  });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'Yard');
+  await user.click(screen.getByRole('checkbox', { name: 'Yard' }));
+  refuse = false;
+  await user.click(save);
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(posted(box, 'POST', /^filters$/)).toHaveLength(1);
+  const written = box.sent
+    .filter((one) => one.method === 'PUT')
+    .map((one) => ({ path: one.path, body: one.body }));
+  expect(written.map((one) => one.path)).toEqual([
+    'filters/made/subscription',
+    'filters/made',
+    'filters/made/subscription',
+  ]);
+  expect(written[1]?.body).toMatchObject({
+    name: 'Yard',
+    conditions: { all: [{ kind: 'camera', include: ['yard'], leaveOut: [] }] },
+  });
+  expect(onSavedAs).toHaveBeenCalledWith(expect.objectContaining({ id: 'made', name: 'Yard' }));
 });
 
 test("a module's filter keeps the name and the end its list gives it, and says where they are changed", async () => {

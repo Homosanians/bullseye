@@ -7,14 +7,16 @@ import { createMockControlPlane } from '../api/mock';
 import type { FilterCondition, Me, ModuleInfo, SavedFilter } from '../api/types';
 import { FilterEditor, newFilterDraft } from '../filters/FilterEditor';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
+import { chooseOption } from '../test/chooseOption';
 import faces from './faces/manifest.json';
 import plates from './plates/manifest.json';
 import { MODULES_CHANGED } from './useModules';
 
 /*
- * "On a list" in the filter editor: the lists of every module that has them, each under its own
- * module's words, with nothing in the core that names a module. The mock has a face list "Staff"
- * and a plate list "Staff".
+ * "On a list" and "By name" in the filter editor: the lists of every module that has them, and whom
+ * and what every module knows by name, each under its own module's words, with nothing in the core
+ * that names a module. The mock has a face list "Staff" and a plate list "Staff", "Person A" and
+ * "Person B", and the vehicle "Grey van".
  */
 
 afterEach(() => {
@@ -80,6 +82,8 @@ async function renderEditor({
     }
     if (foreign && route === 'GET badges/lists')
       return json({ items: [{ id: 'badge-night', name: 'Night shift', anything: 1 }] });
+    if (foreign && route === 'GET badges/holders')
+      return json({ items: [{ id: 'badge-7', name: 'Holder 7', anything: 1 }] });
     const response = await box.fetch(input, init);
     if (!foreign) return response;
     if (route === 'GET modules') {
@@ -92,7 +96,11 @@ async function renderEditor({
           id: 'badges',
           name: 'Badges',
           apiPrefix: '/api/v1/badges',
-          contributes: { settings: [], filterConditions: ['list_match'] },
+          contributes: {
+            settings: [],
+            filterConditions: ['list_match', 'identity_match'],
+            byName: { label: 'Badge holders', read: 'holders', route: '/badges' },
+          },
         },
       ]);
     }
@@ -161,10 +169,12 @@ test('the lists of every module are offered under its own words, and one filter 
   });
 });
 
-test('a module this app does not know brings its lists by its manifest alone', async () => {
+test('a module this app does not know brings its lists and names by its manifest alone', async () => {
   const { user } = await renderEditor({ foreign: true });
   const card = await add(user, 'On a list');
   expect(await listBox(card, 'Badge lists', 'Night shift')).toBeInTheDocument();
+  const names = await add(user, 'By name');
+  expect(await listBox(names, 'Badge holders', 'Holder 7')).toBeInTheDocument();
 });
 
 test('a list hidden from me or deleted is counted, said and kept by a change', async () => {
@@ -173,7 +183,9 @@ test('a list hidden from me or deleted is counted, said and kept by a change', a
     held: [{ kind: 'list_match', lists: ['face-list-staff', 'list-staff', 'l-gone'] }],
   });
   const card = await screen.findByRole('region', { name: 'On a list' });
-  expect(await within(card).findByText(/^2 lists you are not shown/)).toBeInTheDocument();
+  expect(await within(card).findByText(/^2 lists you are not shown/)).toHaveTextContent(
+    /A deleted list matches nothing new\.$/,
+  );
   expect(within(card).queryByRole('group', { name: 'Face lists' })).toBeNull();
   expect(card).not.toHaveTextContent('face-list-staff');
 
@@ -219,6 +231,192 @@ test('with no list yet the card leads to where they are made, and asks before a 
   expect(window.location.hash).toBe('#/plates/lists');
 });
 
+test('one filter takes a person and a vehicle by name', async () => {
+  const { user, written, onSavedAs } = await renderEditor();
+  const card = await add(user, 'By name');
+  await user.click(await listBox(card, 'People', 'Person A'));
+  await user.click(await listBox(card, 'Vehicles', 'Grey van'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(written.at(-1)).toContainEqual({
+    kind: 'identity_match',
+    identities: ['person-a', 'vehicle-van'],
+  });
+  // One card takes them all, so a second is not offered.
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  expect(await screen.findByRole('menuitem', { name: 'On a list' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'By name' })).toBeNull();
+});
+
+/** The one sentence under the filter's name. */
+const sentence = () => screen.getByTestId('filter-sentence');
+/** The filter these tests hold does not notify me yet. */
+const NOT_FOLLOWED = {
+  'GET filters/held/subscription': () => json({ subscription: null, urgency: 'normal' }),
+};
+
+test('the sentence under the name follows each change, and says whether the filter notifies me', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: NOT_FOLLOWED,
+  });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Grey van, on any camera. Does not notify me.');
+  });
+  const card = screen.getByRole('region', { name: 'By name' });
+  await user.click(await listBox(card, 'People', 'Person A'));
+  await user.click(await screen.findByRole('switch', { name: 'Notify me' }));
+  expect(sentence()).toHaveTextContent('Grey van or Person A, on any camera. Notifies me.');
+  await user.click(screen.getByRole('checkbox', { name: 'Gate' }));
+  expect(sentence()).toHaveTextContent(/^Camera Gate, Grey van or Person A\. Notifies me\.$/);
+});
+
+test("a filter's lists are said by name too, and a new filter says that it is every event", async () => {
+  await renderEditor({
+    held: [{ kind: 'list_match', lists: ['face-list-staff'] }],
+    answers: NOT_FOLLOWED,
+  });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('On Staff, on any camera. Does not notify me.');
+  });
+  cleanup();
+  await renderEditor();
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Every event, on any camera. Does not notify me.');
+  });
+});
+
+test('someone who is shown no names is not told that none were added', async () => {
+  const { user } = await renderEditor({
+    me: NO_FACES,
+    answers: { 'GET plates/vehicles': () => json({ items: [] }) },
+  });
+  const card = await add(user, 'By name');
+  expect(await within(card).findByRole('status')).toHaveTextContent(
+    /^None you are shown\s*An administrator can add one\.$/,
+  );
+});
+
+test('a filter of a person saved before vehicles had names opens as it was', async () => {
+  const { user, written } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['person-b'] }],
+  });
+  const card = await screen.findByRole('region', { name: 'By name' });
+  expect(await listBox(card, 'People', 'Person B')).toBeChecked();
+  expect(within(card).queryByText(/you are not shown/)).toBeNull();
+  await user.click(await listBox(card, 'Vehicles', 'Grey van'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(written).toEqual([
+      [{ kind: 'identity_match', identities: ['person-b', 'vehicle-van'] }],
+    ]);
+  });
+});
+
+test('names hidden from me or deleted are counted and kept by a change, never shown by id', async () => {
+  const { user, written } = await renderEditor({
+    me: NO_FACES,
+    held: [{ kind: 'identity_match', identities: ['person-a', 'vehicle-van', 'gone'] }],
+  });
+  const card = await screen.findByRole('region', { name: 'By name' });
+  expect(await within(card).findByText(/^2 names you are not shown are kept/)).toHaveTextContent(
+    /matches nothing new\.$/,
+  );
+  expect(within(card).queryByRole('group', { name: 'People' })).toBeNull();
+  expect(card).not.toHaveTextContent('person-a');
+  await user.click(await listBox(card, 'Vehicles', 'Grey van'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(written).toEqual([[{ kind: 'identity_match', identities: ['person-a', 'gone'] }]]);
+  });
+});
+
+test('names that could not be read are never called deleted, and are read again when asked', async () => {
+  let broken = true;
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['person-a'] }],
+    answers: {
+      'GET faces/identities': () =>
+        broken
+          ? json({ type: 'about:blank', title: 'Broken', status: 500 }, 500)
+          : json({ items: [{ id: 'person-a', name: 'Person A' }] }),
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'By name' });
+  expect(await within(card).findByText('The names could not be read.')).toBeInTheDocument();
+  expect(within(card).queryByText(/you are not shown/)).toBeNull();
+  broken = false;
+  await user.click(within(card).getByRole('button', { name: 'Try again' }));
+  expect(await listBox(card, 'People', 'Person A')).toBeChecked();
+});
+
+test('a copy leaves out the people and vehicles I am not shown, and says so before it is saved', async () => {
+  const { user, written, onSavedAs } = await renderEditor({
+    me: NO_FACES,
+    held: [
+      { kind: 'list_match', lists: ['face-list-staff', 'list-staff'] },
+      { kind: 'identity_match', identities: ['person-a', 'vehicle-van'] },
+    ],
+  });
+  await listBox(await screen.findByRole('region', { name: 'By name' }), 'Vehicles', 'Grey van');
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save as copy' })).toBeEnabled();
+  });
+  await user.click(screen.getByRole('button', { name: 'Save as copy' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
+  expect(within(dialog).getByText(/^1 name you are not shown is left out/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/^1 list you are not shown is left out/)).toBeInTheDocument();
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'My copy');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(written).toEqual([
+    [
+      { kind: 'list_match', lists: ['list-staff'] },
+      { kind: 'identity_match', identities: ['vehicle-van'] },
+    ],
+  ]);
+});
+
+test('a copy that would name no one I am shown is not offered, and the editor says why', async () => {
+  await renderEditor({
+    me: NO_FACES,
+    held: [{ kind: 'identity_match', identities: ['person-a'] }],
+  });
+  expect(
+    await screen.findByText(
+      "This filter can't be copied: one of its conditions asks only for lists or names you are not shown.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
+});
+
+test("a second list in a list's own filter can be taken off, its own can not", async () => {
+  const { user, written } = await renderEditor({
+    held: [{ kind: 'list_match', lists: ['list-staff', 'face-list-staff'] }],
+    ofModule: 'plates',
+    answers: {
+      'GET plates/lists': () =>
+        json({ items: [{ id: 'list-staff', name: 'Staff', ruleId: 'held' }] }),
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'On a list' });
+  expect(await listBox(card, 'Plate lists', 'Staff')).toBeDisabled();
+  expect(within(card).queryByRole('button', { name: 'Remove On a list' })).toBeNull();
+  const second = await listBox(card, 'Face lists', 'Staff');
+  await waitFor(() => {
+    expect(second).toBeEnabled();
+  });
+  await user.click(second);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(written).toEqual([[{ kind: 'list_match', lists: ['list-staff'] }]]);
+  });
+});
+
 test("a list's own filter shows its list and lets no one untick or remove it", async () => {
   await renderEditor({ held: [{ kind: 'list_match', lists: ['list-staff'] }], ofModule: 'plates' });
   const card = await screen.findByRole('region', { name: 'On a list' });
@@ -234,7 +432,7 @@ test('a filter takes one On a list, as a second would have to match too; the car
   const { user } = await renderEditor();
   await add(user, 'On a list');
   await user.click(screen.getByRole('button', { name: 'Add condition' }));
-  expect(await screen.findByRole('menuitem', { name: 'Person' })).toBeInTheDocument();
+  expect(await screen.findByRole('menuitem', { name: 'By name' })).toBeInTheDocument();
   expect(screen.queryByRole('menuitem', { name: 'On a list' })).toBeNull();
 });
 
@@ -245,7 +443,7 @@ test("a list's own filter offers no second list", async () => {
   });
   await listBox(await screen.findByRole('region', { name: 'On a list' }), 'Plate lists', 'Staff');
   await user.click(screen.getByRole('button', { name: 'Add condition' }));
-  expect(await screen.findByRole('menuitem', { name: 'Person' })).toBeInTheDocument();
+  expect(await screen.findByRole('menuitem', { name: 'By name' })).toBeInTheDocument();
   expect(screen.queryByRole('menuitem', { name: 'On a list' })).toBeNull();
 });
 
@@ -277,7 +475,7 @@ test('a copy that would have none of its lists left is not offered, and the edit
   });
   expect(
     await screen.findByText(
-      "This filter can't be copied: one of its conditions asks only for lists you are not shown.",
+      "This filter can't be copied: one of its conditions asks only for lists or names you are not shown.",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeDisabled();
@@ -408,4 +606,166 @@ test('what the server refuses about the lists is said on the card', async () => 
   await listBox(card, 'Face lists', 'Staff');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await within(card).findByText('Give 1 to 100 lists.')).toBeInTheDocument();
+});
+
+/** My subscription to the filter, and my channels in Settings, as the server answers them. */
+const FOLLOWED = {
+  id: 'sub-held',
+  userId: ADMIN_ME.id,
+  filterId: 'held',
+  channels: ['push'],
+  level: 'normal',
+  breakSeconds: null as number | null,
+  quietHours: null,
+  setBy: 'self',
+  setByUserId: null,
+  policy: 'may_leave',
+  pausedUntil: null as string | null,
+  mayLeave: true,
+  followsLevel: true,
+  nudge: 0,
+  urgency: 'normal' as string,
+};
+const DELIVERY = {
+  channels: { normal: ['push'], important: ['push'], critical: ['push'] } as Record<
+    string,
+    string[]
+  >,
+  quietHours: null,
+  timeZone: null,
+  boxTimeZone: 'UTC',
+  pausedUntil: null as string | null,
+  available: ['push', 'email'],
+};
+const followedBy = (
+  subscription: Partial<typeof FOLLOWED>,
+  delivery: Partial<typeof DELIVERY> | 'broken' = {},
+) => ({
+  'GET filters/held/subscription': () =>
+    json({
+      subscription: { ...FOLLOWED, ...subscription },
+      urgency: subscription.urgency ?? 'normal',
+    }),
+  'GET notifications/delivery': () =>
+    delivery === 'broken'
+      ? json({ type: 'about:blank', title: 'Broken', status: 500 }, 500)
+      : json({ ...DELIVERY, ...delivery }),
+});
+const LATER = new Date(2099, 10, 7, 18, 0).toISOString();
+
+test.each([
+  ['my channels', followedBy({}), 'Notifies me.'],
+  ['a pause of its own', followedBy({ pausedUntil: LATER }), 'Paused until 7 Nov 2099, 18:00.'],
+  ['a pause of all', followedBy({}, { pausedUntil: LATER }), 'Paused until 7 Nov 2099, 18:00.'],
+  // A critical notice goes through a pause of all, never through the filter's own.
+  [
+    'critical in a pause of all',
+    followedBy({ urgency: 'critical' }, { pausedUntil: LATER }),
+    'Notifies me.',
+  ],
+  [
+    'critical in its own pause',
+    followedBy({ urgency: 'critical', pausedUntil: LATER }),
+    'Paused until 7 Nov 2099, 18:00.',
+  ],
+  ['a pause that is over', followedBy({ pausedUntil: '2020-01-02T03:04:05Z' }), 'Notifies me.'],
+  [
+    'no channel at its level',
+    followedBy({}, { channels: { normal: [], important: ['push'], critical: ['push'] } }),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'a channel of its own that the server cannot send by',
+    followedBy({ followsLevel: false, channels: ['email'] }, { available: ['push'] }),
+    'Does not notify me: no channel is on.',
+  ],
+  // Critical is a promise about the hour, not about a channel: with none on, nothing is sent.
+  [
+    'critical with no channel',
+    followedBy(
+      { urgency: 'critical' },
+      { channels: { normal: ['push'], important: ['push'], critical: [] } },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'critical made quieter, to a level with no channel',
+    followedBy(
+      { urgency: 'critical', nudge: -1 },
+      { channels: { normal: ['push'], important: [], critical: ['push'] } },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
+  [
+    'critical by a channel of its own that the server cannot send by',
+    followedBy(
+      { urgency: 'critical', followsLevel: false, channels: ['email'] },
+      { available: ['push'] },
+    ),
+    'Does not notify me: no channel is on.',
+  ],
+  // Not known is not said.
+  ['channels that could not be read', followedBy({}, 'broken'), ''],
+])('the sentence says what would come of it: %s', async (_, answers, tells) => {
+  await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers,
+  });
+  await waitFor(() => {
+    expect(sentence().textContent).toBe(`Grey van, on any camera. ${tells}`.trim());
+  });
+});
+
+test('the line under For me says no channel too, where a critical filter was made quieter', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy(
+      { urgency: 'critical', nudge: -1 },
+      { channels: { normal: ['push'], important: [], critical: ['push'] } },
+    ),
+  });
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  await user.click(await within(notify).findByRole('button', { name: 'More' }));
+  expect(
+    await within(notify).findByText('Important: no channel in your Settings, not sent'),
+  ).toBeInTheDocument();
+});
+
+test('a pause chosen in the editor is in the sentence before Save', async () => {
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy({}),
+  });
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Notifies me.');
+  });
+  await chooseOption('Pause', 'For 8 hours', user);
+  expect(sentence()).toHaveTextContent(/on any camera\. Paused until \d+ \w+ \d{4}, \d\d:\d\d\.$/);
+});
+
+test('a shorter time under At most once every says that each name keeps its 5 minutes', async () => {
+  const words = 'Each name tells you at most once every 5 minutes, also with a shorter time here.';
+  const { user } = await renderEditor({
+    held: [{ kind: 'identity_match', identities: ['vehicle-van'] }],
+    answers: followedBy({ breakSeconds: 300 }),
+  });
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(notify).findByRole('combobox', { name: 'At most once every' }),
+  ).toHaveTextContent('5 min');
+  expect(within(notify).queryByText(words)).toBeNull();
+  await chooseOption('At most once every', '1 min', user);
+  expect(within(notify).getByText(words)).toBeInTheDocument();
+  cleanup();
+
+  // A filter with no name in it keeps to the time chosen.
+  await renderEditor({
+    held: [{ kind: 'label', include: ['vehicle'], leaveOut: [] }],
+    answers: followedBy({ breakSeconds: 60 }),
+  });
+  const plain = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(plain).findByRole('combobox', { name: 'At most once every' }),
+  ).toHaveTextContent('1 min');
+  expect(within(plain).queryByText(words)).toBeNull();
 });

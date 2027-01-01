@@ -57,6 +57,8 @@ health rows once, at the first start of this version, with every admin subscribe
 
 - **At most one notice per camera and kind in 5 minutes.** What comes in between is counted, and
   the next notice says how many it stands for. Each access token about to expire has a notice of its own.
+  A person or a vehicle that a filter names has its own 5 minutes, and is not held by what else the camera
+  tells; a match of a list keeps to its list's break only.
 - **At most 60 notices an hour per user.** Camera events and the server's own rows are counted
   apart, so a busy scene cannot hold back a camera going offline. When the cap first holds a
   notice back, one summary goes out in its place.
@@ -81,9 +83,16 @@ the list itself, and its filter goes along.
 **To be told when someone or some car on a list comes,** turn on **Notify me** on the list's card.
 Nothing else is needed.
 
-**For more than one list at once,** make a filter on a wide screen, in the left column
-of **Events**: **New filter**, **Add condition**, **On a list**, then tick the lists, face lists and plate lists together. Add a camera, a schedule or a **Mode** if you like,
-turn on **Notify me** and save. Each person who follows the filter is told only of the lists they may
+**To be told of one person or one vehicle,** press **New filter** on the person's page or on the
+vehicle's card, then **Save**. The filter names only them and starts with **Notify me** on. It works the
+same on a phone. See [Be told of one vehicle](./plates.md#be-told-of-one-vehicle).
+
+**For more at once,** make a filter on **Events**: **New filter** is at the end of the filters in the left
+column, and on a phone or a narrow window in the menu of the filters button. Then **Add condition**:
+**On a list** holds the lists, face lists and plate lists together, and **By name** the people and the
+vehicles you know by name. A filter with both conditions matches only what meets both, so a person who is
+on the list and is ticked by name. Add a camera, a schedule or a **Mode** if you like, turn on **Notify
+me** and save. Each person who follows the filter is told only of the lists, people and vehicles they may
 view, and each list keeps its own break between notices.
 
 ## Notify only in a mode

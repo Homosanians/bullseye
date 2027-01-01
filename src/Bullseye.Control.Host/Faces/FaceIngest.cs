@@ -359,10 +359,6 @@ public sealed class FaceIngest : ITier2Results
             if (lists.Length > 0)
             {
                 data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(lists.ToDictionary(list => list, _ => identity, StringComparer.Ordinal));
-                if (quiet || foundLater)
-                {
-                    data[EnrichmentIngest.ListsQuietData] = "true";
-                }
             }
         }
         else if (unclear)
@@ -385,6 +381,12 @@ public sealed class FaceIngest : ITier2Results
                 ["confidence"] = Math.Round(decision.Confidence, 3),
                 ["method"] = decision.Method,
             }.ToJsonString();
+        }
+
+        if (quiet || foundLater)
+        {
+            // On a list or not, named or not: a filter may name the person, or ask for unknown faces.
+            data[EnrichmentIngest.ListsQuietData] = "true";
         }
 
         if (foundLater)
@@ -410,7 +412,12 @@ public sealed class FaceIngest : ITier2Results
             return;
         }
 
-        if (!Same(held.Data, data))
+        // A quiet event that names no one and whose quiet mark alone would go says nothing new: a face seen once more, unknown as after the
+        // name was withdrawn. A name said again is news to whoever follows it, as its correction was told to no one.
+        bool markAlone = !data.ContainsKey(IdentityData)
+            && held.Data.TryGetValue(EnrichmentIngest.ListsQuietData, out string? mark)
+            && Same(held.Data, new Dictionary<string, string>(data, StringComparer.Ordinal) { [EnrichmentIngest.ListsQuietData] = mark });
+        if (!markAlone && !Same(held.Data, data))
         {
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction, past: quiet);
         }

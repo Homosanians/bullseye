@@ -1,6 +1,6 @@
 import type { FilterCondition, FilterZonePick } from '../api/types';
 import { kindLabel } from '../events/eventWords';
-import type { ModuleConditionWords } from '../modules/conditions';
+import type { ConditionWords, ModuleConditionWords } from '../modules/conditions';
 import { COUNTED_FROM_CREATION, KIND_WORDS, hiddenWords, isFact } from './filterDraft';
 import { isPlacesGroup, placesOf, placesSummary } from './places';
 
@@ -115,8 +115,8 @@ export interface SummaryNames {
   camera: (id: string) => string;
   /** A zone's name by its id (a zone named by name is its own name). */
   zone: (id: string) => string;
-  /** The modules' words for their own kinds (`modules/conditions.ts`); none, their kinds' names. */
-  conditions?: ModuleConditionWords;
+  /** A kind's own words, a module's (`modules/conditions.ts`) or the caller's; none, the ones here. */
+  conditions?: Readonly<Record<string, Pick<ConditionWords, 'summary'>>>;
 }
 
 const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
@@ -184,8 +184,8 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
       case 'identity_match':
         return [
           condition.identities.length === 1
-            ? 'a named person'
-            : `one of ${String(condition.identities.length)} people`,
+            ? 'one known by name'
+            : `one of ${String(condition.identities.length)} known by name`,
         ];
       case 'unknown_face':
         return ['an unknown face'];

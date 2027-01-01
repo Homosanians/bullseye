@@ -113,16 +113,23 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
     return box.fetch(input, init);
   };
   const api = createApiClient({ fetch });
-  const view = render(
+  const sockets = fakeSockets().create;
+  const page = () => (
     <ApiContext value={api}>
       <MeContext value={options.me ?? ME}>
-        <LiveSocketContext value={fakeSockets().create}>
+        <LiveSocketContext value={sockets}>
           <Events area={area} path={path} />
         </LiveSocketContext>
       </MeContext>
-    </ApiContext>,
+    </ApiContext>
   );
-  return { ...view, box, searched, asked, coverage, user: userEvent.setup() };
+  const view = render(page());
+  /** The window takes another width, as a tablet that is turned. */
+  const turn = (width: number) => {
+    stubViewportWidth(width);
+    view.rerender(page());
+  };
+  return { ...view, turn, box, searched, asked, coverage, user: userEvent.setup() };
 }
 
 const columns = () => document.querySelector<HTMLElement>('[data-layout]');
@@ -134,6 +141,9 @@ const filterNames = () =>
       `button.${cssClass(filterStyles, 'filtersListButton')} .${cssClass(filterStyles, 'filtersListName')}`,
     ),
   ].map((button) => button.textContent);
+/** A dialog's title, by what it is labelled with. */
+const titleOf = (dialog: HTMLElement) =>
+  document.getElementById(dialog.getAttribute('aria-labelledby') ?? '')?.textContent ?? '';
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
@@ -538,6 +548,162 @@ test('make a filter for this zone opens a new filter of the camera and zone, on 
   expect(
     await within(dialog).findByRole('region', { name: 'Gate: conditions' }),
   ).toBeInTheDocument();
+});
+
+test.each([1600, 375])(
+  'New filter of a vehicle by name at %i px notifies me unless I turn it off, and nothing is made until Save',
+  async (width) => {
+    const path = '?newFilterFor=vehicle-van&newFilterName=Grey%20van';
+    const { user, box } = renderEvents(path, width);
+    const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });
+    expect(within(editor).getByRole('textbox', { name: 'Name' })).toHaveValue('Grey van');
+    const notify = await within(editor).findByRole('switch', { name: 'Notify me' });
+    expect(notify).toBeChecked();
+    expect(
+      box.asked.some(
+        (one) => one.method === 'PUT' || `${one.method} ${one.path}` === 'POST filters',
+      ),
+    ).toBe(false);
+
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        box.asked.filter((one) => one.method === 'PUT' && one.path.endsWith('/subscription')),
+      ).toHaveLength(1);
+    });
+    expect(
+      box.asked.filter((one) => one.method === 'POST' && one.path === 'filters'),
+    ).toMatchObject([
+      {
+        body: {
+          name: 'Grey van',
+          visibility: 'private',
+          conditions: { all: [{ kind: 'identity_match', identities: ['vehicle-van'] }] },
+        },
+      },
+    ]);
+  },
+);
+
+test.each([1600, 900, 375])(
+  'an address that asks for a filter to be changed opens its editor at %i px, once',
+  async (width) => {
+    renderEvents('?filter=rule-door&edit=1', width);
+    expect(await screen.findByRole('region', { name: /: conditions$/ })).toBeInTheDocument();
+    // The address is the list's own again, so that Back does not open the editor once more.
+    await waitFor(() => {
+      expect(window.location.hash).not.toContain('edit=');
+    });
+  },
+);
+
+test.each([1600, 900, 375])(
+  'an address that asks for a filter that is gone says so at %i px, and opens no editor of another',
+  async (width) => {
+    renderEvents('?filter=no-such-filter&edit=1', width);
+    expect(await screen.findByText('That filter is no longer listed')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /: conditions$/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Detections stands in for it, as before.
+    await waitFor(() => {
+      expect(window.location.hash).toContain('show=detections');
+    });
+  },
+);
+
+test('a filter remembered that is gone is Detections, with no word of it', async () => {
+  window.localStorage.setItem(`bullseye.feedChoice.${ME.id}`, 'filter:no-such-filter');
+  renderEvents('', 1600);
+  await waitFor(() => {
+    expect(current()).not.toBeNull();
+  });
+  expect(screen.queryByText('That filter is no longer listed')).toBeNull();
+});
+
+test('a tablet that is turned goes on with the filter being edited, and never opens one that was closed', async () => {
+  const editor = () => screen.queryByRole('region', { name: 'Front door people: conditions' });
+  const { user, turn } = renderEvents('?filter=rule-door&edit=1', 820);
+  const dialog = await screen.findByRole('dialog', { name: 'Front door people' });
+  // Turned while it is open: the same filter is edited in the middle column.
+  turn(1180);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(editor()).toBeInTheDocument();
+  turn(820);
+  expect(await screen.findByRole('dialog', { name: 'Front door people' })).toBeInTheDocument();
+  expect(dialog).not.toBeInTheDocument();
+
+  // Closed as a dialog, it stays closed in the column.
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  turn(1180);
+  expect(screen.queryByRole('button', { name: 'Back to the results' })).toBeNull();
+
+  // Opened in the column and left there, it is no dialog after a turn.
+  await user.click(screen.getByRole('button', { name: 'Edit Front door people' }));
+  await user.click(await screen.findByRole('button', { name: 'Back to the results' }));
+  turn(820);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a new filter begun while another is edited is the only one open after a turn', async () => {
+  const { user, turn } = renderEvents('?filter=rule-door&edit=1', 1600);
+  await screen.findByRole('button', { name: 'Back to the results' });
+  await user.click(screen.getByRole('button', { name: 'New filter' }));
+  turn(820);
+  expect(
+    screen
+      .getAllByRole('dialog')
+      .map((dialog) => dialog.getAttribute('aria-label') ?? titleOf(dialog)),
+  ).toEqual(['New filter']);
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+test('choosing the filter that is being edited keeps its editor, another one closes it for good', async () => {
+  const back = () => screen.queryByRole('button', { name: 'Back to the results' });
+  const { user } = renderEvents('?filter=rule-door&edit=1', 1600);
+  expect(await screen.findByRole('button', { name: 'Back to the results' })).toBeInTheDocument();
+  const row = (name: string) =>
+    within(filtersNav()).getByRole('button', { name: new RegExp(`^${name}`) });
+  await user.click(row('Front door people'));
+  expect(back()).toBeInTheDocument();
+  await user.click(row('Detections'));
+  expect(back()).toBeNull();
+  await user.click(row('Front door people'));
+  expect(back()).toBeNull();
+});
+
+test('New filter by name with Notify me turned off is saved without telling me', async () => {
+  const { user, box } = renderEvents('?newFilterFor=vehicle-van&newFilterName=Grey%20van', 375);
+  const editor = await screen.findByRole('region', { name: 'Grey van: conditions' });
+  await user.click(await within(editor).findByRole('switch', { name: 'Notify me' }));
+  await user.click(within(editor).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(true);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'New filter' })).toBeNull();
+  });
+  expect(box.asked.some((one) => one.path.endsWith('/subscription') && one.method === 'PUT')).toBe(
+    false,
+  );
+});
+
+test("a phone makes a new filter from the picker's menu, with Notify me off as on a wide screen", async () => {
+  const { user, box } = renderEvents('?show=detections', 375);
+  await screen.findByText('Results');
+  await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
+  await user.click(screen.getByRole('menuitem', { name: 'New filter' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New filter' });
+  expect(
+    await within(dialog).findByRole('region', { name: 'New filter: conditions' }),
+  ).toBeInTheDocument();
+  expect(await within(dialog).findByRole('switch', { name: 'Notify me' })).not.toBeChecked();
+  expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
 });
 
 test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {

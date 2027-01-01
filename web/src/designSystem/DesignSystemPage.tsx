@@ -184,7 +184,6 @@ import {
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
 import { ModeButtonSpecimen, ModeScheduleSpecimen } from './ModeButtonSpecimen';
-import { ListConditionSpecimen } from './ListConditionSpecimen';
 import {
   ModeConditionSpecimen,
   ModeFiltersSpecimen,
@@ -217,6 +216,7 @@ import {
   ZeroCountSpecimen,
 } from './ConsistencySpecimen';
 import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
+import { NamedConditionSpecimen } from './NamedConditionSpecimen';
 import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
   CameraBlockSpecimen,
@@ -926,6 +926,7 @@ export function DesignSystemPage() {
         <ModeCaptionPattern />
         <ModeConditionPattern />
         <ListConditionPattern />
+        <NameConditionPattern />
         <ModeFiltersPattern />
         <SuggestedSetupPattern />
         <ApiTokensPattern />
@@ -4357,9 +4358,25 @@ function ListConditionPattern() {
     <Block
       id="list-condition"
       title="Filters: On a list"
-      rule="A filter's On a list card (patterns/filters.md, What): one card for every module with lists, drawn by the core. A block row per module, labelled with its group's label, its lists a CheckboxTree, any of those ticked. A module with none yet has an EmptyState that opens the page they are made on; lists that could not be read say so with Try again; a list I am not shown is kept and counted. A list's own filter shows its list ticked and locked. Don't: a list card per module; a condition a module offers with no card."
+      rule="A filter's On a list card (patterns/filters.md, What): one card for every module with lists, drawn by the core. A block row per module, labelled with its group's label, its lists a CheckboxTree, any of those ticked. A module with none yet has an EmptyState that opens the page they are made on; lists that could not be read say so with Try again; a list I am not shown is kept and counted. A list's own filter shows its list ticked and locked; a second list in it can be taken off. Don't: a list card per module; a condition a module offers with no card."
     >
-      <ListConditionSpecimen />
+      <MeContext value={DS_ADMIN}>
+        <NamedConditionSpecimen kind="list_match" />
+      </MeContext>
+    </Block>
+  );
+}
+
+function NameConditionPattern() {
+  return (
+    <Block
+      id="name-condition"
+      title="Filters: By name"
+      rule="A filter's By name card (patterns/filters.md, What): the sibling of On a list, the same card with the people and things every module knows by name. A block row per module, labelled as its manifest's byName says (People, Vehicles), any of those ticked. None yet, unread and hidden are as On a list has them; one I am not shown is counted and kept, never given away by its id. Don't: a card per module, as a person and a car in two cards would both have to match."
+    >
+      <MeContext value={DS_ADMIN}>
+        <NamedConditionSpecimen kind="identity_match" />
+      </MeContext>
     </Block>
   );
 }

@@ -1,0 +1,6 @@
+/* At the start of its line, whose height it keeps while the filters are read. */
+.namedFilter {
+  display: flex;
+  min-height: var(--line-height-md);
+  margin: 0;
+}

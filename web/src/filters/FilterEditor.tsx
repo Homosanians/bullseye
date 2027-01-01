@@ -39,14 +39,14 @@ import {
   ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
-  asksForLists,
+  asksFor,
   conditionFieldErrors,
   errorsByPlace,
   hiddenWords,
   isFact,
   keptAsIs,
   leastScoreOf,
-  listsIn,
+  namedIn,
   newFact,
   picksOf,
   sameConditions,
@@ -55,16 +55,18 @@ import {
   withLeastScore,
   withPicks,
   withSearch,
-  withoutLists,
+  withoutNamed,
   withModes,
   withTime,
   type ErrorPlace,
   type FactCondition,
   type FactKind,
+  type NamedKind,
 } from './filterDraft';
 import { DETECTOR_SOURCE } from '../events/eventKinds';
 import { useModuleConditionWords, useModuleConditions } from '../modules/conditions';
-import { ModuleListsContext, useModuleLists } from '../modules/listCondition';
+import { namedWords } from './namedWords';
+import { ModuleThingsContext, useModuleThings } from '../modules/namedConditions';
 import { useModules } from '../modules/useModules';
 import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
@@ -89,6 +91,7 @@ import {
   withPlacesSynced,
   type Places,
 } from './places';
+import { FilterSentence } from './FilterSentence';
 import { FilterRules } from './FilterRules';
 import { NotifyMeGroup, NotifyOthersGroup, ThenRefused, useThen } from './NotifyMe';
 import {
@@ -134,6 +137,27 @@ export function newFilterDraft(me: { id: string } | null, now = new Date()): Sav
   };
 }
 
+/** A thing's name as a filter's: no longer than one may be; null for none. */
+const draftName = (name: string): string | null =>
+  name.trim() === '' ? null : name.trim().slice(0, FILTER_NAME_MAX).trimEnd();
+
+/**
+ * "New filter" on a vehicle's card or a person's page: a draft named after them that asks for them
+ * alone, by id; not on the server until Save.
+ */
+export function namedFilterDraft(
+  me: { id: string } | null,
+  thing: { id: string; name: string },
+  now = new Date(),
+): SavedFilter {
+  const draft = newFilterDraft(me, now);
+  return {
+    ...draft,
+    name: draftName(thing.name) ?? draft.name,
+    conditions: { version: 1, all: [{ kind: 'identity_match', identities: [thing.id] }] },
+  };
+}
+
 /**
  * "Make a filter for this zone"'s draft: a new filter of the camera and its zone (by
  * id), named after the zone; not on the box until Save, like "+ New filter"'s.
@@ -146,7 +170,7 @@ export function zoneFilterDraft(
   const draft = newFilterDraft(me, now);
   return {
     ...draft,
-    name: zone.name.trim() === '' ? draft.name : zone.name.trim(),
+    name: draftName(zone.name) ?? draft.name,
     conditions: {
       version: 1,
       all: [
@@ -169,6 +193,8 @@ export function mayWrite(
 
 export interface FilterEditorProps {
   filter: SavedFilter;
+  /** A new filter that starts with Notify me on: to be told is what it was asked for. */
+  notifyMe?: boolean;
   /** The cameras I see, for the conditions' lists. */
   cameras: readonly SheetCamera[];
   /** The page's search over the filter: "Save as copy" keeps its cameras, kinds and a module's part too. */
@@ -204,6 +230,9 @@ function ModuleFilterNote({ module: id }: { module: string }) {
   );
 }
 
+/** The kinds that name a module's things. */
+const NAMED_KINDS: readonly NamedKind[] = ['list_match', 'identity_match'];
+
 /** "Add condition"'s value for a module's kind: the prefix, then the kind. */
 const MODULE_KIND = 'module:';
 
@@ -221,6 +250,7 @@ type ListKind = 'source' | 'kind';
  */
 export function FilterEditor({
   filter,
+  notifyMe = false,
   cameras,
   search,
   onSavedAs,
@@ -311,6 +341,7 @@ export function FilterEditor({
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
   const then = useThen({
     filterId: isNew ? null : filter.id,
+    startsOn: isNew && notifyMe,
     others: isAdmin && writable && visibility === 'public',
   });
 
@@ -342,12 +373,47 @@ export function FilterEditor({
   // The modules' kinds: each its module's card while it is on, kept as it is otherwise.
   const moduleConditions = useModuleConditions();
   const moduleWords = useModuleConditionWords();
-  // A copy is mine: it takes no list I am not shown, which the server would refuse of a new filter.
+  // A copy is mine: it takes no list, person or thing I am not shown, which the server would refuse
+  // of a new filter.
   const copied = withSearch(draft, search);
-  const copiedLists = listsIn(copied.all);
-  const moduleLists = useModuleLists(asksForLists(all) || copiedLists.length > 0);
-  const leftOut = copiedLists.length === 0 ? [] : moduleLists.hidden(copiedLists);
-  const copy = leftOut === null ? null : withoutLists(copied, new Set(leftOut));
+  const copiedNames = {
+    list_match: namedIn('list_match', copied.all),
+    identity_match: namedIn('identity_match', copied.all),
+  };
+  const moduleThings = {
+    list_match: useModuleThings(
+      'list_match',
+      asksFor('list_match', all) || copiedNames.list_match.length > 0,
+    ),
+    identity_match: useModuleThings(
+      'identity_match',
+      asksFor('identity_match', all) || copiedNames.identity_match.length > 0,
+    ),
+  };
+  // The sentence under the name says them by name, so it waits until they are read (or refused).
+  const askedKinds = NAMED_KINDS.filter((kind) => asksFor(kind, all));
+  const namesUnread = askedKinds.some((kind) => moduleThings[kind].failed);
+  const namesRead =
+    namesUnread ||
+    askedKinds.every((kind) => moduleThings[kind].hidden(namedIn(kind, all)) !== null);
+  const thingNameOf = (id: string) => {
+    for (const kind of askedKinds)
+      for (const { read } of moduleThings[kind].modules) {
+        const thing =
+          read !== null && 'things' in read ? read.things.find((one) => one.id === id) : undefined;
+        if (thing !== undefined) return thing.name;
+      }
+    return null;
+  };
+  const leftOut = NAMED_KINDS.map((kind) => ({
+    kind,
+    ids: copiedNames[kind].length === 0 ? [] : moduleThings[kind].hidden(copiedNames[kind]),
+  }));
+  const unreadKind = leftOut.find(({ ids }) => ids === null)?.kind;
+  const copy =
+    unreadKind === undefined
+      ? withoutNamed(copied, new Set(leftOut.flatMap(({ ids }) => ids ?? [])))
+      : null;
   const drawnKinds = new Map(moduleConditions.map((placed) => [placed.kind, placed.spec]));
   const kindName = (kind: FilterCondition['kind']) => moduleWords[kind]?.name ?? KIND_WORDS[kind];
   const kept = keptAsIs(all, new Set(drawnKinds.keys()));
@@ -404,9 +470,22 @@ export function FilterEditor({
       if (isNew) {
         // Made once: a refused notification keeps the editor on the new filter, its draft and the
         // mark on Save, and the next Save writes the rest to it (no second filter).
-        const made =
-          created ?? (await api.createFilter({ name: name.trim(), visibility, conditions: draft }));
-        if (created === null) {
+        let made = created;
+        if (made === null)
+          made = await api.createFilter({ name: name.trim(), visibility, conditions: draft });
+        else if (
+          made.name !== name.trim() ||
+          made.visibility !== visibility ||
+          made.conditions === null ||
+          !sameConditions(draft, made.conditions)
+        )
+          // Changed since it was made: the filter first, or the change would be lost.
+          made = await api.updateFilter(made.id, {
+            name: name.trim(),
+            ...(visibility !== made.visibility ? { visibility } : {}),
+            conditions: draft,
+          });
+        if (made !== created) {
           setCreated(made);
           onChanged();
         }
@@ -754,13 +833,15 @@ export function FilterEditor({
     </Section>
   );
 
-  // The list a module's filter was made with is its reason to be: it is shown, never taken off. Until
-  // it is known which one that is, none of the filter's lists is.
-  const ownList = ofModule === null ? null : moduleLists.ownOf(filter.id);
-  const keepsList = (condition: FilterCondition) =>
+  // The list a module's filter was made with is its reason to be: its box is locked and its card
+  // stays. Until it is known which one that is, none of the filter's lists can be taken off.
+  const ownList = ofModule === null ? null : moduleThings.list_match.ownOf(filter.id);
+  const ownOf = (condition: FilterCondition) =>
     ofModule !== null &&
     condition.kind === 'list_match' &&
-    (ownList === null || condition.lists.includes(ownList));
+    (ownList === null || condition.lists.includes(ownList))
+      ? { id: ownList }
+      : undefined;
   const scheduleAt = all.findIndex((condition) => condition.kind === 'time');
   const what = (
     <Section title="What">
@@ -843,17 +924,18 @@ export function FilterEditor({
       )}
       {/* A module's cards draw in its own words, read as its catalog arrives. */}
       <Suspense fallback={null}>
-        <ModuleListsContext value={moduleLists}>
+        <ModuleThingsContext value={moduleThings}>
           {all.map((condition, index) => {
             const spec = drawnKinds.get(condition.kind);
             if (spec === undefined) return null;
             const { Card } = spec;
-            const own = keepsList(condition);
+            const own = ownOf(condition);
             return (
               <Card
                 key={`module-${String(index)}`}
                 condition={condition}
-                writable={writable && !own}
+                writable={writable}
+                own={own}
                 onChange={(next) => {
                   set(all.map((one, at) => (at === index ? next : one)));
                 }}
@@ -863,7 +945,7 @@ export function FilterEditor({
                   });
                 }}
                 action={
-                  own
+                  own !== undefined
                     ? undefined
                     : removeButton(kindName(condition.kind), () => {
                         removeCondition(index);
@@ -873,7 +955,7 @@ export function FilterEditor({
               />
             );
           })}
-        </ModuleListsContext>
+        </ModuleThingsContext>
       </Suspense>
       {time !== null && (
         <SettingGroup
@@ -935,7 +1017,11 @@ export function FilterEditor({
 
   const thenSection = (
     <Section title="Then">
-      <NotifyMeGroup then={then} lists={asksForLists(all)} />
+      <NotifyMeGroup
+        then={then}
+        lists={asksFor('list_match', all)}
+        names={asksFor('identity_match', all)}
+      />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
         <FilterRules
@@ -1015,6 +1101,17 @@ export function FilterEditor({
           {errors.get('visibility')}
         </p>
       )}
+      <FilterSentence
+        all={unreadable ? null : all}
+        ready={namesRead && then.telling.read}
+        notifies={then.telling.tells}
+        cameraName={cameraNameOf}
+        zoneName={(id) => zonesById.get(id)?.name ?? null}
+        thingName={thingNameOf}
+        unread={namesUnread}
+        moduleWords={moduleWords}
+        wide={wide}
+      />
       <PreviewStrip
         state={preview}
         cameraName={cameraNameOf}
@@ -1061,14 +1158,14 @@ export function FilterEditor({
             A copy can&apos;t take the cameras you can&apos;t see: ask an administrator.
           </SettingNote>
         )}
-        {!isNew && !cut && leftOut !== null && copy === null && (
-          <SettingNote>{t('filters.copy.noLists')}</SettingNote>
+        {!isNew && !cut && unreadKind === undefined && copy === null && (
+          <SettingNote>{t('filters.copy.none')}</SettingNote>
         )}
-        {!isNew && !cut && leftOut === null && moduleLists.failed && (
+        {!isNew && !cut && unreadKind !== undefined && moduleThings[unreadKind].failed && (
           <SettingNote>
-            {t('filters.copy.unread')}{' '}
-            <Button variant="link" onClick={moduleLists.readAgain}>
-              {t('filters.onList.tryAgain')}
+            {namedWords(t, unreadKind).copyUnread}{' '}
+            <Button variant="link" onClick={moduleThings[unreadKind].readAgain}>
+              {t('filters.tryAgain')}
             </Button>
           </SettingNote>
         )}
@@ -1170,7 +1267,7 @@ export function FilterEditor({
       {savingAs && copy !== null && (
         <SaveAsDialog
           conditions={copy}
-          leftOut={leftOut?.length ?? 0}
+          leftOut={leftOut.map(({ kind, ids }) => ({ kind, count: ids?.length ?? 0 }))}
           admin={isAdmin}
           onCancel={() => {
             setSavingAs(false);
@@ -1239,8 +1336,8 @@ function SaveAsDialog({
   onSaved,
 }: {
   conditions: FilterConditions;
-  /** How many lists I am not shown the copy goes without. */
-  leftOut: number;
+  /** How many lists, and people or things, I am not shown the copy goes without. */
+  leftOut: readonly { kind: NamedKind; count: number }[];
   admin: boolean;
   onCancel: () => void;
   onSaved: (filter: SavedFilter) => void;
@@ -1300,7 +1397,11 @@ function SaveAsDialog({
               {message}
             </p>
           ))}
-        {leftOut > 0 && <SettingNote>{t('filters.copy.leftOut', { count: leftOut })}</SettingNote>}
+        {leftOut.map(({ kind, count }) =>
+          count === 0 ? null : (
+            <SettingNote key={kind}>{namedWords(t, kind).leftOut(count)}</SettingNote>
+          ),
+        )}
         <ModalActions>
           <Button block type="button" onClick={onCancel}>
             Cancel

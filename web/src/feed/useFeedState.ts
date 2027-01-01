@@ -23,6 +23,8 @@ export interface FeedState {
   choose: (choice: FeedChoice) => void;
   /** The saved filter chosen, or null for All events and Detections (and until it is read). */
   saved: SavedFilter | null;
+  /** The saved filter chosen is no longer there for me: the list is Detections in its place. */
+  gone: boolean;
   /** The saved filters and my places, shared with every picker. */
   filters: Filters;
   /** The one camera of a one-camera feed: its picker lists only the filters that include it. */
@@ -69,9 +71,10 @@ export function useFeedState(
       filter,
       choose,
       saved,
+      gone,
       filters,
       cameraId,
     }),
-    [shownChoice, filter, choose, saved, filters, cameraId],
+    [shownChoice, filter, choose, saved, gone, filters, cameraId],
   );
 }

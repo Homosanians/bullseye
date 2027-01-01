@@ -76,6 +76,30 @@ export function zoneFilterOf(path: string): ZoneFilterDraft | null {
   return { cameraId, zoneId, name: params.get('newFilterName') ?? '' };
 }
 
+/** A new filter to open for a person or a thing known by name (`namedFilterHref`). */
+export interface NamedFilterDraft {
+  id: string;
+  /** Its name: the new filter's, until it is renamed. */
+  name: string;
+}
+
+/**
+ * "New filter" on a vehicle's card or a person's page: the Events page with a new filter's editor
+ * open, the thing ticked in By name. Like a zone's (`zoneFilterHref`), it is a filter only once
+ * saved, and the address goes back to the list's own at once.
+ */
+export const namedFilterHref = ({ id, name }: NamedFilterDraft) =>
+  `${EVENTS_HREF}?${new URLSearchParams({ newFilterFor: id, newFilterName: name }).toString()}`;
+
+/** The new filter `namedFilterHref` asks for; null for none. */
+export function namedFilterOf(path: string): NamedFilterDraft | null {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return null;
+  const params = new URLSearchParams(path.slice(queryAt + 1));
+  const id = params.get('newFilterFor') ?? '';
+  return id === '' ? null : { id, name: params.get('newFilterName') ?? '' };
+}
+
 export interface EventsAddress {
   /** The list the address names; null for the one chosen last. */
   list: FeedChoice | null;
@@ -141,6 +165,17 @@ export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST
 
 /** A saved filter on the Events page: its results and its editor. */
 export const filterHref = (filterId: string) => eventsHref(`filter:${filterId}`);
+
+/** The same with its editor open: where a page that shows what the filter is for leads to it. */
+export const filterEditHref = (filterId: string) => `${filterHref(filterId)}&edit=1`;
+
+/** Whether the address asks for its filter's editor (`filterEditHref`): once, then it is the list's own. */
+export function editsFilter(path: string): boolean {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return false;
+  const params = new URLSearchParams(path.slice(queryAt + 1));
+  return params.get('edit') === '1' && (params.get('filter') ?? '') !== '';
+}
 
 /**
  * The Detections search of one camera's people: where "Make a filter for this camera" goes from the camera's

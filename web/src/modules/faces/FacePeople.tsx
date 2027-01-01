@@ -34,6 +34,7 @@ import { TextInput } from '../../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { leadInOf, playFromMs } from '../../events/playFrom';
+import { NamedFilterAction } from '../../filters/NamedFilterAction';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
 import { liveHref } from '../../screens/liveAddress';
@@ -886,6 +887,7 @@ function PersonCard({
             {t('faces.addedOn', { date: formatDate(new Date(detail.createdAt)) })}
           </p>
         )}
+        <NamedFilterAction id={person.id} name={person.name} />
 
         <div className={styles.block}>
           <div className={styles.blockHead}>
@@ -1070,7 +1072,8 @@ function PersonCard({
               }
             }}
           >
-            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
+            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}{' '}
+            {t('filters.namedStay', { name: person.name })}
           </ConfirmAction>
           <span className={styles.spacer} />
           <Button

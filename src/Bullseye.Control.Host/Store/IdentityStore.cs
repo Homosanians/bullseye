@@ -336,6 +336,18 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
+    /// The texts the module's identities are known by (its manifest's <c>identities.member</c>), oldest first: the one order a read is asked
+    /// whose it is in (<see cref="Domain.Tier2.ListMatcher.Whose"/>), by the ingest and by the page of reads alike.
+    /// </summary>
+    public IReadOnlyList<(string IdentityId, string Text)> TextsOf(Domain.Modules.ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return module.Identities is not { } known
+            ? []
+            : [.. MembersOf(module.Id).Where(member => member.MemberKind == known.Member).Select(member => (member.IdentityId, member.Value))];
+    }
+
+    /// <summary>
     /// The module's identities with a member whose folded form is <paramref name="searchKey"/> ("Add to list" finds the known vehicle
     /// a read belongs to), oldest first.
     /// </summary>

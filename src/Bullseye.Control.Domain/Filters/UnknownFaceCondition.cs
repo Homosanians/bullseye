@@ -15,8 +15,8 @@ public sealed record UnknownFaceCondition : EventCondition
     public override string Kind => Name;
 
     /// <summary>
-    /// Search's own ask only: the cameras whose faces the asker may read (the module's rule); an event of any other camera never passes.
-    /// Null for a saved filter's, which is never stored with it.
+    /// The cameras whose faces the reader may read (the module's rule, <see cref="FilterScope"/>); an event of any other camera never passes.
+    /// Null reads every camera; never stored with the filter.
     /// </summary>
     public IReadOnlySet<string>? Cameras { get; init; }
 
@@ -24,7 +24,7 @@ public sealed record UnknownFaceCondition : EventCondition
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        return !ReadAlerting.Refuses(e, context) && IdentityMatchCondition.OnCameras(Cameras, e.CameraId)
+        return !ReadAlerting.Refuses(e, context) && FilterScope.OnCameras(Cameras, e.CameraId)
             && e.Data.TryGetValue(DataKey, out string? unknown) && unknown == "true";
     }
 
@@ -38,6 +38,6 @@ public sealed record UnknownFaceCondition : EventCondition
         }
 
         string unknown = $"json_extract({e}.data, {sql.Value(EventFacts.PathOf(DataKey))})";
-        return $"({IdentityMatchCondition.CamerasSql(sql, Cameras, e)}COALESCE({unknown}, '') = 'true'{IdentityMatchCondition.UncalibratedSql(sql, context, e)})";
+        return $"({FilterScope.CamerasSql(sql, Cameras, e)}COALESCE({unknown}, '') = 'true'{IdentityMatchCondition.UncalibratedSql(sql, context, e)})";
     }
 }

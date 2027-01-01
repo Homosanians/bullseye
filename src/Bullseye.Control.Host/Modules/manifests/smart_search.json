@@ -49,6 +49,7 @@
     "catchUp": true,
     "keptDays": "smart_search.vector_days",
     "subFallback": true,
+    "ownIngest": true,
     "minConfidence": "smart_search.min_confidence",
     "text": false,
     "moments": 3,

@@ -872,47 +872,6 @@ function ClaimSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
-/** A filter's Person card: the people I am shown, ticked by id; one I am not shown kept and counted (Do), or shown by id with its name in the line (Don't). */
-function PersonConditionSpecimen({ broken }: { broken: boolean }) {
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set(['person-a']));
-  return (
-    <SettingGroup title="Person" info="A face that named any of the people ticked.">
-      <SettingRow
-        kind="block"
-        label="Person"
-        labelFor="group"
-        note={
-          broken
-            ? undefined
-            : '1 person you are not shown, or a deleted person, is kept. A deleted person matches nothing.'
-        }
-      >
-        {() =>
-          broken ? (
-            <div>
-              <div>Person A, 3f9c27a1e0b4 (hidden)</div>
-              <div>Matches: Person A at the door</div>
-            </div>
-          ) : (
-            <CheckboxTree
-              label="Person"
-              items={[
-                { id: 'person-a', label: 'Person A' },
-                { id: 'person-b', label: 'Person B' },
-              ]}
-              checked={checked}
-              onChange={setChecked}
-            />
-          )
-        }
-      </SettingRow>
-      {!broken && (
-        <SettingNote>Its notice names the person only to someone who may see the face.</SettingNote>
-      )}
-    </SettingGroup>
-  );
-}
-
 const noop = () => undefined;
 const MENU = [
   { value: 'not', label: 'Not Person A' },
@@ -1054,17 +1013,33 @@ function RefusedAddSpecimen() {
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-conditions',
-    title: "Face recognition: a filter's Person and Unknown face",
-    rule: "Person (identity_match) and Unknown face (unknown_face) are a saved filter's conditions, offered by Add condition only while faces are on and the user views them. Person is the people the user is shown as a CheckboxTree, by id; a person the filter holds whom the user is not shown is kept and counted in the row's note, never shown by id and never dropped by a save. Unknown face is a card with one SettingNote. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice names the person ('Person A, Door') only to a recipient who may see the face, the filter's name to anyone else; a face filter takes no rule for everyone (its For everyone card says why). For a user without faces view a saved one is Kept as it is, and finds no face for them.",
+    title: "Face recognition: a filter's Unknown face",
+    rule: "Unknown face (unknown_face) is a saved filter's condition, offered by Add condition only while faces are on and the user views them: a card with one SettingNote. People are named by the core's card, By name. Each reader of the filter, and each notice's recipient, finds faces only on cameras whose recordings they may watch, and a notice names the person ('Person A, Door') only to a recipient who may see the face; a filter that asks who was seen takes no rule for everyone (its For everyone card says why).",
     draw: () => (
       <DoDont
         good={{
-          example: <PersonConditionSpecimen broken={false} />,
-          why: 'people ticked by id, a hidden person kept and counted, and the person named in a notice only to someone who may see the face.',
+          example: (
+            <SettingGroup title="Unknown face">
+              <SettingNote>Any face Bullseye could not name.</SettingNote>
+            </SettingGroup>
+          ),
+          why: 'nothing to pick, so one line says what matches.',
         }}
         bad={{
-          example: <PersonConditionSpecimen broken />,
-          why: "a person the user may not see shown by a raw id, and the person's name put in the filter's line, which a notice would then carry to anyone told by the filter.",
+          example: (
+            <SettingGroup title="Person">
+              <CheckboxTree
+                label="Person"
+                items={[
+                  { id: 'person-a', label: 'Person A' },
+                  { id: 'unknown', label: 'Unknown' },
+                ]}
+                checked={new Set(['unknown'])}
+                onChange={noop}
+              />
+            </SettingGroup>
+          ),
+          why: 'Unknown among the people, as if it were someone of that name.',
         }}
       />
     ),

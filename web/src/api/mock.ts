@@ -2462,8 +2462,8 @@ export function createMockControlPlane(
       }),
   };
 
-  // "PUT adoptions/{id}/roles" becomes the method and a pattern for the path. Routes without a
-  // parameter are tried first, so "adoptions/manual" is never taken for an adoption's id.
+  // "PUT adoptions/{id}/roles" becomes the method and a pattern for the path. Routes with fewer
+  // parameters are tried first, so "adoptions/manual" is never taken for an adoption's id.
   const routes = ROUTES.map((key) => {
     const [method = '', template = ''] = key.split(' ');
     return {
@@ -2473,7 +2473,7 @@ export function createMockControlPlane(
       names: [...template.matchAll(/\{(\w+)\}/g)].map((found) => found[1] ?? ''),
       pattern: new RegExp(`^${template.replace(/\{\w+\}/g, '([^/]+)')}$`),
     };
-  }).sort((a, b) => Number(a.key.includes('{')) - Number(b.key.includes('{')));
+  }).sort((a, b) => a.names.length - b.names.length);
 
   /** The routes a user who must change their password may still use. */
   const PASSWORD_CHANGE_OK: readonly RouteKey[] = [

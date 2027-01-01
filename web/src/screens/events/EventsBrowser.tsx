@@ -37,7 +37,12 @@ import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/fe
 import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
 import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterColumn';
-import { FilterEditor, newFilterDraft, zoneFilterDraft } from '../../filters/FilterEditor';
+import {
+  FilterEditor,
+  namedFilterDraft,
+  newFilterDraft,
+  zoneFilterDraft,
+} from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
 import { useNow } from '../useNow';
@@ -77,10 +82,12 @@ import { rankedQueryOf, type EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import {
   LIST_AS_IS,
+  editsFilter,
   eventsHref,
   isListAsIs,
   linkedEventOf,
   parseEvents,
+  namedFilterOf,
   zoneFilterOf,
 } from './eventsAddress';
 import { useFeedResults, useLiveSearch } from './useEventsResults';
@@ -219,20 +226,30 @@ export function EventsBrowser({
     const id = linkedEventOf(path);
     return id === null ? null : { id };
   });
-  // "+ New filter"'s draft, on the box only once saved; a zone's "Make a filter
-  // for this zone" (`?newFilterZone=`) opens one with its camera and zone chosen, held here like a link.
-  const [drafting, setDrafting] = useState<SavedFilter | null>(() => {
-    const zoneDraft = zoneFilterOf(path);
-    return zoneDraft === null ? null : zoneFilterDraft(permissions.me, zoneDraft);
-  });
+  // "+ New filter"'s draft, on the box only once saved; one asked for from another page (a zone, a
+  // vehicle, a person) comes with what it is for chosen, held here like a link.
+  const [drafting, setDrafting] = useState<Drafting | null>(() => draftOf(path, permissions.me));
+  // The filter being edited, one for every width, so that a tablet that is turned goes on with it and
+  // one that was closed stays closed: in the middle column of a wide screen, in place of the results,
+  // and in a dialog of its own elsewhere. An address may ask for it (`filterEditHref`).
+  const [editingId, setEditingId] = useState<string | null>(() =>
+    editsFilter(path) ? filterIdOf(parsed.list ?? 'all') : null,
+  );
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
     setAddressList(parsed.list);
     const asked = linkedEventOf(path);
     if (asked !== null) setLink({ id: asked });
-    const zoneDraft = zoneFilterOf(path);
-    if (zoneDraft !== null) setDrafting(zoneFilterDraft(permissions.me, zoneDraft));
+    const draft = draftOf(path, permissions.me);
+    if (draft !== null) {
+      setDrafting(draft);
+      setEditingId(null);
+    }
+    if (editsFilter(path)) {
+      setDrafting(null);
+      setEditingId(filterIdOf(parsed.list ?? 'all'));
+    }
   }
   const linked = useLinkedEvent(api, link);
   const feedState = useFeedState(true, addressList);
@@ -366,19 +383,17 @@ export function EventsBrowser({
   );
 
   const [sheet, setSheet] = useState(false);
-  // A wide screen edits the selected filter in the middle column, in place of the results.
-  const [editingId, setEditingId] = useState<string | null>(null);
   // Edit list; "+ New filter"'s draft is held above.
   const [arranging, setArranging] = useState(false);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
-  // A phone edits in a full-screen sheet of its own, not inside Filters.
-  const [phoneEditing, setPhoneEditing] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
   // The list is the base and the conditions an unsaved search over it: another list keeps
   // them (a search such as "Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
+    // The row of the filter being edited is no way out of its editor, which would lose a draft.
+    if (next !== list) setEditingId(null);
     setAddressList(null);
     setLink(null);
     feedState.choose(next);
@@ -386,6 +401,7 @@ export function EventsBrowser({
   // A filter just saved from the search holds its cameras and kinds now; only the time stays (the
   // range and the hours), as a filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
+    setEditingId(null);
     setAddressList(null);
     setLink(null);
     feedState.choose(next);
@@ -505,6 +521,11 @@ export function EventsBrowser({
     (savedId === null
       ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
       : null);
+  // Left before the filters are read again, or it would be said for a moment that it is gone.
+  const onDeleted = () => {
+    chooseList('detections');
+    void filters.reload();
+  };
   const editor = selected !== null && (
     <FilterEditor
       key={selected.id}
@@ -519,13 +540,14 @@ export function EventsBrowser({
       onChanged={() => {
         void filters.reload();
       }}
-      onDeleted={() => {
-        void filters.reload().then(() => {
-          chooseList('detections');
-        });
-      }}
+      onDeleted={onDeleted}
     />
   );
+
+  const draftNew = () => {
+    setEditingId(null);
+    setDrafting({ filter: newFilterDraft(permissions.me), notifyMe: false });
+  };
 
   // The filters, as a list with the selected one's editor under it.
   const lists = (
@@ -547,14 +569,15 @@ export function EventsBrowser({
             },
             onNew: () => {
               setArranging(false);
-              setDrafting(newFilterDraft(permissions.me));
+              draftNew();
             },
           }
         : {})}
     />
   );
-  const edited =
-    layout !== 'wide' ? null : (drafting ?? (selected?.id === editingId ? selected : null));
+  // Only the filter that was asked for: one that is gone has another list in its place.
+  const editing = selected?.id === editingId ? selected : null;
+  const edited = layout !== 'wide' ? null : (drafting?.filter ?? editing);
   const editingHere = edited !== null;
 
   return (
@@ -578,9 +601,10 @@ export function EventsBrowser({
                 Back to the results
               </Button>
               <FilterEditor
-                key={drafting === null ? edited.id : 'new'}
+                key={drafting === null ? edited.id : `new:${edited.created}`}
                 wide
                 filter={edited}
+                notifyMe={drafting?.notifyMe ?? false}
                 cameras={sheetCameras}
                 search={conditions}
                 onSavedAs={(made) => {
@@ -593,12 +617,7 @@ export function EventsBrowser({
                 onChanged={() => {
                   void filters.reload();
                 }}
-                onDeleted={() => {
-                  setEditingId(null);
-                  void filters.reload().then(() => {
-                    chooseList('detections');
-                  });
-                }}
+                onDeleted={onDeleted}
               />
             </div>
           ) : null
@@ -660,6 +679,7 @@ export function EventsBrowser({
                   choice={list}
                   onChoose={chooseList}
                   lists={filters.lists}
+                  onNew={draftNew}
                   conditions={{
                     count: activeCount,
                     onOpen: () => {
@@ -686,6 +706,11 @@ export function EventsBrowser({
         }
         chips={
           <>
+            {addressList !== null && feedState.gone && (
+              <div role="status" className={styles.eventsGone}>
+                <Callout>{t('notificationRows.notListed')}</Callout>
+              </div>
+            )}
             {chips.length > 0 && (
               <ul className={styles.eventsChips} aria-label="Active filters">
                 {chips.map((chip) => (
@@ -715,7 +740,7 @@ export function EventsBrowser({
                     className={styles.eventsTouch}
                     onClick={() => {
                       setSheet(false);
-                      setPhoneEditing(true);
+                      setEditingId(selected.id);
                     }}
                   >
                     Edit {selected.name}
@@ -741,39 +766,35 @@ export function EventsBrowser({
           </Button>
         </BottomSheet>
       )}
-      {phone && phoneEditing && selected !== null && (
+      {layout !== 'wide' && editing !== null && (
         <Modal
-          title={selected.name}
+          title={editing.name}
           initialFocus="title"
           onClose={() => {
-            setPhoneEditing(false);
+            setEditingId(null);
           }}
         >
           <FilterEditor
-            key={selected.id}
-            filter={selected}
+            key={editing.id}
+            filter={editing}
             cameras={sheetCameras}
             search={conditions}
             onSavedAs={(made) => {
               void filters.reload().then(() => {
                 chooseSaved(filterChoice(made.id));
+                setEditingId(made.id);
               });
             }}
             onChanged={() => {
               void filters.reload();
             }}
-            onDeleted={() => {
-              setPhoneEditing(false);
-              void filters.reload().then(() => {
-                chooseList('detections');
-              });
-            }}
+            onDeleted={onDeleted}
           />
         </Modal>
       )}
       {layout !== 'wide' && drafting !== null && (
-        // A new filter asked for from elsewhere (a zone's "Make a filter for this zone"): a screen
-        // with no editor column edits it in a dialog of its own, as a phone edits a filter.
+        // A new filter, from the picker or asked for from elsewhere: a screen with no editor column
+        // edits it in a dialog of its own, as a phone edits a filter.
         <Modal
           title={t('filters.newFilter')}
           initialFocus="title"
@@ -782,8 +803,9 @@ export function EventsBrowser({
           }}
         >
           <FilterEditor
-            key="new"
-            filter={drafting}
+            key={`new:${drafting.filter.created}`}
+            filter={drafting.filter}
+            notifyMe={drafting.notifyMe}
             cameras={sheetCameras}
             search={conditions}
             onSavedAs={(made) => {
@@ -841,6 +863,20 @@ interface ResultsColumnsProps {
   left: ReactNode;
   header: ReactNode;
   chips: ReactNode;
+}
+
+/** A new filter being made, and whether it starts with Notify me on. */
+interface Drafting {
+  filter: SavedFilter;
+  notifyMe: boolean;
+}
+
+/** The new filter an address asks for; null for none. */
+function draftOf(path: string, me: { id: string } | null): Drafting | null {
+  const zone = zoneFilterOf(path);
+  if (zone !== null) return { filter: zoneFilterDraft(me, zone), notifyMe: false };
+  const thing = namedFilterOf(path);
+  return thing === null ? null : { filter: namedFilterDraft(me, thing), notifyMe: true };
 }
 
 /**

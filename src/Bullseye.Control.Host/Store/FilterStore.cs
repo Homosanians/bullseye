@@ -495,7 +495,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         int changed = 0;
         foreach (Filter filter in All(connection, transaction))
         {
-            if (filter.Conditions is not { } conditions || !FaceScope.People(conditions.All).Contains(fromId, StringComparer.Ordinal))
+            if (filter.Conditions is not { } conditions || !IdentityMatchCondition.Named(conditions.All).Contains(fromId, StringComparer.Ordinal))
             {
                 continue;
             }
@@ -503,7 +503,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "UPDATE filters SET conditions = $conditions, revision = revision + 1, updated_ms = $now WHERE id = $id;";
-            command.Parameters.AddWithValue("$conditions", FaceScope.Repoint(conditions, fromId, intoId).ToJson());
+            command.Parameters.AddWithValue("$conditions", FilterScope.Repoint(conditions, fromId, intoId).ToJson());
             command.Parameters.AddWithValue("$now", nowMs);
             command.Parameters.AddWithValue("$id", filter.Id);
             changed += command.ExecuteNonQuery();

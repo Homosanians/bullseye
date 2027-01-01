@@ -264,6 +264,7 @@ public sealed partial class ModuleRegistry
                         SubFallback = tier2.TryGetProperty("subFallback", out JsonElement subFallback) && subFallback.GetBoolean(),
                         PoolMoments = tier2.TryGetProperty("poolMoments", out JsonElement pool) && pool.GetBoolean(),
                         StaticPlaces = tier2.TryGetProperty("staticPlaces", out JsonElement places) && places.GetBoolean(),
+                        OwnIngest = tier2.TryGetProperty("ownIngest", out JsonElement own) && own.GetBoolean(),
                         BottomCutMoments = tier2.TryGetProperty("bottomCutMoments", out JsonElement bottomCut) && bottomCut.GetBoolean(),
                     }
                     : null,
@@ -295,6 +296,7 @@ public sealed partial class ModuleRegistry
     {
         FilterConditions = contributes.TryGetProperty("filterConditions", out _) ? Texts(contributes, "filterConditions") : [],
         FilterGroup = contributes.TryGetProperty("filterGroup", out JsonElement group) ? new ModuleFilterGroup(Text(group, "label"), group.GetProperty("order").GetInt32(), Text(group, "route")) : null,
+        ByName = contributes.TryGetProperty("byName", out JsonElement known) ? new ModuleByName(Text(known, "label"), Text(known, "read"), Text(known, "route")) : null,
     };
 
     private static ModuleUserAccess UserAccess(JsonElement access)

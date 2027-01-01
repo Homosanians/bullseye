@@ -204,9 +204,10 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
 
     /// <summary>
     /// Takes the right to send this change to this user by this channel. The first caller gets it, for good: a second, in
-    /// this run or after a restart, is told false and sends nothing.
+    /// this run or after a restart, is told false and sends nothing. With <paramref name="overHeld"/>, for a notice that goes, one that was
+    /// held back (<see cref="DeliveryStates.Skipped"/>) gives it up: nothing was sent by it.
     /// </summary>
-    public bool TryBeginDelivery(string eventId, string phase, string userId, string channel, DateTimeOffset now)
+    public bool TryBeginDelivery(string eventId, string phase, string userId, string channel, DateTimeOffset now, bool overHeld = false)
     {
         ArgumentNullException.ThrowIfNull(eventId);
         ArgumentNullException.ThrowIfNull(phase);
@@ -216,10 +217,13 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
-                INSERT OR IGNORE INTO deliveries (event_id, phase, user_id, channel, state, attempts, next_try_ms, created_ms)
-                VALUES ($event, $phase, $user, $channel, 'sending', 0, NULL, $now);
+            command.CommandText = $"""
+                INSERT INTO deliveries (event_id, phase, user_id, channel, state, attempts, next_try_ms, created_ms)
+                VALUES ($event, $phase, $user, $channel, 'sending', 0, NULL, $now)
+                ON CONFLICT (event_id, phase, user_id, channel) DO UPDATE SET state = 'sending', attempts = 0, next_try_ms = NULL, created_ms = $now
+                WHERE $over AND state = '{DeliveryStates.Skipped}';
                 """;
+            command.Parameters.AddWithValue("$over", overHeld);
             Bind(command, eventId, phase, userId, channel);
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery() > 0;

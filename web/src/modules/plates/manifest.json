@@ -78,7 +78,8 @@
         "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"]
       }
     ],
-    "filterConditions": ["list_match", "text_match"],
-    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" }
+    "filterConditions": ["list_match", "identity_match", "text_match"],
+    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" },
+    "byName": { "label": "Vehicles", "read": "vehicles", "route": "/plates/vehicles" }
   }
 }

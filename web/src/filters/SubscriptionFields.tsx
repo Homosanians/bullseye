@@ -1,13 +1,12 @@
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SUBSCRIPTION_BREAK_MAX_S, type NoticeLevel } from '../api/types';
+import { SUBSCRIPTION_BREAK_MAX_S, type DeliverySettings, type NoticeLevel } from '../api/types';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Collapsible } from '../components/Collapsible';
 import { Select } from '../components/Select';
 import { SettingRow } from '../components/SettingRow';
-import { pausedUntilWords, type NotifyDraft } from './notifyDraft';
-import { useMyDelivery } from './SubscriptionForm';
+import { NAME_BREAK_SECONDS, pausedUntilWords, type NotifyDraft } from './notifyDraft';
 import { channelName, levelLine, nudged, nudgeOptions } from './urgencyWords';
 
 export { channelName, levelName } from './urgencyWords';
@@ -54,6 +53,8 @@ export function SubscriptionFields({
   urgency,
   mayGoQuieter = true,
   lists = false,
+  names = false,
+  delivery,
   onChange,
   pausedUntil,
   errors,
@@ -65,6 +66,10 @@ export function SubscriptionFields({
   mayGoQuieter?: boolean;
   /** The filter asks for lists, whose matches keep their list's break: said under this one. */
   lists?: boolean;
+  /** The filter asks for names, each with a break of its own: said under a shorter one. */
+  names?: boolean;
+  /** My channels and hours in Settings; null until they are read. */
+  delivery: DeliverySettings | null;
   onChange: (draft: NotifyDraft) => void;
   /** The pause as stored, for its words. */
   pausedUntil: string | null;
@@ -72,7 +77,6 @@ export function SubscriptionFields({
   errors: Readonly<Record<string, string>>;
 }) {
   const { t } = useTranslation('core');
-  const delivery = useMyDelivery(true);
   const available = delivery?.available ?? ['push', 'email'];
   // The level my notices of it go at: the filter's urgency with my nudge.
   const level = nudged(urgency, draft.nudge);
@@ -89,6 +93,12 @@ export function SubscriptionFields({
           });
   const pausedNow = pausedUntilWords(t, pausedUntil, openedAt);
   const pausedWords = pausedNow ?? t('filters.notify.notPaused');
+  const breakNotes = [
+    lists ? t('filters.notify.breakLists') : null,
+    names && draft.breakSeconds !== null && draft.breakSeconds < NAME_BREAK_SECONDS
+      ? t('filters.notify.breakNames')
+      : null,
+  ].filter((note) => note !== null);
   const put = (next: Partial<NotifyDraft>) => {
     onChange({ ...draft, ...next });
   };
@@ -105,7 +115,7 @@ export function SubscriptionFields({
         label={t('filters.notify.breakLabel')}
         info={t('filters.notify.breakInfo')}
         error={errors.breakSeconds}
-        note={lists ? t('filters.notify.breakLists') : undefined}
+        note={breakNotes.length > 0 ? breakNotes.join(' ') : undefined}
       >
         {(ids) => (
           // Presets, the camera's default first, so the empty value reads whole.

@@ -250,7 +250,7 @@ public sealed class NoticeTextsTests
         }
 
         Assert.Equal(Opens, NoticeTexts.For(Bullseye.Control.Domain.Alerts.AlertRule.TriggerPrefix + "r1", Detection(ruled), EventPhase.Updated, "Gate", Utc, ClockFormat.H24, 0).Path);
-        Assert.Equal(Opens, NoticeTexts.ListMatch(NotificationTriggers.ListMatchPrefix + "l1", Detection([]), EventPhase.Started, "Banned", "Gate", Utc, ClockFormat.H24, crop: null).Path);
+        Assert.Equal(Opens, NoticeTexts.ListMatch(NotificationTriggers.ListMatchPrefix + "l1", Detection([]), EventPhase.Started, "Banned", "Gate", Utc, ClockFormat.H24, null, crop: null).Path);
         Assert.Equal("#/events?event=a%2Fb", NoticeTexts.EventPath("a/b"));
         Assert.Equal("#/devices/gate", NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0).Path);
     }

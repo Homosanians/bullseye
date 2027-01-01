@@ -299,77 +299,84 @@ public static class NoticeTexts
     }
 
     /// <summary>
-    /// The notice of a list match: "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body. A match
-    /// whose reads have no text names its identity ("Person A on Staff"), and its body ends in the method, its number
-    /// as a whole percent, rounded down, and its word ("face 82%, likely"; a plate's "82% sure", both by WholePercent); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
-    /// session (the read's route checks recordings on the camera), never the picture itself.
+    /// The notice of a list match: "Person A on Staff", "Mum's car on Family", with the camera, the time and how the match was known in the
+    /// body (<see cref="HowKnown"/>). A read of something with no name is told by its text ("QX7KZ93 on Banned"), one with neither says "A match
+    /// on Banned". Its picture is the read's crop, an address the device fetches with the user's session (the read's route checks recordings on
+    /// the camera), never the picture itself.
     /// </summary>
+    /// <param name="knownName">The name the module knows what matched by, for a read that carries none; null for none.</param>
     /// <param name="crop">The crop's address relative to the app; null for none.</param>
-    public static Notice ListMatch(string trigger, BoxEvent e, EventPhase phase, string listName, string cameraName, TimeZoneInfo zone, ClockFormat clock, string? crop)
+    public static Notice ListMatch(string trigger, BoxEvent e, EventPhase phase, string listName, string cameraName, TimeZoneInfo zone, ClockFormat clock, string? knownName, string? crop)
     {
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(listName);
         ArgumentNullException.ThrowIfNull(cameraName);
         ArgumentNullException.ThrowIfNull(zone);
-        string? name = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.NameKey) is { Length: > 0 } named ? named : null;
-        string text = e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.TextData) is { Length: > 0 } read ? read : name ?? "A match";
-        bool known = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence);
-        string sure;
-        if (e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.MethodKey) is { Length: > 0 } method)
-        {
-            // An identity claim (the fusion rule): its method, its number and its word; never a number without its word.
-            string? word = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 } said ? said : null;
-            sure = known && word is not null
-                ? $", {method} {Domain.Localization.WholePercent.Of(confidence)}, {word}"
-                : $", {method}";
-        }
-        else
-        {
-            sure = known ? $", {Domain.Localization.WholePercent.Of(confidence)} sure" : string.Empty;
-        }
-
-        return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{text} on {listName}", $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{sure}.",
-            EventPath(e.Id), e.StartUtc)
+        string? name = NameIn(e, knownName);
+        return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{name ?? TextIn(e) ?? "A match"} on {listName}",
+            $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{HowKnown(e, name)}.", EventPath(e.Id), e.StartUtc)
         {
             Image = crop,
         };
     }
 
     /// <summary>
-    /// The notice of a filter that holds a face condition. To a recipient who may see the face
-    /// (<paramref name="mayReadFace"/>: the faces access and the camera's recordings), a face that named someone is "Person A, Door" with the
-    /// time, the method, its whole percent and its word, and its crop; a face that named no one "Unknown face, Door". To anyone else, and for
-    /// any event that is no face, the filter's name and the camera, never a name nor a face's picture.
+    /// The notice of a filter that asks who or what was seen. To a recipient who may read that module's reads on the camera
+    /// (<paramref name="mayRead"/>), a read that named someone is "Person A, Door" or "Mum's car, Door" with the time and how it was known
+    /// (<see cref="HowKnown"/>), and its crop; one of something with no name is told by its text; a face that named no one is "Unknown face,
+    /// Door". To anyone else, and for any event that is no such read, the filter's name and the camera, never a name, a text nor a picture.
     /// </summary>
-    /// <param name="crop">The face's crop address, relative to the app; given to a recipient who may see the face only.</param>
-    public static Notice FaceFilter(Notice notice, BoxEvent e, string filterName, string cameraName, TimeZoneInfo zone, ClockFormat clock, bool mayReadFace, string? crop)
+    /// <param name="knownName">The name the module knows what was read by, for a read that carries none; null for none.</param>
+    /// <param name="crop">The read's crop address, relative to the app; given to a recipient who may see it only.</param>
+    public static Notice WhoWasSeen(Notice notice, BoxEvent e, string filterName, string cameraName, TimeZoneInfo zone, ClockFormat clock, bool mayRead, string? knownName, string? crop)
     {
         ArgumentNullException.ThrowIfNull(notice);
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(filterName);
         ArgumentNullException.ThrowIfNull(cameraName);
         string at = Clock(e.StartUtc, zone, clock);
-        bool named = e.Data.GetValueOrDefault(Domain.Filters.IdentityMatchCondition.DataKey) is { Length: > 0 }
-            && e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 };
-        bool unknown = e.Data.GetValueOrDefault(Domain.Filters.UnknownFaceCondition.DataKey) == "true";
-        if (mayReadFace && named && e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.NameKey) is { Length: > 0 } name)
+        if (mayRead && Domain.Filters.IdentityMatchCondition.NamedBy(e.Data).Count > 0)
         {
-            string word = e.Data[Domain.Filters.ListMatchCondition.WordKey];
-            string method = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.MethodKey) is { Length: > 0 } how ? how : "face";
-            string sure = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
-                ? $", {method} {Domain.Localization.WholePercent.Of(confidence)}, {word}"
-                : $", {method}, {word}";
-            return notice with { Title = $"{name}, {cameraName}", Body = $"At {at}{sure}.", Image = crop };
+            string? name = NameIn(e, knownName);
+            if ((name ?? TextIn(e)) is { } who)
+            {
+                return notice with { Title = $"{who}, {cameraName}", Body = $"At {at}{HowKnown(e, name)}.", Image = crop };
+            }
         }
 
-        if (mayReadFace && unknown)
+        if (mayRead && e.Data.GetValueOrDefault(Domain.Filters.UnknownFaceCondition.DataKey) == "true")
         {
             return notice with { Title = $"Unknown face, {cameraName}", Body = $"At {at}.", Image = crop };
         }
 
         return notice with { Title = filterName, Body = cameraName.Length > 0 ? $"{cameraName}, {at}." : $"At {at}.", Image = null };
     }
+
+    /// <summary>
+    /// How a read knew what it names, as the end of a notice's body: the read's text when a name stands in its place, then the method, its number
+    /// as a whole percent, rounded down, and its word ("face 82%, likely"), or a text's "82% sure" (both by WholePercent); never a method's
+    /// number without its word.
+    /// </summary>
+    private static string HowKnown(BoxEvent e, string? name)
+    {
+        string? percent = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
+            ? Domain.Localization.WholePercent.Of(confidence)
+            : null;
+        string text = name is not null && TextIn(e) is { } read ? $", {read}" : string.Empty;
+        if (Said(e, Domain.Filters.ListMatchCondition.MethodKey) is { } method)
+        {
+            return percent is not null && Said(e, Domain.Filters.ListMatchCondition.WordKey) is { } word ? $"{text}, {method} {percent}, {word}" : $"{text}, {method}";
+        }
+
+        return percent is not null ? $"{text}, {percent} sure" : text;
+    }
+
+    private static string? NameIn(BoxEvent e, string? knownName) => Said(e, Domain.Filters.ListMatchCondition.NameKey) ?? knownName;
+
+    private static string? TextIn(BoxEvent e) => Said(e, Tier2.EnrichmentIngest.TextData);
+
+    private static string? Said(BoxEvent e, string key) => e.Data.GetValueOrDefault(key) is { Length: > 0 } said ? said : null;
 
     /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>
     public static Notice WithFolded(Notice notice, int folded)

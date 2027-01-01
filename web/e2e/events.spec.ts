@@ -127,7 +127,10 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
       .getByRole('menu', { name: 'Saved filters' })
       .getByRole('menuitemradio')
       .allTextContents();
-    await page.getByRole('button', { name: /^Saved filter/ }).click();
+    // A phone's menu is a sheet over its button.
+    if (layout === 'narrow') await page.keyboard.press('Escape');
+    else await page.getByRole('button', { name: /^Saved filter/ }).click();
+    await expect(page.getByRole('menu', { name: 'Saved filters' })).toHaveCount(0);
     return [...segments, ...saved.filter((name) => name !== 'None')];
   }
 }
