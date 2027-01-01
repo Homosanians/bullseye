@@ -8,6 +8,7 @@ using Bullseye.Control.Host.Integration;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
 namespace Bullseye.Control.Host.Modules.Added;
@@ -63,7 +64,7 @@ internal sealed class ModuleChannel(
         (int code, string reason) = await ProgramLine.ServeAsync(
             socket,
             line => TellAsync(line, watch, source),
-            () => watch.Reason is { } why ? (VideoRelay.SessionEndedCode, why) : replaced.IsCancellationRequested ? (ReplacedCode, "replaced") : null,
+            Why,
             error =>
             {
                 if (guard.FirstInWindow("channel failed", source, out int others))
@@ -88,6 +89,24 @@ internal sealed class ModuleChannel(
         }
 
         ControlLog.ModuleChannelEnded(_logger, source, reason.Length > 0 ? reason : "closed", code);
+
+        (int, string)? Why()
+        {
+            if (watch.Reason is null && replaced.IsCancellationRequested)
+            {
+                // The key may have ended first, while this one stood in a message and did not look: another program with the new key is there then.
+                try
+                {
+                    watch.Look();
+                }
+                catch (Exception error) when (error is SqliteException or InvalidOperationException or ObjectDisposedException)
+                {
+                    // It could not be asked just now, so what is known is told.
+                }
+            }
+
+            return watch.Reason is { } why ? (VideoRelay.SessionEndedCode, why) : replaced.IsCancellationRequested ? (ReplacedCode, "replaced") : null;
+        }
     }
 
     private async Task TellAsync(ProgramLine line, ModuleWatch watch, string source)
