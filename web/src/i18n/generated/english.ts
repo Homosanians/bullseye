@@ -1350,6 +1350,8 @@ export const english = {
       deleted: 'Deleted cameras',
     },
     cases: {
+      clipNotRemoved: 'The clip from {camera} at {time} was not removed. {reason}',
+      notDeleted: 'The case was not deleted. {reason}',
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
       viewList: 'List',
