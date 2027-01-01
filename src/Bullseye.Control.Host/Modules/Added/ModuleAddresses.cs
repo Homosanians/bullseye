@@ -1,14 +1,12 @@
-using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Domain.Modules.Added;
+using System.Net.WebSockets;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Integration;
-using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Modules.Added;
 
 /// <summary>
-/// The addresses for added modules alone, <c>api/integration/preview/module</c>: a module says here what it is and asks where it stands. They may
-/// still change, so they are not in <c>v1</c> and have a document of their own. Both are open to a module that may do nothing yet or now, or its
+/// The addresses for added modules alone, <c>api/integration/preview/module</c>: a module says here what it is, asks where it stands and hears when that changes. They may
+/// still change, so they are not in <c>v1</c> and have a document of their own. All are open to a module that may do nothing yet or now, or its
 /// program would never learn why. Nothing here makes a module or allows one.
 /// </summary>
 public static class ModuleAddresses
@@ -33,6 +31,16 @@ public static class ModuleAddresses
             .WithDescription("Where the module stands: whether it may do anything now, what it was given and what is still asked.")
             .Produces<ModuleState>()
             .ForModules(null, always: true);
+        api.MapGet("channel", OpenChannelAsync)
+            .WithDescription("A WebSocket the module keeps open. It sends where the module stands, then the same whenever it changes, and every 30 seconds that it is alive. Each message is a `ModuleChannelMessage`. A module has one channel, and is connected while it is open. It closes with 4401 when the key is no good any more: the reason is key_ended or removed. It closes with 4409, replaced, when the module opened another one: do not come straight back then, or two copies of the program take it from each other for ever. After any other close open it again.")
+            .Produces(StatusCodes.Status101SwitchingProtocols)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ForModules(null, always: true);
+
+        // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. In no document: OpenAPI has no CONNECT.
+        api.MapMethods("channel", ["CONNECT"], OpenChannelAsync)
+            .ForModules(null, always: true)
+            .ExcludeFromDescription();
     }
 
     private static async Task<IResult> SendManifestAsync(HttpContext context, AddedModules modules)
@@ -63,33 +71,19 @@ public static class ModuleAddresses
         };
     }
 
-    private static IResult Stand(HttpContext context)
-    {
-        IServiceProvider services = context.RequestServices;
-        ProgramCaller program = context.Program()!;
-        return services.GetRequiredService<AddedModules>().Look(program.Id) is { Module.Stage: ModuleStage.Live } look
-            ? Results.Ok(StateOf(look, services.GetRequiredService<CameraStore>(), services.GetRequiredService<Func<ProgramLimits>>()()))
-            : TokenGate.RefuseGone(context);
-    }
+    private static IResult Stand(HttpContext context) =>
+        context.RequestServices.GetRequiredService<ModuleStates>().Of(context.Program()!.Id) is { } state ? Results.Ok(state) : TokenGate.RefuseGone(context);
 
-    /// <summary>What a module is told of itself. It holds nothing of other modules, of people, or of a camera that it was not given.</summary>
-    private static ModuleState StateOf(ModuleLook look, CameraStore cameras, ProgramLimits limits)
+    private static async Task<IResult> OpenChannelAsync(HttpContext context, ModuleChannel channel, [FromKeyedServices(ModuleChannel.PingKey)] StreamPing ping, IHostApplicationLifetime lifetime)
     {
-        AddedModule module = look.Module;
-        TokenRights rights = module.Allowed ? module.Rights : TokenRights.None;
-        IReadOnlyList<string> waiting = ModuleRightRules.NamesOf((module.Asked?.Rights ?? TokenRights.None) & ~rights);
-        bool isRefused = module.Allowed && module.RefusedRevision == module.Revision;
-        return new ModuleState(
-            ModuleStatuses.NameOf(ModuleStatuses.Of(module, look.DeveloperMode, look.Mistakes.Count > 0, isConnected: false)),
-            ModuleRefusals.StandingOf(look.DeveloperMode, module.Allowed, module.On),
-            ModuleRightRules.NamesOf(rights),
-            isRefused ? [] : waiting,
-            isRefused ? waiting : [],
-            module.Allowed ? [.. cameras.List().Where(camera => module.Cameras?.Contains(camera.Id) != false).Select(camera => new ModuleCamera(camera.Id, camera.Name))] : [],
-            new ModuleLimitsModel(limits.RequestsPerMinute),
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
+        }
 
-            // No address takes an event of a module yet.
-            [],
-            [.. look.Mistakes.Select(mistake => new ModuleProblem(mistake.Path, mistake.Message))]);
+        using ModuleWatch watch = context.WatchModule();
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(ping.ToAcceptContext()).ConfigureAwait(false);
+        await channel.ServeAsync(socket, watch, context.RequestAborted, lifetime.ApplicationStopping).ConfigureAwait(false);
+        return Results.Empty;
     }
 }

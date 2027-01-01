@@ -69,6 +69,15 @@ public static class TokenGate
             : new ModuleEventsWatch(services.GetRequiredService<AddedModuleStore>(), accounts, who.Key, time);
     }
 
+    /// <summary>A watch over the key the request's module sent, for as long as its channel is open.</summary>
+    internal static ModuleWatch WatchModule(this HttpContext context)
+    {
+        LetInProgram who = Who(context);
+        IServiceProvider services = context.RequestServices;
+        return new ModuleWatch(
+            services.GetRequiredService<AddedModuleStore>(), services.GetRequiredService<AccountStore>(), who.Program.Module!.Number, who.Key, services.GetRequiredService<TimeProvider>());
+    }
+
     /// <summary>
     /// Marks a route of the app a token may call as well. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without
     /// it, or with an action no token may do, no token is taken after all.

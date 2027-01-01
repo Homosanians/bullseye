@@ -38,10 +38,11 @@ public enum ModuleStatus
 public static class ModuleStatuses
 {
     /// <summary>
-    /// What is first of all that is so of the module: what keeps it from doing anything, then what is wrong, then what is asked. Whether its
-    /// program is connected, sends too much or needs another key is not in the record.
+    /// What is first of all that is so of the module: what keeps it from doing anything, then what is wrong, then what is asked, and
+    /// last whether its program is connected. That it sends too much or needs another key is not in the record.
     /// </summary>
     /// <param name="hasMistakes">Whether the last manifest its program sent had mistakes, or was another module's.</param>
+    /// <param name="isConnected">Whether its channel is open.</param>
     public static ModuleStatus Of(AddedModule module, bool developerMode, bool hasMistakes, bool isConnected)
     {
         ArgumentNullException.ThrowIfNull(module);
@@ -51,6 +52,7 @@ public static class ModuleStatuses
             : module is { Allowed: false, Asked: null } ? ModuleStatus.Waiting
             : !module.Allowed ? ModuleStatus.Asking
             : module.Asked is not null && module.RefusedRevision != module.Revision ? ModuleStatus.AskingMore
+            : isConnected ? ModuleStatus.Connected
             : ModuleStatus.NotConnected;
     }
 

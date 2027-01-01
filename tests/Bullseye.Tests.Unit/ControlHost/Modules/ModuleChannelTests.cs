@@ -51,9 +51,7 @@ public sealed class ModuleChannelTests
         world.Modules.SetCameras(number, null);
         Assert.Equal(["Camera 1", "Camera 2"], Cameras(await NextStateAsync(channel)));
 
-        // What the cameras are called and how many there are changes the state, and not the module.
-        world.World.Host.Services.GetRequiredService<CameraStore>().Rename(IntegrationWorld.Two, "Pantry");
-        Assert.Equal(["Camera 1", "Pantry"], Cameras(await NextStateAsync(channel)));
+        // How many cameras there are changes the state, and not the module.
         world.World.AddCamera("cam-3", "Dune");
         Assert.Equal(3, Cameras(await NextStateAsync(channel)).Length);
 
@@ -66,6 +64,11 @@ public sealed class ModuleChannelTests
         Assert.Equal(["version"], Paths(await NextStateAsync(channel), "problems"));
         await SendAsync(program, Text("\"send_events\", \"read\""));
         Assert.Equal(("connected", null), Standing(await NextStateAsync(channel)));
+
+        // No one tells of a new name. It is found with the next sign of life.
+        world.World.Host.Services.GetRequiredService<CameraStore>().Rename(IntegrationWorld.Two, "Pantry");
+        world.World.Host.Time.Advance(ModuleChannel.AliveEvery);
+        Assert.Equal(["Camera 1", "Dune", "Pantry"], Cameras(await NextStateAsync(channel)));
 
         static string[] Cameras(JsonElement state) => [.. state.GetProperty("cameras").EnumerateArray().Select(camera => camera.GetProperty("name").GetString()!).Order(StringComparer.Ordinal)];
     }
@@ -184,6 +187,20 @@ public sealed class ModuleChannelTests
         }
 
         Assert.Equal((4401, reason), await channel.ClosedAsync());
+    }
+
+    [Fact]
+    public async Task A_key_that_ended_while_the_channel_was_opened_is_told_nothing_more()
+    {
+        await using ModuleWorld world = await ModuleWorld.StartAsync();
+        (long number, HttpClient program) = await world.AllowedAsync();
+        world.Store.NewKey(number, world.World.Admin);
+        var socket = new BlockingSocket();
+
+        await using Served served = Serve(world, number, program, socket);
+
+        Assert.Equal((4401, "key_ended"), await socket.ClosedAsync());
+        Assert.Equal(0, socket.Unread);
     }
 
     [Fact]

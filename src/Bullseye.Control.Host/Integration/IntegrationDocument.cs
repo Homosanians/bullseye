@@ -53,13 +53,18 @@ internal static class IntegrationDocument
     public static void DescribePreview(OpenApiOptions openApi)
     {
         DescribeRoutes(openApi, ModuleAddresses.DocumentName, "With 400 and 409: what is wrong with the manifest, field by field.");
-        openApi.AddDocumentTransformer((document, _, _) =>
+        openApi.AddDocumentTransformer(async (document, context, cancellation) =>
         {
             document.Info.Title = "Bullseye API for modules";
             document.Info.Version = "preview";
             document.Info.Description = "What a module that is not part of Bullseye sends and asks with its key. These addresses may still change. With the rights it was given, a module also reads the API for programs.";
             OpenWith(document, KeyScheme, "The module's key, made by an administrator.");
-            return Task.CompletedTask;
+
+            // No route answers it: it comes over the channel. Its state is the one the routes answer.
+            OpenApiSchema message = await context.GetOrCreateSchemaAsync(typeof(ModuleChannelMessage), null, cancellation).ConfigureAwait(false);
+            message.Description = "A message of the channel. Its type is state or alive; pass over any other. Only a state has the state.";
+            message.Properties!["state"] = new OpenApiSchemaReference(nameof(ModuleState), document);
+            document.AddComponent(nameof(ModuleChannelMessage), message);
         });
     }
 

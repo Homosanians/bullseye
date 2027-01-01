@@ -659,6 +659,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A program's stream of events was closed: the events could not be read ({Error})")]
     public static partial void ProgramStreamFailed(ILogger logger, string error);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The added module {Source} opened its channel")]
+    public static partial void ModuleChannelOpened(ILogger logger, string source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The channel of the added module {Source} was closed: where the module stands could not be read ({Error})")]
+    public static partial void ModuleChannelFailed(ILogger logger, string source, string error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The channel of the added module {Source} ended: {End}, close code {Code}")]
+    public static partial void ModuleChannelEnded(ILogger logger, string source, string end, int code);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "An event stream ended: {End}, close code {Code}")]
     public static partial void EventStreamEnded(ILogger logger, string end, int code);
 
