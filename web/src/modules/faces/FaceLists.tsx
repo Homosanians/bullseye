@@ -9,6 +9,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { KIND_ICONS } from '../../events/EventGlyph';
@@ -86,22 +87,24 @@ function AddPersonDialog({
           void add();
         }}
       >
-        {people === null ? (
-          <SkeletonGroup label={t('faces.person')}>
-            <Skeleton width="60%" />
-          </SkeletonGroup>
-        ) : people.length === 0 ? (
-          <p className={pageStyles.hint}>{t('faces.noOneToAdd')}</p>
-        ) : (
-          <Select
-            label={t('faces.person')}
-            options={people.map((one) => ({ value: one.id, label: one.name }))}
-            value={picked}
-            onChange={(event) => {
-              setPicked(event.target.value);
-            }}
-          />
-        )}
+        <SavingFields busy={busy}>
+          {people === null ? (
+            <SkeletonGroup label={t('faces.person')}>
+              <Skeleton width="60%" />
+            </SkeletonGroup>
+          ) : people.length === 0 ? (
+            <p className={pageStyles.hint}>{t('faces.noOneToAdd')}</p>
+          ) : (
+            <Select
+              label={t('faces.person')}
+              options={people.map((one) => ({ value: one.id, label: one.name }))}
+              value={picked}
+              onChange={(event) => {
+                setPicked(event.target.value);
+              }}
+            />
+          )}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -172,15 +175,17 @@ function BreakDialog({
         }}
       >
         <p className={pageStyles.hint}>{t('faces.breakHint')}</p>
-        <DurationField
-          label={t('faces.breakField')}
-          seconds={seconds}
-          onChange={setSeconds}
-          min={0}
-          max={MAX_BREAK_SECONDS}
-          emptyMeans={t('faces.breakEmpty')}
-          invalid={invalid}
-        />
+        <SavingFields busy={busy}>
+          <DurationField
+            label={t('faces.breakField')}
+            seconds={seconds}
+            onChange={setSeconds}
+            min={0}
+            max={MAX_BREAK_SECONDS}
+            emptyMeans={t('faces.breakEmpty')}
+            invalid={invalid}
+          />
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

@@ -41,6 +41,7 @@ import { Select } from '../components/Select';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Status } from '../components/Status';
 import { Group, Groups } from '../components/Grouping';
+import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import inputStyles from '../components/TextInput.module.css';
 import { codecWords } from '../video/codecs';
@@ -789,6 +790,8 @@ function FindStep({
   const noneByMulticast = discovered?.length === 0;
   const networkShown = networkOpen || noneByMulticast || discovery.status === 'off';
   const busy = scan.status === 'running' || scan.status === 'starting';
+  /** The next step comes with the answer: what is ticked or typed here meanwhile would go with this one. */
+  const asking = probing || checking !== null;
   const picked = cameras?.filter((one) => ticked.has(one.id)) ?? [];
   const pickedCount = picked.length;
   // The name each ticked camera is stored under: what was typed, else the suggestion, which tells
@@ -959,35 +962,38 @@ function FindStep({
         {cameras && cameras.length > 0 && (
           <>
             <div className={styles.selectAll}>
-              <Checkbox
-                label="Select all"
-                checked={pickedCount === cameras.length}
-                indeterminate={pickedCount > 0 && pickedCount < cameras.length}
-                disabled={checking !== null}
-                onChange={(event) => {
-                  setTicked(
-                    event.target.checked ? new Set(cameras.map((one) => one.id)) : new Set(),
-                  );
-                }}
-              />
+              <SavingFields busy={asking}>
+                <Checkbox
+                  label="Select all"
+                  checked={pickedCount === cameras.length}
+                  indeterminate={pickedCount > 0 && pickedCount < cameras.length}
+                  onChange={(event) => {
+                    setTicked(
+                      event.target.checked ? new Set(cameras.map((one) => one.id)) : new Set(),
+                    );
+                  }}
+                />
+              </SavingFields>
             </div>
             <ul ref={list} className={adoptStyles.cameraList} aria-label="Cameras found">
               {cameras.map((camera) => (
                 <li key={camera.id} className={adoptStyles.cameraItem}>
-                  <Checkbox
-                    label={<span className="sr-only">Select {camera.name}</span>}
-                    checked={ticked.has(camera.id)}
-                    disabled={checking !== null}
-                    onChange={(event) => {
-                      setTicked((was) => {
-                        const next = new Set(was);
-                        if (event.target.checked) next.add(camera.id);
-                        else next.delete(camera.id);
-                        return next;
-                      });
-                    }}
-                  />
+                  <SavingFields busy={asking}>
+                    <Checkbox
+                      label={<span className="sr-only">Select {camera.name}</span>}
+                      checked={ticked.has(camera.id)}
+                      onChange={(event) => {
+                        setTicked((was) => {
+                          const next = new Set(was);
+                          if (event.target.checked) next.add(camera.id);
+                          else next.delete(camera.id);
+                          return next;
+                        });
+                      }}
+                    />
+                  </SavingFields>
                   {/* The wait of a certificate's check is on the row it started from (README rule 24). */}
+                  {/* eslint-disable-next-line bullseye/saving-fields -- Only the ranges to scan stay open, and they stay in their field. */}
                   <Button
                     variant="text"
                     className={adoptStyles.cameraRow}
@@ -1007,18 +1013,20 @@ function FindStep({
                   </Button>
                   {ticked.has(camera.id) && (
                     <div className={adoptStyles.cameraItemName}>
-                      <TextInput
-                        label={`Name for ${camera.name}`}
-                        hideLabel
-                        name={`camera-name-${camera.id}`}
-                        autoComplete="off"
-                        {...MACHINE_TEXT}
-                        value={nameOf(camera.id)}
-                        error={nameProblems.get(camera.id) ?? undefined}
-                        onChange={(event) => {
-                          setTyped((was) => ({ ...was, [camera.id]: event.target.value }));
-                        }}
-                      />
+                      <SavingFields busy={asking}>
+                        <TextInput
+                          label={`Name for ${camera.name}`}
+                          hideLabel
+                          name={`camera-name-${camera.id}`}
+                          autoComplete="off"
+                          {...MACHINE_TEXT}
+                          value={nameOf(camera.id)}
+                          error={nameProblems.get(camera.id) ?? undefined}
+                          onChange={(event) => {
+                            setTyped((was) => ({ ...was, [camera.id]: event.target.value }));
+                          }}
+                        />
+                      </SavingFields>
                     </div>
                   )}
                 </li>
@@ -1029,7 +1037,7 @@ function FindStep({
                 <Button
                   variant="primary"
                   block
-                  disabled={checking !== null || namesWrong}
+                  disabled={asking || namesWrong}
                   onClick={() => {
                     onMany(
                       picked,
@@ -1049,39 +1057,41 @@ function FindStep({
       {/* The field's label names this part: a "By address" heading over it said it twice. */}
       <section className={styles.wizardSection}>
         <form className={adoptStyles.addByAddress} onSubmit={probe}>
-          <TextInput
-            ref={addressField}
-            label="Add by address"
-            labelAfter={
-              <InfoTip about="the camera address" placement="bottom" align="start">
-                A port may be given here or as address:port. Without one, the usual ONVIF ports are
-                tried.
-              </InfoTip>
-            }
-            name="camera-address"
-            className={adoptStyles.addressField}
-            placeholder="IP address or host name"
-            autoComplete="off"
-            {...MACHINE_TEXT}
-            value={address}
-            onChange={(event) => {
-              setAddress(event.target.value);
-            }}
-          />
-          <TextInput
-            label="Port (optional)"
-            name="camera-port"
-            className={adoptStyles.portField}
-            inputMode="numeric"
-            autoComplete="off"
-            {...MACHINE_TEXT}
-            value={port}
-            error={portError ?? undefined}
-            onChange={(event) => {
-              setPort(event.target.value);
-              setPortError(null);
-            }}
-          />
+          <SavingFields busy={asking}>
+            <TextInput
+              ref={addressField}
+              label="Add by address"
+              labelAfter={
+                <InfoTip about="the camera address" placement="bottom" align="start">
+                  A port may be given here or as address:port. Without one, the usual ONVIF ports
+                  are tried.
+                </InfoTip>
+              }
+              name="camera-address"
+              className={adoptStyles.addressField}
+              placeholder="IP address or host name"
+              autoComplete="off"
+              {...MACHINE_TEXT}
+              value={address}
+              onChange={(event) => {
+                setAddress(event.target.value);
+              }}
+            />
+            <TextInput
+              label="Port (optional)"
+              name="camera-port"
+              className={adoptStyles.portField}
+              inputMode="numeric"
+              autoComplete="off"
+              {...MACHINE_TEXT}
+              value={port}
+              error={portError ?? undefined}
+              onChange={(event) => {
+                setPort(event.target.value);
+                setPortError(null);
+              }}
+            />
+          </SavingFields>
           <Button
             type="submit"
             className={adoptStyles.findButton}
@@ -1272,48 +1282,50 @@ function LoginStep({
           <p className={`${adoptStyles.wizardText} ${adoptStyles.textSm}`}>
             Enter the ONVIF credential of the camera to complete the adoption.
           </p>
-          <TextInput
-            label="Username"
-            name="onvif-user"
-            autoComplete="off"
-            {...MACHINE_TEXT}
-            invalid={refused}
-            aria-describedby={refused ? alertId : undefined}
-            value={username}
-            onChange={(event) => {
-              setUsername(event.target.value);
-            }}
-          />
-          {/* The password and its note are one group. */}
-          <Group>
+          <SavingFields busy={pending}>
             <TextInput
-              ref={passwordField}
-              label="Password"
-              name="onvif-password"
-              type={revealed ? 'text' : 'password'}
-              autoComplete="new-password"
+              label="Username"
+              name="onvif-user"
+              autoComplete="off"
               {...MACHINE_TEXT}
               invalid={refused}
-              aria-describedby={describedBy}
+              aria-describedby={refused ? alertId : undefined}
+              value={username}
               onChange={(event) => {
-                setHasPassword(event.target.value !== '');
+                setUsername(event.target.value);
               }}
-              trailing={
-                <button
-                  type="button"
-                  className={inputStyles.adornment}
-                  aria-label="Show password"
-                  aria-pressed={revealed}
-                  onClick={() => {
-                    setRevealed((shown) => !shown);
-                  }}
-                >
-                  <Icon icon={revealed ? Eye : EyeOff} />
-                </button>
-              }
             />
-            {emptied && <PasswordGone id={emptiedId} />}
-          </Group>
+            {/* The password and its note are one group. */}
+            <Group>
+              <TextInput
+                ref={passwordField}
+                label="Password"
+                name="onvif-password"
+                type={revealed ? 'text' : 'password'}
+                autoComplete="new-password"
+                {...MACHINE_TEXT}
+                invalid={refused}
+                aria-describedby={describedBy}
+                onChange={(event) => {
+                  setHasPassword(event.target.value !== '');
+                }}
+                trailing={
+                  <button
+                    type="button"
+                    className={inputStyles.adornment}
+                    aria-label="Show password"
+                    aria-pressed={revealed}
+                    onClick={() => {
+                      setRevealed((shown) => !shown);
+                    }}
+                  >
+                    <Icon icon={revealed ? Eye : EyeOff} />
+                  </button>
+                }
+              />
+              {emptied && <PasswordGone id={emptiedId} />}
+            </Group>
+          </SavingFields>
         </Groups>
         {failure && <AdoptProblem id={alertId} message={failure} />}
         <ModalActions>
@@ -1380,24 +1392,26 @@ function RolesStep({
             </li>
           ))}
         </ul>
-        <Groups>
-          <Select
-            label="Main stream"
-            options={options}
-            value={main}
-            onChange={(event) => {
-              setMain(event.target.value);
-            }}
-          />
-          <Select
-            label="Sub stream"
-            options={options}
-            value={sub}
-            onChange={(event) => {
-              setSub(event.target.value);
-            }}
-          />
-        </Groups>
+        <SavingFields busy={pending}>
+          <Groups>
+            <Select
+              label="Main stream"
+              options={options}
+              value={main}
+              onChange={(event) => {
+                setMain(event.target.value);
+              }}
+            />
+            <Select
+              label="Sub stream"
+              options={options}
+              value={sub}
+              onChange={(event) => {
+                setSub(event.target.value);
+              }}
+            />
+          </Groups>
+        </SavingFields>
         {failure && <Problem message={failure} />}
         <ModalActions>
           {onBack && (
@@ -1408,7 +1422,7 @@ function RolesStep({
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" block type="submit" disabled={pending}>
+          <Button variant="primary" block type="submit" waiting={pending}>
             Continue
           </Button>
         </ModalActions>
@@ -1683,20 +1697,21 @@ function TestStep({
             />
           )}
         </Group>
-        <TextInput
-          ref={nameField}
-          label="Name"
-          name="camera-name"
-          autoComplete="off"
-          {...MACHINE_TEXT}
-          value={name}
-          error={nameError ?? undefined}
-          onChange={(event) => {
-            nameTouched.current = true;
-            setName(event.target.value);
-          }}
-        />
-
+        <SavingFields busy={pending}>
+          <TextInput
+            ref={nameField}
+            label="Name"
+            name="camera-name"
+            autoComplete="off"
+            {...MACHINE_TEXT}
+            value={name}
+            error={nameError ?? undefined}
+            onChange={(event) => {
+              nameTouched.current = true;
+              setName(event.target.value);
+            }}
+          />
+        </SavingFields>
         {failure && <Problem ref={alert} message={failure} />}
       </Groups>
       <div ref={actions}>
@@ -1862,40 +1877,42 @@ function ManualStep({
           For a camera without usable ONVIF. Give its RTSP addresses and its login. A login typed
           into a link is taken out of it and kept apart.
         </p>
-        <TextInput
-          ref={nameInput}
-          label="Name"
-          name="camera-name"
-          autoComplete="off"
-          value={form.name}
-          error={errors.name}
-          onChange={(event) => {
-            setField('name', event.target.value);
-          }}
-        />
-        <StreamLoginFields
-          value={form}
-          onChange={setField}
-          errors={errors}
-          mainInput={mainInput}
-          subInput={subInput}
-          userInput={userInput}
-          password={password}
-          passwordGone={emptied}
-          onPasswordInput={() => {
-            setEmptied(false);
-          }}
-          onAddressDone={(field) => {
-            takeLoginOut(field, form);
-          }}
-        />
+        <SavingFields busy={pending}>
+          <TextInput
+            ref={nameInput}
+            label="Name"
+            name="camera-name"
+            autoComplete="off"
+            value={form.name}
+            error={errors.name}
+            onChange={(event) => {
+              setField('name', event.target.value);
+            }}
+          />
+          <StreamLoginFields
+            value={form}
+            onChange={setField}
+            errors={errors}
+            mainInput={mainInput}
+            subInput={subInput}
+            userInput={userInput}
+            password={password}
+            passwordGone={emptied}
+            onPasswordInput={() => {
+              setEmptied(false);
+            }}
+            onAddressDone={(field) => {
+              takeLoginOut(field, form);
+            }}
+          />
+        </SavingFields>
         <Status className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onBack} disabled={pending}>
             Back
           </Button>
-          <Button variant="primary" block type="submit" disabled={pending || !complete}>
+          <Button variant="primary" block type="submit" disabled={!complete} waiting={pending}>
             Continue
           </Button>
         </ModalActions>

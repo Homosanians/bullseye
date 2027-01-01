@@ -42,6 +42,7 @@ import { Select } from '../components/Select';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { useSaveFailures } from '../components/saveFailure';
+import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import { useEditCount } from '../components/useEditCount';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
@@ -1571,28 +1572,30 @@ function SaveAsDialog({
   return (
     <Modal key={place} title="Save as copy" onClose={onCancel} compact>
       <form onSubmit={submit} className={styles.filtersForm}>
-        <TextInput
-          label="Name"
-          value={name}
-          maxLength={FILTER_NAME_MAX}
-          error={errors.get('name')}
-          onChange={(event) => {
-            setName(event.target.value);
-            setErrors(new Map());
-          }}
-        />
-        {admin && (
-          <SegmentedControl<FilterVisibility>
-            label="Who sees it"
-            fill
-            options={[
-              { value: 'private', label: 'Only me' },
-              { value: 'public', label: 'Everyone' },
-            ]}
-            value={visibility}
-            onChange={setVisibility}
+        <SavingFields busy={saving}>
+          <TextInput
+            label="Name"
+            value={name}
+            maxLength={FILTER_NAME_MAX}
+            error={errors.get('name')}
+            onChange={(event) => {
+              setName(event.target.value);
+              setErrors(new Map());
+            }}
           />
-        )}
+          {admin && (
+            <SegmentedControl<FilterVisibility>
+              label="Who sees it"
+              fill
+              options={[
+                { value: 'private', label: 'Only me' },
+                { value: 'public', label: 'Everyone' },
+              ]}
+              value={visibility}
+              onChange={setVisibility}
+            />
+          )}
+        </SavingFields>
         {[...errors]
           .filter(([place]) => place !== 'name')
           .map(([place, message]) => (

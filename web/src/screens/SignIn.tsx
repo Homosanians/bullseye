@@ -12,6 +12,7 @@ import {
   type Session,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { SavingFields } from '../components/SavingFields';
 import { SourceCode } from '../components/SourceCode';
 import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
@@ -182,7 +183,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         {firstRun && <p className={styles.signInHelp}>{t('signIn.createHelp')}</p>}
         <UnprotectedNote />
         <Status className={styles.signInNotice}>{notice}</Status>
-        <fieldset className={styles.signInFields} disabled={pending}>
+        <SavingFields className={styles.signInFields} busy={pending}>
           {firstRun && (
             <>
               <TextInput
@@ -245,7 +246,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           >
             {firstRun ? t('signIn.createSubmit') : t('signIn.submit')}
           </Button>
-        </fieldset>
+        </SavingFields>
         {firstRun && (
           <div data-testid="create-hint">
             <Status className="sr-only">{hint}</Status>

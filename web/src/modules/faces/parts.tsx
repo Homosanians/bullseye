@@ -13,6 +13,7 @@ import { formatPercent } from '../../screens/format';
 import { Button } from '../../components/Button';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../../screens/errors';
 import { StillImage } from '../../search/StillImage';
@@ -289,37 +290,36 @@ export function NameDialog({
           void save();
         }}
       >
-        <TextInput
-          label={t('faces.name')}
-          value={name}
-          // It closes on the answer: it takes nothing that would go with it.
-          readOnly={busy}
-          maxLength={64}
-          placeholder={placeholder}
-          error={error ?? undefined}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        {suggestions.length > 0 && (
-          <div className={styles.suggestions} role="group" aria-label={t('faces.suggestions')}>
-            <span className={styles.meta}>{t('faces.suggestions')}</span>
-            {suggestions.map((suggestion) => (
-              <Button
-                key={suggestion}
-                variant="link"
-                disabled={busy}
-                onClick={() => {
-                  setName(suggestion);
-                  setError(null);
-                }}
-              >
-                {suggestion}
-              </Button>
-            ))}
-          </div>
-        )}
-        {children}
+        <SavingFields busy={busy}>
+          <TextInput
+            label={t('faces.name')}
+            value={name}
+            maxLength={64}
+            placeholder={placeholder}
+            error={error ?? undefined}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          {suggestions.length > 0 && (
+            <div className={styles.suggestions} role="group" aria-label={t('faces.suggestions')}>
+              <span className={styles.meta}>{t('faces.suggestions')}</span>
+              {suggestions.map((suggestion) => (
+                <Button
+                  key={suggestion}
+                  variant="link"
+                  onClick={() => {
+                    setName(suggestion);
+                    setError(null);
+                  }}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </div>
+          )}
+          {children}
+        </SavingFields>
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

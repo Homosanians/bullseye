@@ -19,6 +19,7 @@ import { Callout } from '../components/Callout';
 import { changedSince } from '../components/changedSince';
 import { Modal } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
+import { SavingFields } from '../components/SavingFields';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import {
@@ -603,6 +604,7 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
   const reading = load.status === 'loading';
   const footer = buttons ? (
     <>
+      {/* eslint-disable-next-line bullseye/saving-fields -- useStreamEncoder keeps what was typed since. */}
       <Button
         variant="primary"
         disabled={reading || (!tuner.canApply && !tuner.applying)}
@@ -1197,9 +1199,11 @@ export function StreamTuneStep({ owner, roles, onSkip, onDone }: StreamTuneStepP
       </p>
       <CompactRows value>
         <div className={styles.cards}>
-          {tuners.map((tuner) => (
-            <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
-          ))}
+          <SavingFields busy={busy}>
+            {tuners.map((tuner) => (
+              <StreamTuneCard key={tuner.role} tuner={tuner} buttons={false} />
+            ))}
+          </SavingFields>
         </div>
       </CompactRows>
       <div className={styles.actions}>

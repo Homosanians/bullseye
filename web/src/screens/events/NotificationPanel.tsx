@@ -110,7 +110,20 @@ export function NotificationPanel({
   const [editing, setEditing] = useState<Editing>(null);
   const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
   const [cameraBreak, setCameraBreak] = useState<number | null>(null);
-  const breakTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A break that is typed and not sent yet: it goes as the typing stops, or as the panel closes. */
+  const typedBreak = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(
+    null,
+  );
+  /** The saves on their way, one after the other, and what the last answered one stored. */
+  const saves = useRef<{
+    last: Promise<unknown>;
+    count: number;
+    stored: FilterSubscriptionDraft | null;
+  }>({
+    last: Promise.resolve(),
+    count: 0,
+    stored: null,
+  });
   const { subscription, filter } = row;
   const pausedNow = subscription !== null && isPaused(subscription, now);
   const editable = systemTriggerOf(filter) === null;
@@ -136,14 +149,37 @@ export function NotificationPanel({
     );
     return () => {
       live = false;
-      if (breakTimer.current !== null) clearTimeout(breakTimer.current);
     };
   }, [api]);
+  useEffect(
+    () => () => {
+      if (typedBreak.current === null) return;
+      clearTimeout(typedBreak.current.timer);
+      typedBreak.current.send();
+    },
+    [],
+  );
 
-  /** Saves one change; a refusal marks its control and the row shows the subscription as it was. */
+  /**
+   * Saves one change; a refusal marks its control and the row shows the subscription as it was. A
+   * save writes the whole subscription: it waits for the one before it, and builds on what that one stored.
+   */
   const apply = (key: string, label: string, change: Partial<FilterSubscriptionDraft>) => {
     if (subscription === null) return Promise.resolve();
-    return onSave(draftOf(subscription, change)).then(
+    const row = saves.current;
+    const save = row.last
+      .then(async () => {
+        const draft = { ...(row.stored ?? draftOf(subscription, {})), ...change };
+        await onSave(draft);
+        row.stored = draft;
+      })
+      .finally(() => {
+        row.count -= 1;
+        if (row.count === 0) row.stored = null;
+      });
+    row.count += 1;
+    row.last = save.catch(() => undefined);
+    return save.then(
       () => {
         failures.succeed(key);
       },
@@ -312,12 +348,14 @@ export function NotificationPanel({
                       seconds={subscription.breakSeconds ?? cameraBreak}
                       invalid={failures.of('break') !== null}
                       onChange={(seconds) => {
-                        if (breakTimer.current !== null) clearTimeout(breakTimer.current);
-                        breakTimer.current = setTimeout(() => {
+                        if (typedBreak.current !== null) clearTimeout(typedBreak.current.timer);
+                        const send = () => {
+                          typedBreak.current = null;
                           void apply('break', 'At most once every', {
                             breakSeconds: seconds,
                           }).catch(() => undefined);
-                        }, BREAK_SAVE_MS);
+                        };
+                        typedBreak.current = { timer: setTimeout(send, BREAK_SAVE_MS), send };
                       }}
                     />
                     {asksFor('list_match', filter.conditions?.all ?? []) && (
@@ -336,6 +374,7 @@ export function NotificationPanel({
         </ul>
         {subscription !== null && (
           <div className={tab.panelActions}>
+            {/* eslint-disable-next-line bullseye/saving-fields -- Each change saves itself, one save after the other. */}
             <Button
               variant="secondary"
               busy={testing}

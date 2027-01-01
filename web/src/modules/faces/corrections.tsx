@@ -14,6 +14,7 @@ import type { ListMenuOption } from '../../components/ListMenu';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../../screens/useDismiss';
 import { FacePicture, reasonOf } from './parts';
@@ -280,15 +281,17 @@ function NotPersonDialog({
           </span>
         )}
         <p className={pageStyles.hint}>{t('faces.notPersonWhat', { name: person.name })}</p>
-        {matched !== null && (
-          <Checkbox
-            label={t('faces.removeMatchedToo')}
-            checked={removeToo}
-            onChange={(event) => {
-              setRemoveToo(event.target.checked);
-            }}
-          />
-        )}
+        <SavingFields busy={busy}>
+          {matched !== null && (
+            <Checkbox
+              label={t('faces.removeMatchedToo')}
+              checked={removeToo}
+              onChange={(event) => {
+                setRemoveToo(event.target.checked);
+              }}
+            />
+          )}
+        </SavingFields>
         <ModalActions>
           <Button block onClick={onClose}>
             {t('faces.cancel')}

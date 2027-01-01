@@ -343,6 +343,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
   const reading = load.status === 'loading';
   const footer = (
     <>
+      {/* eslint-disable-next-line bullseye/saving-fields -- useAudioEncoder keeps what was chosen since. */}
       <Button
         variant="primary"
         disabled={reading || !hasChange}

@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { Group, Groups } from '../../components/Grouping';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { Status } from '../../components/Status';
 import { Switch } from '../../components/Switch';
 import { describeError } from '../errors';
@@ -155,37 +156,37 @@ export function PtzDirections({ control }: { control: PtzControl }) {
             ))}
           </div>
         </Group>
-        <ul className={styles.ptzAxisList}>
-          {AXIS_SETTINGS.map((setting) => {
-            const axis = axes[setting.path];
-            return (
-              <li key={setting.path} className={styles.ptzAxisRow}>
-                <Switch
-                  label={setting.label}
-                  checked={axis.value}
-                  disabled={pending}
-                  saveFailure={failures.of(setting.path)}
-                  onChange={(next) => {
-                    change(setting.path, next);
-                  }}
-                />
-                <span className={styles.ptzHint}>{setting.hint}</span>
-                {axis.source === 'camera' && (
-                  <Button
-                    variant="link"
-                    disabled={pending}
-                    aria-label={`Use the global value for ${setting.label}`}
-                    onClick={() => {
-                      change(setting.path, 'global');
+        <SavingFields busy={pending}>
+          <ul className={styles.ptzAxisList}>
+            {AXIS_SETTINGS.map((setting) => {
+              const axis = axes[setting.path];
+              return (
+                <li key={setting.path} className={styles.ptzAxisRow}>
+                  <Switch
+                    label={setting.label}
+                    checked={axis.value}
+                    saveFailure={failures.of(setting.path)}
+                    onChange={(next) => {
+                      change(setting.path, next);
                     }}
-                  >
-                    Use the global value
-                  </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  />
+                  <span className={styles.ptzHint}>{setting.hint}</span>
+                  {axis.source === 'camera' && (
+                    <Button
+                      variant="link"
+                      aria-label={`Use the global value for ${setting.label}`}
+                      onClick={() => {
+                        change(setting.path, 'global');
+                      }}
+                    >
+                      Use the global value
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </SavingFields>
         <Status className={styles.ptzResult}>{message}</Status>
         {failures.announcer}
       </Groups>

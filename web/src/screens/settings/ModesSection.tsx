@@ -102,6 +102,7 @@ function ScheduleCard() {
       info={t('modes.scheduleInfo')}
       footer={
         <>
+          {/* eslint-disable-next-line bullseye/saving-fields -- Hours painted since stay, in save. */}
           <Button
             variant="primary"
             disabled={!dirty}

@@ -14,6 +14,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { useSaveFailures } from '../components/saveFailure';
+import { SavingFields } from '../components/SavingFields';
 import { Switch } from '../components/Switch';
 import {
   SWITCH_OVER_DETAIL,
@@ -340,38 +341,39 @@ export function FilterRules({
         note={levelLine(t, urgency, delivery)}
       >
         {(ids) => (
-          <SegmentedControl<NoticeLevel>
-            label={t('urgency.label')}
-            // Off while a rule is written: one press, one rule (no second rule on a double press).
-            options={NOTICE_LEVELS.map((level) => ({
-              value: level,
-              label: levelName(t, level),
-              disabled: busy,
-            }))}
-            value={urgency}
-            saveFailure={refusals.of('urgency')}
-            onChange={(next) => {
-              void run('urgency', t('urgency.label'), setUrgency(next)).then((saved) => {
-                if (saved) ids.closeSheet?.();
-              });
-            }}
-          />
+          <SavingFields busy={busy}>
+            <SegmentedControl<NoticeLevel>
+              label={t('urgency.label')}
+              options={NOTICE_LEVELS.map((level) => ({
+                value: level,
+                label: levelName(t, level),
+              }))}
+              value={urgency}
+              saveFailure={refusals.of('urgency')}
+              onChange={(next) => {
+                void run('urgency', t('urgency.label'), setUrgency(next)).then((saved) => {
+                  if (saved) ids.closeSheet?.();
+                });
+              }}
+            />
+          </SavingFields>
         )}
       </SettingRow>
       <SettingRow label="Keep footage" info={KEEP_INFO}>
         {(ids) => (
-          <Switch
-            id={ids.controlId}
-            label="Keep footage"
-            hideLabel
-            checked={keep !== undefined}
-            disabled={busy}
-            saveFailure={refusals.of('keep')}
-            onChange={(on) => {
-              if (on) void run('keep', t('filterRules.keepFootage'), addKeep);
-              else if (keep) void run('keep', t('filterRules.keepFootage'), remove(keep));
-            }}
-          />
+          <SavingFields busy={busy}>
+            <Switch
+              id={ids.controlId}
+              label="Keep footage"
+              hideLabel
+              checked={keep !== undefined}
+              saveFailure={refusals.of('keep')}
+              onChange={(on) => {
+                if (on) void run('keep', t('filterRules.keepFootage'), addKeep);
+                else if (keep) void run('keep', t('filterRules.keepFootage'), remove(keep));
+              }}
+            />
+          </SavingFields>
         )}
       </SettingRow>
       {(followCamera !== null || (ptzCameras?.length ?? 0) > 0) && (
@@ -385,26 +387,27 @@ export function FilterRules({
           info={t('filterFollow.info')}
         >
           {(ids) => (
-            <Select
-              id={ids.controlId}
-              label={t('filterFollow.label')}
-              hideLabel
-              disabled={busy}
-              saveFailure={refusals.of('follow')}
-              options={followOptions}
-              value={followCamera ?? ''}
-              onChange={(event) => {
-                const next = event.target.value === '' ? null : event.target.value;
-                void run(
-                  'follow',
-                  t('filterFollow.label'),
-                  setFollow(next),
-                  followRuleRefusalWords,
-                ).then((saved) => {
-                  if (saved) ids.closeSheet?.();
-                });
-              }}
-            />
+            <SavingFields busy={busy}>
+              <Select
+                id={ids.controlId}
+                label={t('filterFollow.label')}
+                hideLabel
+                saveFailure={refusals.of('follow')}
+                options={followOptions}
+                value={followCamera ?? ''}
+                onChange={(event) => {
+                  const next = event.target.value === '' ? null : event.target.value;
+                  void run(
+                    'follow',
+                    t('filterFollow.label'),
+                    setFollow(next),
+                    followRuleRefusalWords,
+                  ).then((saved) => {
+                    if (saved) ids.closeSheet?.();
+                  });
+                }}
+              />
+            </SavingFields>
           )}
         </SettingRow>
       )}
@@ -416,33 +419,34 @@ export function FilterRules({
           label="Rules"
         >
           {(ids) => (
-            <Select
-              id={ids.controlId}
-              label="Rules"
-              hideLabel
-              disabled={busy}
-              saveFailure={refusals.of('off')}
-              options={offOptions}
-              value={offValue}
-              onChange={(event) => {
-                const choice = event.target.value;
-                if (choice === 'now') return;
-                void run(
-                  'off',
-                  'The rules',
-                  choice === 'on'
-                    ? turn(true, null)
-                    : turn(
-                        false,
-                        choice === 'off'
-                          ? null
-                          : new Date(Date.now() + Number(choice) * 3_600_000).toISOString(),
-                      ),
-                ).then((saved) => {
-                  if (saved) ids.closeSheet?.();
-                });
-              }}
-            />
+            <SavingFields busy={busy}>
+              <Select
+                id={ids.controlId}
+                label="Rules"
+                hideLabel
+                saveFailure={refusals.of('off')}
+                options={offOptions}
+                value={offValue}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  if (choice === 'now') return;
+                  void run(
+                    'off',
+                    'The rules',
+                    choice === 'on'
+                      ? turn(true, null)
+                      : turn(
+                          false,
+                          choice === 'off'
+                            ? null
+                            : new Date(Date.now() + Number(choice) * 3_600_000).toISOString(),
+                        ),
+                  ).then((saved) => {
+                    if (saved) ids.closeSheet?.();
+                  });
+                }}
+              />
+            </SavingFields>
           )}
         </SettingRow>
       )}

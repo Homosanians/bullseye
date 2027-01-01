@@ -19,6 +19,7 @@ import { Button } from '../../components/Button';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
 import { NameChip } from '../../components/NameChip';
+import { SavingFields } from '../../components/SavingFields';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SidePanel } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
@@ -211,15 +212,16 @@ function SetPasswordDialog({
             They must change this password when they first sign in with it. Pass it on in person,
             not in a message.
           </p>
-          <TextInput
-            ref={field}
-            label="New password"
-            name="new-password"
-            type="password"
-            autoComplete="new-password"
-            error={error}
-            disabled={pending}
-          />
+          <SavingFields busy={pending}>
+            <TextInput
+              ref={field}
+              label="New password"
+              name="new-password"
+              type="password"
+              autoComplete="new-password"
+              error={error}
+            />
+          </SavingFields>
           <ModalActions>
             <Button block onClick={onClose} disabled={pending}>
               Cancel
@@ -496,6 +498,7 @@ export function UserPanel({
         onClose={onClose}
         footer={
           <div className={styles.footer}>
+            {/* eslint-disable-next-line bullseye/saving-fields -- What was changed since stays in the panel: unsentAfter. */}
             <Button variant="text" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
@@ -604,37 +607,40 @@ export function UserPanel({
           {isNew && (
             <div className={styles.group} role="group" aria-label="First sign-in">
               <span className={styles.fieldLabel}>First sign-in</span>
-              <SegmentedControl
-                label="First sign-in"
-                options={[
-                  { value: 'invite', label: 'Send an invite' },
-                  { value: 'password', label: 'Set a first password' },
-                ]}
-                value={how}
-                fill
-                className={styles.touchSeg}
-                onChange={setHow}
-              />
-              {how === 'invite' ? (
-                <p className={styles.levelHelp}>
-                  You get a link to pass on. If the server can send e-mail and you gave an address,
-                  it is sent too. The link works once, until the time shown after you add them.
-                </p>
-              ) : (
-                <>
-                  <TextInput
-                    ref={password}
-                    label="First password"
-                    name="first-password"
-                    type="password"
-                    autoComplete="new-password"
-                    error={failures.password}
-                  />
+              <SavingFields busy={pending}>
+                <SegmentedControl
+                  label="First sign-in"
+                  options={[
+                    { value: 'invite', label: 'Send an invite' },
+                    { value: 'password', label: 'Set a first password' },
+                  ]}
+                  value={how}
+                  fill
+                  className={styles.touchSeg}
+                  onChange={setHow}
+                />
+                {how === 'invite' ? (
                   <p className={styles.levelHelp}>
-                    They must change it the first time they sign in.
+                    You get a link to pass on. If the server can send e-mail and you gave an
+                    address, it is sent too. The link works once, until the time shown after you add
+                    them.
                   </p>
-                </>
-              )}
+                ) : (
+                  <>
+                    <TextInput
+                      ref={password}
+                      label="First password"
+                      name="first-password"
+                      type="password"
+                      autoComplete="new-password"
+                      error={failures.password}
+                    />
+                    <p className={styles.levelHelp}>
+                      They must change it the first time they sign in.
+                    </p>
+                  </>
+                )}
+              </SavingFields>
             </div>
           )}
           <ErrorAlert>{failures.general ?? null}</ErrorAlert>

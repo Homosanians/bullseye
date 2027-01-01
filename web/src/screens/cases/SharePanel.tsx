@@ -9,6 +9,7 @@ import {
 import { StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
+import { SavingFields } from '../../components/SavingFields';
 import { Select } from '../../components/Select';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
@@ -106,23 +107,25 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
             void create();
           }}
         >
-          <Select
-            label="Link works for"
-            options={SHARE_DURATIONS.map((value) => ({ value, label: DURATION_LABEL[value] }))}
-            value={expiresIn}
-            onChange={(event) => {
-              setExpiresIn(event.target.value as ShareDuration);
-            }}
-          />
-          <Select
-            label="Devices that may open it"
-            options={VIEWER_OPTIONS}
-            value={maxViewers.toString()}
-            onChange={(event) => {
-              setMaxViewers(Number(event.target.value));
-            }}
-          />
-          <Button variant="primary" type="submit" disabled={busy}>
+          <SavingFields busy={busy}>
+            <Select
+              label="Link works for"
+              options={SHARE_DURATIONS.map((value) => ({ value, label: DURATION_LABEL[value] }))}
+              value={expiresIn}
+              onChange={(event) => {
+                setExpiresIn(event.target.value as ShareDuration);
+              }}
+            />
+            <Select
+              label="Devices that may open it"
+              options={VIEWER_OPTIONS}
+              value={maxViewers.toString()}
+              onChange={(event) => {
+                setMaxViewers(Number(event.target.value));
+              }}
+            />
+          </SavingFields>
+          <Button variant="primary" type="submit" busy={busy}>
             Create link
           </Button>
         </form>

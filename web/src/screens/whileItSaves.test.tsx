@@ -9,6 +9,7 @@ import type { AccessToken } from '../api/types';
 import { AddToListDialog } from '../components/AddToListDialog';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { NameDialog } from '../modules/faces/parts';
+import { AREAS } from './areas';
 import { AsAdmin } from '../test/asAdmin';
 import { Cases } from './Cases';
 import { AddToCaseDialog } from './cases/AddToCaseDialog';
@@ -24,6 +25,8 @@ import { NEW_DRAFT } from './settings/api/tokenDraft';
 
 const never = () => new Promise<never>(() => undefined);
 const nothing = () => undefined;
+const casesArea = AREAS.find((area) => area.id === 'cases');
+const CasesPage = () => casesArea && <Cases area={casesArea} path="" />;
 const NOW = Date.now();
 
 const TOKEN: AccessToken = {
@@ -71,7 +74,7 @@ const FORMS: Form[] = [
   },
   {
     name: 'a new case',
-    ui: <Cases path="" />,
+    ui: <CasesPage />,
     fill: async (user) => {
       await user.click(await screen.findByRole('button', { name: 'New case' }));
       await user.type(screen.getByLabelText('Title'), 'Broken gate');

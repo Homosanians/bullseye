@@ -9,6 +9,7 @@ import type { CaseSummary, StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
+import { SavingFields } from '../../components/SavingFields';
 import { Select } from '../../components/Select';
 import { Toast, ToastRow } from '../../components/Toast';
 import { TextInput } from '../../components/TextInput';
@@ -211,74 +212,76 @@ export function AddToCaseDialog({
             `${qualityWords(t, shownStream, shown.reason === 'partial' ? 'spanWhole' : 'spanOnly')} `}
           {KEPT_LINE}
         </p>
-        <div className={addToCaseStyles.timesRow}>
+        <SavingFields busy={busy}>
+          <div className={addToCaseStyles.timesRow}>
+            <TextInput
+              label="Start"
+              type="datetime-local"
+              step={1}
+              value={start}
+              error={errors.start}
+              onChange={(event) => {
+                setStart(event.target.value);
+              }}
+            />
+            <TextInput
+              label="End"
+              type="datetime-local"
+              step={1}
+              value={end}
+              error={errors.end}
+              onChange={(event) => {
+                setEnd(event.target.value);
+              }}
+            />
+          </div>
+          {/* Said only where it is not this browser's own zone, which needs no saying. */}
+          {clock.timeZone !== browserZone() && (
+            <p className={addToCaseStyles.hint} data-testid="clip-zone">
+              {`Times are the server’s: ${clock.timeZone} (${clock.zoneName(range?.startMs ?? playheadMs)}).`}
+            </p>
+          )}
+          <div className={addToCaseStyles.field}>
+            <Select
+              label="Case"
+              options={options}
+              value={caseId}
+              disabled={open === null}
+              invalid={errors.case !== undefined}
+              onChange={(event) => {
+                setCaseId(event.target.value);
+              }}
+            />
+            {errors.case && <p className={addToCaseStyles.fieldError}>{errors.case}</p>}
+          </div>
+          {caseId === NEW_CASE && (
+            <TextInput
+              label="Title of the new case"
+              value={title}
+              maxLength={200}
+              error={errors.title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+              }}
+            />
+          )}
           <TextInput
-            label="Start"
-            type="datetime-local"
-            step={1}
-            value={start}
-            error={errors.start}
+            label="Note"
+            value={note}
+            placeholder="Describe what this clip shows"
+            error={errors.note}
             onChange={(event) => {
-              setStart(event.target.value);
+              setNote(event.target.value);
             }}
           />
-          <TextInput
-            label="End"
-            type="datetime-local"
-            step={1}
-            value={end}
-            error={errors.end}
-            onChange={(event) => {
-              setEnd(event.target.value);
-            }}
-          />
-        </div>
-        {/* Said only where it is not this browser's own zone, which needs no saying. */}
-        {clock.timeZone !== browserZone() && (
-          <p className={addToCaseStyles.hint} data-testid="clip-zone">
-            {`Times are the server’s: ${clock.timeZone} (${clock.zoneName(range?.startMs ?? playheadMs)}).`}
-          </p>
-        )}
-        <div className={addToCaseStyles.field}>
-          <Select
-            label="Case"
-            options={options}
-            value={caseId}
-            disabled={open === null}
-            invalid={errors.case !== undefined}
-            onChange={(event) => {
-              setCaseId(event.target.value);
-            }}
-          />
-          {errors.case && <p className={addToCaseStyles.fieldError}>{errors.case}</p>}
-        </div>
-        {caseId === NEW_CASE && (
-          <TextInput
-            label="Title of the new case"
-            value={title}
-            maxLength={200}
-            error={errors.title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-            }}
-          />
-        )}
-        <TextInput
-          label="Note"
-          value={note}
-          placeholder="Describe what this clip shows"
-          error={errors.note}
-          onChange={(event) => {
-            setNote(event.target.value);
-          }}
-        />
+        </SavingFields>
         {loadFailure && <p className={addToCaseStyles.fieldError}>{loadFailure}</p>}
         <ErrorAlert className={addToCaseStyles.alert}>{failure}</ErrorAlert>
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button block variant="primary" type="submit" disabled={busy || open === null}>
+          <Button block variant="primary" type="submit" disabled={open === null} busy={busy}>
             Add
           </Button>
         </ModalActions>

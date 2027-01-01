@@ -21,6 +21,7 @@ import { Modal, ModalActions } from '../../components/Modal';
 import { RadioGroup } from '../../components/Radio';
 import { Status } from '../../components/Status';
 import { Readings, SoftLink, type Reading } from '../../components/Readings';
+import { SavingFields } from '../../components/SavingFields';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
@@ -585,19 +586,21 @@ function RenameDialog({
         <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           The name is how this camera is shown everywhere. Its recordings and settings stay.
         </p>
-        <TextInput
-          ref={field}
-          label="Name"
-          name="camera-name"
-          autoComplete="off"
-          maxLength={NAME_LIMIT}
-          value={name}
-          error={error}
-          onChange={(event) => {
-            setName(event.target.value);
-            setError(undefined);
-          }}
-        />
+        <SavingFields busy={pending}>
+          <TextInput
+            ref={field}
+            label="Name"
+            name="camera-name"
+            autoComplete="off"
+            maxLength={NAME_LIMIT}
+            value={name}
+            error={error}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(undefined);
+            }}
+          />
+        </SavingFields>
         {failure && <Problem message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>
@@ -732,25 +735,27 @@ function ReplaceLoginDialog({
           Give the camera&apos;s stream addresses and its login. A login typed into a link is taken
           out of it and kept apart. The recorder keeps them sealed and never shows them again.
         </p>
-        <StreamLoginFields
-          value={form}
-          onChange={(field, text) => {
-            setForm((was) => ({ ...was, [field]: text }));
-            setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
-          }}
-          errors={errors}
-          mainInput={mainInput}
-          subInput={subInput}
-          userInput={userInput}
-          password={password}
-          passwordGone={emptied}
-          onPasswordInput={() => {
-            setEmptied(false);
-          }}
-          onAddressDone={(field) => {
-            takeLoginOut(field, form);
-          }}
-        />
+        <SavingFields busy={pending}>
+          <StreamLoginFields
+            value={form}
+            onChange={(field, text) => {
+              setForm((was) => ({ ...was, [field]: text }));
+              setErrors((was) => (field in was ? { ...was, [field]: undefined } : was));
+            }}
+            errors={errors}
+            mainInput={mainInput}
+            subInput={subInput}
+            userInput={userInput}
+            password={password}
+            passwordGone={emptied}
+            onPasswordInput={() => {
+              setEmptied(false);
+            }}
+            onAddressDone={(field) => {
+              takeLoginOut(field, form);
+            }}
+          />
+        </SavingFields>
         <Status className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>

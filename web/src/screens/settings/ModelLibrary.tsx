@@ -43,6 +43,7 @@ import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
+import { SavingFields } from '../../components/SavingFields';
 import { MODULES_CHANGED, useModules, modulesOn } from '../../modules/useModules';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
@@ -1281,92 +1282,88 @@ function CustomModelDialog({
   return (
     <Modal title={title} onClose={onClose}>
       {uploaded === null ? (
-        <Groups>
-          <Group>
-            <TextInput
-              label={t('modelLibrary.name')}
-              labelAfter={
-                <InfoTip about={t('modelLibrary.name')}>{t('modelLibrary.nameHint')}</InfoTip>
-              }
-              value={name}
-              disabled={busy === 'upload'}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-          </Group>
-          <Group label={t('modelLibrary.format')}>
-            {/* Two to four choices in a track; more go in a list (components.md). */}
-            {families.length <= 4 ? (
-              <SegmentedControl
-                label={t('modelLibrary.format')}
-                options={families.map((value) => ({
-                  value,
-                  label: formatWords(t, value),
-                  disabled: busy === 'upload',
-                }))}
-                value={family}
-                onChange={setFamily}
-              />
-            ) : (
-              <Select
-                label={t('modelLibrary.format')}
-                hideLabel
-                disabled={busy === 'upload'}
-                options={families.map((value) => ({ value, label: formatWords(t, value) }))}
-                value={family}
-                onChange={(event) => {
-                  setFamily(event.target.value);
-                }}
-              />
-            )}
-          </Group>
-          <Group label={t('modelLibrary.file')}>
-            <SegmentedControl
-              label={t('modelLibrary.file')}
-              options={[
-                {
-                  value: 'file',
-                  label: t('modelLibrary.fromFile'),
-                  disabled: busy === 'upload',
-                },
-                {
-                  value: 'link',
-                  label: t('modelLibrary.fromLink'),
-                  disabled: busy === 'upload',
-                },
-              ]}
-              value={from}
-              onChange={setFrom}
-            />
-            {from === 'link' ? (
+        <SavingFields busy={busy === 'upload'}>
+          <Groups>
+            <Group>
               <TextInput
-                label={t('modelLibrary.link')}
+                label={t('modelLibrary.name')}
                 labelAfter={
-                  <InfoTip about={t('modelLibrary.link')}>{t('modelLibrary.linkHint')}</InfoTip>
+                  <InfoTip about={t('modelLibrary.name')}>{t('modelLibrary.nameHint')}</InfoTip>
                 }
-                type="url"
-                value={link}
-                disabled={busy === 'upload'}
+                value={name}
                 onChange={(event) => {
-                  setLink(event.target.value);
+                  setName(event.target.value);
                 }}
               />
-            ) : (
-              <div className={styles.fileRow}>
-                {pick.picker}
-                <Button type="button" onClick={pick.open}>
-                  {t('modelLibrary.chooseFile')}
-                </Button>
-                {file && (
-                  <span className={styles.hint}>
-                    {t('modelLibrary.chosen', { size: formatBytes(file.size) })}
-                  </span>
-                )}
-              </div>
-            )}
-          </Group>
-        </Groups>
+            </Group>
+            <Group label={t('modelLibrary.format')}>
+              {/* Two to four choices in a track; more go in a list (components.md). */}
+              {families.length <= 4 ? (
+                <SegmentedControl
+                  label={t('modelLibrary.format')}
+                  options={families.map((value) => ({
+                    value,
+                    label: formatWords(t, value),
+                  }))}
+                  value={family}
+                  onChange={setFamily}
+                />
+              ) : (
+                <Select
+                  label={t('modelLibrary.format')}
+                  hideLabel
+                  options={families.map((value) => ({ value, label: formatWords(t, value) }))}
+                  value={family}
+                  onChange={(event) => {
+                    setFamily(event.target.value);
+                  }}
+                />
+              )}
+            </Group>
+            <Group label={t('modelLibrary.file')}>
+              <SegmentedControl
+                label={t('modelLibrary.file')}
+                options={[
+                  {
+                    value: 'file',
+                    label: t('modelLibrary.fromFile'),
+                  },
+                  {
+                    value: 'link',
+                    label: t('modelLibrary.fromLink'),
+                  },
+                ]}
+                value={from}
+                onChange={setFrom}
+              />
+              {from === 'link' ? (
+                <TextInput
+                  label={t('modelLibrary.link')}
+                  labelAfter={
+                    <InfoTip about={t('modelLibrary.link')}>{t('modelLibrary.linkHint')}</InfoTip>
+                  }
+                  type="url"
+                  value={link}
+                  onChange={(event) => {
+                    setLink(event.target.value);
+                  }}
+                />
+              ) : (
+                <div className={styles.fileRow}>
+                  {pick.picker}
+                  <Button type="button" onClick={pick.open}>
+                    {t('modelLibrary.chooseFile')}
+                  </Button>
+                  {file && (
+                    <span className={styles.hint}>
+                      {t('modelLibrary.chosen', { size: formatBytes(file.size) })}
+                    </span>
+                  )}
+                </div>
+              )}
+            </Group>
+          </Groups>
+        </SavingFields>
       ) : (
         <div className={styles.form}>
           <p className={styles.hint}>{t('modelLibrary.testHint')}</p>

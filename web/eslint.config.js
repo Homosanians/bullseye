@@ -184,7 +184,7 @@ export default defineConfig(
   // A form sends, and the person types on: nothing typed meanwhile is lost without a word.
   {
     files: ['src/**/*.tsx'],
-    ignores: ['src/**/*.test.tsx', 'src/test/**', 'src/designSystem/**'],
+    ignores: ['src/**/*.test.tsx', 'src/test/**', 'src/designSystem/**', 'src/**/specimens.tsx'],
     plugins: { bullseye: { rules: { 'saving-fields': savingFieldsRule } } },
     rules: { 'bullseye/saving-fields': 'error' },
   },
