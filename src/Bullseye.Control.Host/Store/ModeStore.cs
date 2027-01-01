@@ -5,15 +5,16 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
-/// <summary>Who switched the mode: a signed-in user, or an access token, by its id and its name as it was then.</summary>
-/// <param name="Kind"><c>user</c> or <c>token</c>, spelled as the audit log spells an actor's kind.</param>
-/// <param name="Id">The user's or the token's id.</param>
-/// <param name="Name">The user's or the token's name, for the log and the top bar.</param>
+/// <summary>Who switched the mode: a signed-in user, an access token or an added module, by its id and its name as it was then.</summary>
+/// <param name="Kind"><c>user</c>, <c>token</c> or <c>module</c>, spelled as the audit log spells an actor's kind.</param>
+/// <param name="Id">The user's or the token's id, or the module's source.</param>
+/// <param name="Name">The user's, the token's or the module's name, for the log and the top bar.</param>
 /// <param name="Address">The client's address, for the audit only; never stored.</param>
 public sealed record ModeActor(string Kind, string Id, string Name, string? Address = null)
 {
     public const string User = "user";
     public const string Token = "token";
+    public const string Module = "module";
 }
 
 /// <summary>The mode state as stored: the weekly schedule, the manual switch, and who made the switch. All null on the first run.</summary>

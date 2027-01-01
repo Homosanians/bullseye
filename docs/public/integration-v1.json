@@ -50,6 +50,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -366,7 +376,7 @@
         "tags": [
           "Integration"
         ],
-        "description": "A WebSocket that sends live events, each whenever it changes. With after it sends first what was missed since that cursor. Events that were never live and corrections of the past are only in GET events with after. Each message is an \u0060IntegrationMessage\u0060. Needs the right \u0060read\u0060.",
+        "description": "A WebSocket that sends live events, each whenever it changes. With after it sends first what was missed since that cursor. Events that were never live and corrections of the past are only in GET events with after. Each message is an \u0060IntegrationMessage\u0060. It closes with 4401 when the key is no good any more, and with 4403 when an added module may not read now: that can change, so ask again later. Needs the right \u0060read\u0060.",
         "parameters": [
           {
             "name": "after",
@@ -1246,7 +1256,18 @@
           },
           "right": {
             "type": "string",
-            "description": "With 403: the right the token lacks."
+            "description": "With 403: the right the token or the added module lacks."
+          },
+          "reason": {
+            "enum": [
+              "not_allowed_yet",
+              "module_off",
+              "developer_mode_off",
+              "right_missing",
+              "over_limit"
+            ],
+            "type": "string",
+            "description": "With 403 and 429, for an added module alone: why it may not do this."
           },
           "cursor": {
             "type": "string",

@@ -29,6 +29,12 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <summary>How long a program may take over one message before it is let go as too slow.</summary>
     public static readonly TimeSpan SendWithin = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Closes the stream of an added module whose key is good and that may not read now: a person can change that at any time, so it is to ask
+    /// again later. <see cref="VideoRelay.SessionEndedCode"/> says that the key is no good, which asking again does not mend.
+    /// </summary>
+    public const int NotNowCode = 4403;
+
     /// <summary>How many changes are read at once.</summary>
     public const int PageSize = 200;
 
@@ -45,7 +51,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <param name="start">The program's cursor.</param>
     /// <param name="boundary">The journal's last number when the stream was asked for: up to it is what was missed, after it is live.</param>
     /// <param name="aborted">Cancelled when the line is gone.</param>
-    public async Task ServeAsync(WebSocket socket, TokenWatch watch, EventCursor start, long boundary, CancellationToken aborted, CancellationToken stopping)
+    public async Task ServeAsync(WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken aborted, CancellationToken stopping)
     {
         using var done = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping, watch.Ended);
 
@@ -82,7 +88,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
             stopListening,
             _time,
             () => pass.TooSlow ? (EventsApi.TooSlowCode, "too slow")
-                : watch.Reason is { } ended ? (VideoRelay.SessionEndedCode, ended)
+                : watch.Reason is { } ended ? (ended is TokenWatch.Expired or TokenWatch.Revoked ? VideoRelay.SessionEndedCode : NotNowCode, ended)
                 : stopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away")
                 : failed ? ((int)WebSocketCloseStatus.InternalServerError, "internal error")
                 : ((int)WebSocketCloseStatus.NormalClosure, string.Empty),
@@ -100,7 +106,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <summary>One stream's way through the journal.</summary>
     /// <param name="done">Cancelled when the stream is to end.</param>
     /// <param name="cut">Cancelled when a send may be broken off: that aborts the socket, and the close must still go out.</param>
-    private sealed class Pass(IntegrationStream stream, WebSocket socket, TokenWatch watch, EventCursor start, long boundary, CancellationToken done, CancellationToken cut)
+    private sealed class Pass(IntegrationStream stream, WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken done, CancellationToken cut)
     {
         private TaskCompletionSource _changed = NewSignal();
         private long _cursor = start.Change;

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 41;
+    public const int SchemaVersion = 42;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1080,6 +1080,57 @@ public sealed class ControlDatabase : IDisposable
         INSERT INTO moved SELECT (SELECT COUNT(*) FROM mode_tokens) = (SELECT COUNT(*) FROM access_tokens);
         DROP TABLE moved;
         DROP TABLE mode_tokens;
+        """,
+
+        // 42: The modules people add. The number is drawn at random (AddedModuleStore) and never counted: a module's events and filters name it,
+        // and the events are in another database, so a count would begin again with this one put back alone. At most 2^53 - 1, the largest a
+        // browser reads exactly. Its manifests are in the form it sends them in. rights and cameras are as in access_tokens (cameras null: all, later
+        // ones too; an empty array: none). One key each, lower-case hex of SHA-256 over the whole key, and none once the module is being removed;
+        // who made it is not a reference, as the module outlives them.
+        // And a module can switch the mode: its table takes one as who did, which a CHECK can learn only in a new table.
+        """
+        CREATE TABLE added_modules (
+            number INTEGER PRIMARY KEY CHECK (number BETWEEN 1 AND 9007199254740991),
+            manifest TEXT,
+            asked TEXT,
+            revision INTEGER NOT NULL DEFAULT 0 CHECK (revision BETWEEN 0 AND 2147483647),
+            refused_revision INTEGER CHECK (refused_revision BETWEEN 0 AND 2147483647),
+            old_kinds TEXT NOT NULL DEFAULT '{}',
+            rights INTEGER NOT NULL DEFAULT 0 CHECK (rights BETWEEN 0 AND 2147483647),
+            cameras TEXT,
+            allowed INTEGER NOT NULL DEFAULT 0 CHECK (allowed IN (0, 1)),
+            switched_on INTEGER NOT NULL DEFAULT 1 CHECK (switched_on IN (0, 1)),
+            ordinal INTEGER CHECK (ordinal BETWEEN 1 AND 2147483647),
+            key_hash TEXT UNIQUE,
+            key_maker_id TEXT NOT NULL,
+            key_maker_name TEXT NOT NULL,
+            key_made_ms INTEGER NOT NULL CHECK (typeof(key_made_ms) = 'integer'),
+            key_first_used_ms INTEGER CHECK (typeof(key_first_used_ms) IN ('integer', 'null')),
+            key_ended TEXT,
+            created_ms INTEGER NOT NULL CHECK (typeof(created_ms) = 'integer'),
+            created_by_name TEXT NOT NULL,
+            last_seen_ms INTEGER CHECK (typeof(last_seen_ms) IN ('integer', 'null')),
+            counted_day TEXT,
+            counted_events INTEGER NOT NULL DEFAULT 0 CHECK (counted_events BETWEEN 0 AND 2147483647),
+            stage TEXT NOT NULL DEFAULT 'live' CHECK (stage IN ('live', 'removing', 'remains'))
+        );
+        CREATE TABLE mode_state_42 (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            schedule TEXT,
+            manual_mode TEXT,
+            manual_set_at TEXT,
+            manual_hold TEXT CHECK (manual_hold IN ('schedule', 'indefinite')),
+            manual_by_kind TEXT CHECK (manual_by_kind IN ('user', 'token', 'module')),
+            manual_by_id TEXT,
+            manual_by_name TEXT,
+            last_mode TEXT,
+            last_reason TEXT,
+            last_until TEXT
+        );
+        INSERT INTO mode_state_42 (id, schedule, manual_mode, manual_set_at, manual_hold, manual_by_kind, manual_by_id, manual_by_name, last_mode, last_reason, last_until)
+            SELECT id, schedule, manual_mode, manual_set_at, manual_hold, manual_by_kind, manual_by_id, manual_by_name, last_mode, last_reason, last_until FROM mode_state;
+        DROP TABLE mode_state;
+        ALTER TABLE mode_state_42 RENAME TO mode_state;
         """,
     ];
 

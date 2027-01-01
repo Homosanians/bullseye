@@ -369,6 +369,7 @@ up the next, and check again that an event is [still news](#act-only-on-what-is-
 | Code | Why | What to do |
 | --- | --- | --- |
 | 4401 | The token was revoked or has expired, or its administrator was disabled. It takes a few seconds at most | Stop, and tell someone: the next request answers 401 |
+| 4403 | An added module, not a token, may not read now: an administrator switched it off or took the right away, for example | Open it again after some minutes: an administrator can change this at any time, and until then the answer is 403 with the `reason` |
 | 4002 | The program read too slowly | Read faster, then open it again |
 | 1001 | The server stops, for an update for example | Open it again after some seconds |
 | 1011 | Something failed on the server | Open it again after some seconds |
@@ -482,6 +483,9 @@ When the work for one vehicle fails, or takes more than 10 seconds, the program 
 the server does not let it in (400, 401, 403 or 404) it ends with an error, and does nothing more of what still waits.
 Then someone has to look: asking again would not help. One case is different: if your server stands behind a reverse
 proxy that answers 404 while the server restarts, take `NotFound` out of that list, and the program tries again instead.
+
+All of this is for a program with a token. An added module that is answered 403 with a `reason` such as `module_off`
+waits some minutes and asks again instead, because an administrator can change that at any time.
 
 Start it with the server's address, the token, the camera's id and what to do:
 

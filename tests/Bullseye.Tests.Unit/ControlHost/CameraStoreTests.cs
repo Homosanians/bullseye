@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
@@ -783,5 +784,39 @@ public sealed class CameraStoreTests : IDisposable
 
         Assert.Equal("{\"kind\":\"noneExcept\",\"cameras\":[\"a\",\"b\"]}", CameraScopeJson.Write(scope));
         Assert.Equal(scope, CameraScopeJson.Read(CameraScopeJson.Write(scope)));
+    }
+
+    [Fact]
+    public void A_deleted_camera_leaves_a_modules_list_and_a_later_one_of_its_id_is_not_reached()
+    {
+        using var meter = new System.Diagnostics.Metrics.Meter("Bullseye.Control");
+        var modules = new AddedModuleStore(_database, _time, new AddedModuleStoreTests.KeptAudit());
+        UserRecord ann = MakeUser(new AccountStore(_database, _time, meter, 1_000), "Ann", Role.Admin, CameraScope.All, CameraScope.All);
+        _store.Add(Camera("dune"), Secret());
+        _store.Add(Camera("pantry", "192.0.2.11"), Secret());
+        long With(params string[]? cameras)
+        {
+            long number = modules.Add(ann).Module.Number;
+            modules.Change(number, module => module with { Cameras = cameras });
+            return number;
+        }
+
+        (long both, long one, long all, long early) = (With("dune", "pantry"), With("dune"), With(null), With("fence"));
+        IReadOnlyList<string>? CamerasOf(long number) => modules.List().Single(module => module.Number == number).Cameras;
+        bool Reaches(long number, string camera) => modules.List().Single(module => module.Number == number).ToActor().Scope?.Contains(camera) ?? true;
+
+        _store.Delete("dune");
+        Assert.Equal(["pantry"], CamerasOf(both)!);
+        Assert.Empty(CamerasOf(one)!);
+        Assert.Null(CamerasOf(all));
+
+        // A new camera takes the id: only a module for every camera reaches it. So with an id a list held before there was such a camera.
+        Assert.True(_store.ReleaseRetiredId("dune"));
+        _store.Add(Camera("dune"), Secret());
+        _store.Add(Camera("fence", "192.0.2.12"), Secret());
+        Assert.Equal([false, false, true], new[] { both, one, all }.Select(number => Reaches(number, "dune")));
+        Assert.False(Reaches(early, "fence"));
+        Assert.Empty(CamerasOf(one)!);
+        Assert.Empty(CamerasOf(early)!);
     }
 }

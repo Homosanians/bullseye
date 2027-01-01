@@ -2123,6 +2123,9 @@ export const english = {
       camerasDown: 'Cameras down together',
       camerasBack: 'Cameras back together',
     },
+    logs: {
+      module: 'Module',
+    },
     accessTokens: {
       expiring: 'Access token expiring',
       one: 'Access token',

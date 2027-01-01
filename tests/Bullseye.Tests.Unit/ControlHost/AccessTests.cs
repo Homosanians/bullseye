@@ -90,9 +90,10 @@ public class AccessTests
 
             // The routes for programs let no session in; RoutesTests holds their list, with the right of each.
             bool forPrograms = route.Metadata.GetMetadata<TokenGate.TokenRouteMetadata>() is not null;
-            Assert.True(new[] { open, states, forPrograms }.Count(one => one) == 1, $"{KeyOf(route)} must state an access action, be open or be for tokens alone, and only one of them");
+            bool forModules = route.Metadata.GetMetadata<TokenGate.ModuleRouteMetadata>() is not null;
+            Assert.True(new[] { open, states, forPrograms, forModules }.Count(one => one) == 1, $"{KeyOf(route)} must state an access action, be open, be for programs or be for modules alone, and only one of them");
             Assert.Equal(open, Open.Contains(KeyOf(route)));
-            Assert.Equal(forPrograms, PathOf(route).StartsWith("api/integration/", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(forPrograms || forModules, PathOf(route).StartsWith("api/integration/", StringComparison.OrdinalIgnoreCase));
         }
 
         // Outside api/ there is the OpenAPI document and nothing else; the fallback is under api/.

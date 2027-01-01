@@ -93,11 +93,11 @@ public static class IntegrationPictures
     private static async Task<IResult> AnswerAsync(HttpContext context, CameraRecord camera, DateTimeOffset at, Func<string, Task<StillResult?>> picture)
     {
         IServiceProvider services = context.RequestServices;
-        AccessToken token = context.Token()!;
+        ProgramCaller program = context.Program()!;
         StillResult? result;
         try
         {
-            result = await picture(token.Id).ConfigureAwait(false);
+            result = await picture(program.Id).ConfigureAwait(false);
         }
         catch (MediaUnavailableException error)
         {
@@ -113,7 +113,7 @@ public static class IntegrationPictures
             case StillResult.Busy:
                 return TooMany(context, "No place to make one came free in time. Ask again when Retry-After says.");
             case StillResult.Picture made:
-                Record(context, token, camera);
+                Record(context, program, camera);
                 context.Response.Headers.CacheControl = "private, no-cache";
                 context.Response.Headers[TakenAtHeader] =
                     DateTimeOffset.FromUnixTimeMilliseconds(made.KeyframeMs).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
@@ -144,11 +144,11 @@ public static class IntegrationPictures
         return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPictures, "Too many pictures are asked for at once", detail);
     }
 
-    /// <summary>One line in the audit for a token's looking at a camera's pictures, as for a person who plays its recordings: not one for each picture.</summary>
-    private static void Record(HttpContext context, AccessToken token, CameraRecord camera) =>
-        context.Record(context.AuditAs(token, AuditActions.PlaybackViewed, $"{token.Name} looked at pictures of {camera.Name}.", camera.Id) with
+    /// <summary>One line in the audit for a program's looking at a camera's pictures, as for a person who plays its recordings: not one for each picture.</summary>
+    private static void Record(HttpContext context, ProgramCaller program, CameraRecord camera) =>
+        context.Record(context.AuditAs(program, AuditActions.PlaybackViewed, $"{program.Name} looked at pictures of {camera.Name}.", camera.Id) with
         {
-            FoldKey = string.Join('|', "pictures", token.Id, SignInThrottle.BucketOf(ClientAddress.Of(context)), camera.Id),
+            FoldKey = string.Join('|', "pictures", program.Id, SignInThrottle.BucketOf(ClientAddress.Of(context)), camera.Id),
             FoldWithin = ViewAuditThrottle.Window,
         });
 }

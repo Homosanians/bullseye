@@ -1,6 +1,8 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tokens;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
@@ -1231,5 +1233,75 @@ public sealed class AccountStoreTests : IDisposable
 
         Assert.Equal("ann@example.com", AccountRules.EmailKey(" Ann@Example.COM "));
         Assert.Null(AccountRules.EmailKey(string.Empty));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Deleting_or_demoting_the_maker_ends_the_key_and_keeps_the_module(bool deleted)
+    {
+        var modules = new AddedModuleStore(_database, _time, new AddedModuleStoreTests.KeptAudit());
+        var tokens = new AccessTokens(_database, _time);
+        UserRecord root = _accounts.CreateFirstAdmin("Root", "sim-admin-1")!;
+        UserRecord ann = MakeUser("Ann", Role.Admin);
+        (AddedModule anns, string annsKey) = modules.Add(ann);
+        (AddedModule roots, string rootsKey) = modules.Add(root);
+        (AddedModule handedOn, string formerKey) = modules.Add(ann);
+        string nextKey = modules.NewKey(handedOn.Number, root);
+        modules.Change(anns.Number, module => module with { Rights = TokenRights.Read, Allowed = true, Cameras = ["dune"] });
+        (_, string token) = tokens.Create("Door keypad", TokenRights.Read, null, null, ann.Id, "Ann", out _)!.Value;
+        void End() => _ = deleted ? _accounts.DeleteUser(ann.Id) : _accounts.UpdateUser(ann.Id, new UserChange(Role: Role.Viewer)) is null;
+
+        // Whichever part cannot be written, nothing is: the maker is an administrator still and both keys are let in.
+        foreach (string table in new[] { "added_modules", "access_tokens" })
+        {
+            Run($"CREATE TRIGGER broken BEFORE UPDATE ON {table} BEGIN SELECT RAISE(ABORT, 'broken'); END;");
+            Assert.Throws<SqliteException>(End);
+            Run("DROP TRIGGER broken;");
+            Assert.Equal(Role.Admin, _accounts.FindUser(ann.Id)!.Role);
+            Assert.NotNull(tokens.Verify(token));
+            Assert.NotNull(modules.FindByKey(annsKey, _time.GetUtcNow()));
+        }
+
+        End();
+
+        Assert.Null(modules.FindByKey(annsKey, _time.GetUtcNow()));
+        Assert.Null(tokens.Verify(token));
+        AddedModule kept = modules.List().Single(module => module.Number == anns.Number);
+        Assert.Equal((deleted ? "maker_deleted" : "maker_demoted", "Ann"), (kept.Key.EndedWhy, kept.Key.MakerName));
+        Assert.Equal((TokenRights.Read, true), (kept.Rights, kept.Allowed));
+        Assert.Equal(["dune"], kept.Cameras!);
+
+        // A key belongs to who made it, not to who added the module.
+        Assert.NotNull(modules.FindByKey(rootsKey, _time.GetUtcNow()));
+        Assert.NotNull(modules.FindByKey(nextKey, _time.GetUtcNow()));
+        Assert.Null(modules.FindByKey(formerKey, _time.GetUtcNow()));
+
+        // An administrator again brings no key back; a new key goes on with the same module.
+        if (!deleted)
+        {
+            _accounts.UpdateUser(ann.Id, new UserChange(Role: Role.Admin));
+            Assert.Null(modules.FindByKey(annsKey, _time.GetUtcNow()));
+        }
+
+        var again = modules.FindByKey(modules.NewKey(anns.Number, root), _time.GetUtcNow())!;
+        Assert.Equal((anns.Number, TokenRights.Read, null), (again.Number, again.Rights, again.Key.EndedWhy));
+        Assert.Equal(3, modules.List().Count);
+        Assert.Contains(modules.List(), module => module.Number == roots.Number);
+    }
+
+    [Fact]
+    public void A_change_that_leaves_an_administrator_one_ends_no_key()
+    {
+        var modules = new AddedModuleStore(_database, _time, new AddedModuleStoreTests.KeptAudit());
+        _accounts.CreateFirstAdmin("Root", "sim-admin-1");
+        UserRecord ann = MakeUser("Ann", Role.Admin);
+        (_, string key) = modules.Add(ann);
+
+        _accounts.UpdateUser(ann.Id, new UserChange(Name: "Anna"));
+        _accounts.UpdateUser(ann.Id, new UserChange(Disabled: true));
+        _accounts.UpdateUser(ann.Id, new UserChange(Disabled: false));
+
+        Assert.NotNull(modules.FindByKey(key, _time.GetUtcNow()));
     }
 }

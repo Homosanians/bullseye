@@ -1,8 +1,8 @@
 namespace Bullseye.Control.Domain.Access;
 
 /// <summary>
-/// What a token may do, each right chosen when the token is made. Some rights need another one: a set without it is not closed
-/// (<see cref="TokenRightRules.IsClosed"/>) and allows nothing.
+/// What a token or an added module may do, each right chosen by a person. Some rights need another one: a set without it is not closed
+/// (<see cref="TokenRightRules.IsClosed"/>, <see cref="ModuleRightRules.IsClosed"/>) and allows nothing.
 /// </summary>
 [Flags]
 public enum TokenRights
@@ -23,6 +23,9 @@ public enum TokenRights
 
     /// <summary>Switch the mode. Needs SeeMode.</summary>
     SwitchMode = 16,
+
+    /// <summary>Send events of its own. A module's alone: no token holds it (<see cref="TokenRightRules.All"/>).</summary>
+    SendEvents = 32,
 }
 
 /// <summary>Pure rules over <see cref="TokenRights"/>: what each needs, which action each opens, the wire names.</summary>
@@ -130,4 +133,51 @@ public static class TokenRightRules
         TokenRights.SwitchMode => TokenRights.SeeMode,
         _ => TokenRights.None,
     };
+}
+
+/// <summary>Pure rules over the rights of an added module: a token's, and <see cref="TokenRights.SendEvents"/>, which needs no other.</summary>
+public static class ModuleRightRules
+{
+    public const TokenRights All = TokenRightRules.All | TokenRights.SendEvents;
+
+    private const string SendEventsName = "send_events";
+
+    /// <summary>True when every right in the set has the one it needs and none is unknown to this version.</summary>
+    public static bool IsClosed(TokenRights rights) => TokenRightRules.IsClosed(rights & ~TokenRights.SendEvents);
+
+    /// <summary>
+    /// True when the rights are enough for an action, whatever camera it is about: for a request about every camera the module has, each of
+    /// which <see cref="AccessControl.Decide"/> then judges.
+    /// </summary>
+    public static bool Allows(TokenRights held, AccessAction action) =>
+        NeededFor(action) is var needed and not TokenRights.None && IsClosed(held) && held.HasFlag(needed);
+
+    /// <summary>The wire names of a set, in the order of the rights: a token's, then "send_events".</summary>
+    public static IReadOnlyList<string> NamesOf(TokenRights rights) =>
+        rights.HasFlag(TokenRights.SendEvents) ? [.. TokenRightRules.NamesOf(rights), SendEventsName] : TokenRightRules.NamesOf(rights);
+
+    /// <summary>
+    /// The set the wire names spell; false, and no right at all, when one of them is unknown. It does not ask whether the set is
+    /// closed: that is <see cref="IsClosed"/>.
+    /// </summary>
+    public static bool TryParse(IEnumerable<string> names, out TokenRights rights)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        string[] all = [.. names];
+        if (!TokenRightRules.TryParse(all.Where(name => name != SendEventsName), out rights))
+        {
+            return false;
+        }
+
+        if (all.Contains(SendEventsName))
+        {
+            rights |= TokenRights.SendEvents;
+        }
+
+        return true;
+    }
+
+    /// <summary>The right a module needs for an action, or None when no module may do it: a token's table, and sending events.</summary>
+    public static TokenRights NeededFor(AccessAction action) =>
+        action == AccessAction.SendEvents ? TokenRights.SendEvents : TokenRightRules.NeededFor(action);
 }

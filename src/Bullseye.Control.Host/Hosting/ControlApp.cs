@@ -1454,6 +1454,19 @@ public static class ControlApp
             services.GetRequiredService<AccountStore>().TokensRevoked += tokens.RaiseEnded;
             return tokens;
         });
+        builder.Services.AddSingleton(services =>
+        {
+            var modules = new Modules.Added.AddedModuleStore(
+                services.GetRequiredService<ControlDatabase>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<IAuditLog>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+            services.GetRequiredService<AccountStore>().ModuleKeysEnded += modules.KeysEnded;
+
+            // A camera that is added or deleted leaves the modules' lists in the camera store's own transaction.
+            services.GetRequiredService<CameraStore>().Changed += modules.Tell;
+            return modules;
+        });
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 
@@ -2060,6 +2073,9 @@ public static class ControlApp
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
+
+            // Listens from now on: a key that ends with its maker is told and logged, though no module was asked for yet.
+            app.Services.GetRequiredService<Modules.Added.AddedModuleStore>();
 
             // Existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());

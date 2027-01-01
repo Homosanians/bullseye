@@ -72,8 +72,13 @@ public class AccessDecisionTableTests
             d.Add(custom, edit, true, AccessAction.ViewLive, Gate, true, AccessReason.InEditScope);
             d.Add(custom, edit, true, AccessAction.ViewRecordings, Gate, false, AccessReason.PermissionMissing);
 
-            // Full: every action.
-            foreach (AccessAction action in Enum.GetValues<AccessAction>())
+            // Sending events is a module's alone: the one action Full does not give.
+            d.Add(AccessLevel.Full, Permissions.All, false, AccessAction.SendEvents, Gate, false, AccessReason.ModuleOnly);
+            d.Add(AccessLevel.Full, Permissions.All, false, AccessAction.SendEvents, Yard, false, AccessReason.ModuleOnly);
+            d.Add(AccessLevel.Full, Permissions.All, false, AccessAction.SendEvents, null, false, AccessReason.CameraRequired);
+
+            // Full: every other action.
+            foreach (AccessAction action in Enum.GetValues<AccessAction>().Where(action => action != AccessAction.SendEvents))
             {
                 if (AccessControl.ConcernsCamera(action))
                 {

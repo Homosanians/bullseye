@@ -54,6 +54,9 @@ public enum AccessAction
 
     /// <summary>See which mode is on: every signed-in user, like <see cref="UseApp"/>. An action of its own because a token may be given it, and never the whole app.</summary>
     SeeMode,
+
+    /// <summary>Send an event about a camera: an added module's alone, with its right. No person may and no token may, an admin included.</summary>
+    SendEvents,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -77,7 +80,7 @@ public enum AccessReason
     /// <summary>Denied: only an admin may do this.</summary>
     AdminOnly,
 
-    /// <summary>Denied: the camera is outside the view scope, or outside the token's own cameras.</summary>
+    /// <summary>Denied: the camera is outside the view scope, or outside the token's or the module's own cameras.</summary>
     OutsideViewScope,
 
     /// <summary>Denied: the camera is outside the edit scope.</summary>
@@ -89,7 +92,7 @@ public enum AccessReason
     /// <summary>Denied: the token does not belong to the user it was presented with.</summary>
     TokenOwnerMismatch,
 
-    /// <summary>Denied: the owner may do this, but no token may, or the token's set of rights is not closed.</summary>
+    /// <summary>Denied: the owner may do this, but no token may, or the token's set of rights is not closed. A module's refusals use it alike.</summary>
     TokenTooNarrow,
 
     /// <summary>Denied: the action is not one this version knows.</summary>
@@ -107,8 +110,11 @@ public enum AccessReason
     /// <summary>Denied: the user's level of the feature is below what the request needs (permissions layer 1).</summary>
     FeatureLevelTooLow,
 
-    /// <summary>Denied: a token may do this, but this one was not given the right.</summary>
+    /// <summary>Denied: a token or a module may do this, but this one was not given the right.</summary>
     TokenRightMissing,
+
+    /// <summary>Denied: only an added module may do this, no person and no token.</summary>
+    ModuleOnly,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
@@ -126,6 +132,8 @@ public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
 /// now, whoever the owner is: an admin's token changes no camera, user or setting.</item>
 /// <item>A token's list of cameras limits every camera action, an admin's token included.
 /// It does not touch what concerns no camera.</item>
+/// <item>An added module is judged by its own rights and cameras alone, before anything looks at a
+/// user: it acts for nobody, and it is never an admin.</item>
 /// <item>Whether a token is expired or revoked is the caller's check: it needs a clock
 /// and a store, and this function has neither.</item>
 /// </list>
@@ -143,7 +151,8 @@ public static class AccessControl
             or AccessAction.ControlPtz
             or AccessAction.TestPtz
             or AccessAction.Talk
-            or AccessAction.MovePtz;
+            or AccessAction.MovePtz
+            or AccessAction.SendEvents;
 
     /// <summary>The permission an action needs of a non-admin owner, or None when it needs none.</summary>
     private static Permissions Needed(AccessAction action) => action switch
@@ -173,6 +182,11 @@ public static class AccessControl
     /// </remarks>
     public static AccessDecision Decide(Principal? who, AccessAction action, string? cameraId = null)
     {
+        if (who?.Module is { } module)
+        {
+            return EvaluateModule(module, action, cameraId);
+        }
+
         if (who?.User is not User owner)
         {
             return Deny(AccessReason.NoPrincipal);
@@ -208,25 +222,71 @@ public static class AccessControl
             return asOwner;
         }
 
+        return HoldToRights(token.Rights, TokenRightRules.IsClosed(token.Rights), token.Scope, needed, cameraId, asOwner);
+    }
+
+    /// <summary>
+    /// <paramref name="granted"/> when the rights and the list of cameras let it through, for a token and a module alike.
+    /// <paramref name="needed"/> is None for what no right opens, <paramref name="cameraId"/> is null for what concerns no camera.
+    /// </summary>
+    private static AccessDecision HoldToRights(
+        TokenRights held,
+        bool closed,
+        CameraScope? scope,
+        TokenRights needed,
+        string? cameraId,
+        AccessDecision granted)
+    {
         // None is asked about first: every set of flags "has" it, so the check for the right would let it through.
-        if (needed == TokenRights.None || !TokenRightRules.IsClosed(token.Rights))
+        if (needed == TokenRights.None || !closed)
         {
             return Deny(AccessReason.TokenTooNarrow);
         }
 
-        if (!token.Rights.HasFlag(needed))
+        if (!held.HasFlag(needed))
         {
             return Deny(AccessReason.TokenRightMissing);
         }
 
-        return cameraId is null || token.Scope is null || token.Scope.Contains(cameraId)
-            ? asOwner
+        return cameraId is null || scope is null || scope.Contains(cameraId)
+            ? granted
             : Deny(AccessReason.OutsideViewScope);
     }
+
+    /// <summary>The decision for an added module, by its own rights and cameras.</summary>
+    private static AccessDecision EvaluateModule(ModuleActor module, AccessAction action, string? cameraId)
+    {
+        if (!Enum.IsDefined(action))
+        {
+            return Deny(AccessReason.UnknownAction);
+        }
+
+        return ConcernsCamera(action)
+            ? HoldModuleOnCamera(module, ModuleRightRules.NeededFor(action), cameraId)
+            : HoldModule(module, ModuleRightRules.NeededFor(action), cameraId: null, AccessReason.RoleAllows);
+    }
+
+    /// <summary>What a module may do about one camera: a missing or malformed id is a mistake in the request, whatever its rights.</summary>
+    private static AccessDecision HoldModuleOnCamera(ModuleActor module, TokenRights needed, string? cameraId) =>
+        CameraFault(cameraId) is { } fault ? Deny(fault) : HoldModule(module, needed, cameraId, AccessReason.InViewScope);
+
+    private static AccessDecision HoldModule(ModuleActor module, TokenRights needed, string? cameraId, AccessReason granted) =>
+        HoldToRights(module.Rights, ModuleRightRules.IsClosed(module.Rights), module.Scope, needed, cameraId, Allow(granted));
+
+    /// <summary>What is wrong with the camera id of a request about a camera, or null when it is well formed.</summary>
+    private static AccessReason? CameraFault(string? cameraId) =>
+        string.IsNullOrEmpty(cameraId) ? AccessReason.CameraRequired
+        : !CameraIds.IsCanonical(cameraId) ? AccessReason.InvalidCameraId
+        : null;
 
     /// <summary>The decision for the user themselves, by their role, permissions and scopes.</summary>
     private static AccessDecision Evaluate(User owner, AccessAction action, string? cameraId)
     {
+        if (owner.IsNobody)
+        {
+            return Deny(AccessReason.NoPrincipal);
+        }
+
         Role role = owner.Role;
         if (!Enum.IsDefined(role))
         {
@@ -289,14 +349,9 @@ public static class AccessControl
             }
         }
 
-        if (string.IsNullOrEmpty(cameraId))
+        if (CameraFault(cameraId) is { } fault)
         {
-            return Deny(AccessReason.CameraRequired);
-        }
-
-        if (!CameraIds.IsCanonical(cameraId))
-        {
-            return Deny(AccessReason.InvalidCameraId);
+            return Deny(fault);
         }
 
         // The camera is well formed; now what the user may do at all.
@@ -368,6 +423,9 @@ public static class AccessControl
                     : inView ? AccessReason.InViewScope
                     : AccessReason.InEditScope);
 
+            case AccessAction.SendEvents:
+                return Deny(AccessReason.ModuleOnly);
+
             default:
                 return Deny(AccessReason.UnknownAction);
         }
@@ -377,28 +435,32 @@ public static class AccessControl
     /// Decides whether <paramref name="who"/> may use <paramref name="feature"/> at <paramref name="needed"/> or above (permissions
     /// layer 1). An admin manages every feature. A token looks at a feature only with <see cref="TokenRights.Names"/>, no further than
     /// its owner may, and never changes one. A token's camera scope does not narrow a feature: a feature is not one camera's. For a
-    /// name seen on a camera ask <see cref="DecideName"/>.
+    /// name seen on a camera ask <see cref="DecideName"/>. A module looks with the same right, and never changes one either.
     /// </summary>
     public static AccessDecision DecideFeature(Principal? who, UserFeature feature, FeatureLevel needed)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        TokenRights right = needed <= FeatureLevel.View ? TokenRights.Names : TokenRights.None;
+        if (who?.Module is { } module)
+        {
+            return Enum.IsDefined(needed)
+                ? HoldModule(module, right, cameraId: null, AccessReason.RoleAllows)
+                : Deny(AccessReason.UnknownAction);
+        }
+
         if (who?.User is not User owner)
         {
             return Deny(AccessReason.NoPrincipal);
         }
 
-        return HoldToToken(
-            owner,
-            who.Token,
-            EvaluateFeature(owner, feature, needed),
-            needed <= FeatureLevel.View ? TokenRights.Names : TokenRights.None,
-            cameraId: null);
+        return HoldToToken(owner, who.Token, EvaluateFeature(owner, feature, needed), right, cameraId: null);
     }
 
     /// <summary>
     /// Decides whether <paramref name="who"/> may be told a name that <paramref name="feature"/> gives. It needs the recordings of the
     /// camera the name was seen on, and the feature at View. A token needs <see cref="TokenRights.Names"/> and the camera in its list;
     /// the recordings are asked of its owner only, so a token can be told names and be shown no picture.
+    /// A module needs the same right and the camera in its own list, and has no level of a feature to ask about.
     /// </summary>
     /// <param name="who">Who is asking.</param>
     /// <param name="feature">The feature the name belongs to.</param>
@@ -409,6 +471,11 @@ public static class AccessControl
     public static AccessDecision DecideName(Principal? who, UserFeature feature, string cameraId)
     {
         ArgumentNullException.ThrowIfNull(feature);
+        if (who?.Module is { } module)
+        {
+            return HoldModuleOnCamera(module, TokenRights.Names, cameraId);
+        }
+
         if (who?.User is not User owner)
         {
             return Deny(AccessReason.NoPrincipal);
@@ -427,6 +494,11 @@ public static class AccessControl
     /// <summary>The decision on a feature for the user themselves, by their level of it.</summary>
     private static AccessDecision EvaluateFeature(User owner, UserFeature feature, FeatureLevel needed)
     {
+        if (owner.IsNobody)
+        {
+            return Deny(AccessReason.NoPrincipal);
+        }
+
         if (!Enum.IsDefined(needed))
         {
             return Deny(AccessReason.UnknownAction);

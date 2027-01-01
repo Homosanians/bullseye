@@ -20,6 +20,8 @@
     <EmbeddedResource Include="Talk\talk-profiles.json" LogicalName="talk-profiles.json" />
     <!-- The module manifest schema (a contract, kept with the others) and the manifests of the first-party modules. -->
     <EmbeddedResource Include="..\Bullseye.Contracts\module.schema.json" LogicalName="module.schema.json" />
+    <!-- The same for a module that is not part of Bullseye. -->
+    <EmbeddedResource Include="..\Bullseye.Contracts\module-package.schema.json" LogicalName="module-package.schema.json" />
     <EmbeddedResource Include="..\Bullseye.Contracts\settings-targets.json" LogicalName="settings-targets.json" />
     <!-- The model library's catalogue, the same models.json the AI host's registry reads. -->
     <EmbeddedResource Include="..\Bullseye.Ai.Inference\models.json" LogicalName="model-catalogue.json" />

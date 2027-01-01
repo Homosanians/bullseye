@@ -431,12 +431,13 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     /// Applies what a camera being added or deleted does to every user's view and edit scope, and to every
     /// notification filter (which takes a new camera exactly as a view scope does). A scope is written back only
     /// when it changed. A notification scope that does not read is left alone: its owner sees it as damaged.
-    /// The camera's id leaves every access token's list, added or deleted: a token reaches the cameras it was made for, never a later one.
+    /// The camera's id leaves the list of every access token and added module, added or deleted: each reaches the cameras it was given, never a later one.
     /// </summary>
     private static void ScopesFollow(
         SqliteConnection connection, SqliteTransaction transaction, string cameraId, Func<User, User> users, Func<CameraScope, CameraScope> notifications)
     {
         Tokens.AccessTokens.ForgetCamera(connection, transaction, cameraId);
+        Modules.Added.AddedModuleStore.ForgetCamera(connection, transaction, cameraId);
 
         var rows = new List<(string Id, Role Role, CameraScope View, CameraScope Edit)>();
         using (SqliteCommand read = connection.CreateCommand())

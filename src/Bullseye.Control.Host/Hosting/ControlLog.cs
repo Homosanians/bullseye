@@ -84,6 +84,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The access token {TokenId} from {Source} was refused {Method} {Route}: {Why}")]
     public static partial void TokenDenied(ILogger logger, string tokenId, IPAddress? source, string method, string route, string why);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The added module {ModuleId} from {Source} was refused {Method} {Route}: {Why}")]
+    public static partial void ModuleDenied(ILogger logger, string moduleId, IPAddress? source, string method, string route, string why);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "{UserId} was denied {Action} on camera {Camera}: {Reason}")]
     public static partial void AccessDenied(ILogger logger, string userId, AccessAction action, string camera, AccessReason reason);
 
@@ -647,11 +650,11 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{User} opened the event stream")]
     public static partial void EventStreamOpened(ILogger logger, string user);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The access token {TokenId} asks too often: more than {Limit} requests in a minute")]
-    public static partial void ProgramAsksTooOften(ILogger logger, string tokenId, int limit);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The program {ProgramId} asks too often: more than {Limit} requests in a minute")]
+    public static partial void ProgramAsksTooOften(ILogger logger, string programId, int limit);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The access token {TokenId} opened a stream of events")]
-    public static partial void ProgramStreamOpened(ILogger logger, string tokenId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The program {ProgramId} opened a stream of events")]
+    public static partial void ProgramStreamOpened(ILogger logger, string programId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A program's stream of events was closed: the events could not be read ({Error})")]
     public static partial void ProgramStreamFailed(ILogger logger, string error);
@@ -1332,6 +1335,15 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the access tokens failed ({ErrorType}); the change is made all the same")]
     public static partial void TokenListenerFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A listener for a change of the added modules failed ({ErrorType}); the change is made all the same")]
+    public static partial void ModuleListenerFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Keys of added modules ended, but writing that to the audit log failed ({ErrorType}); they are ended all the same")]
+    public static partial void ModuleKeyEndNotLogged(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The {Column} stored for the added module {Number} can no longer be read; the module goes on without it, and no other module is touched")]
+    public static partial void AddedModuleUnreadable(ILogger logger, long number, string column);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The access token expiry watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void TokenExpiryWatchFailed(ILogger logger, string errorType);

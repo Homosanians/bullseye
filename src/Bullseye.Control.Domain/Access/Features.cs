@@ -55,11 +55,16 @@ public static class FeatureRules
         };
     }
 
-    /// <summary>The user's level of a feature: manage for an admin, else the one stored for them, else the default.</summary>
+    /// <summary>The user's level of a feature: none for <see cref="User.Nobody"/>, manage for an admin, else the one stored for them, else the default.</summary>
     public static FeatureLevel LevelOf(User user, UserFeature feature)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(feature);
+        if (user.IsNobody)
+        {
+            return FeatureLevel.None;
+        }
+
         if (user.Role == Role.Admin)
         {
             return FeatureLevel.Manage;

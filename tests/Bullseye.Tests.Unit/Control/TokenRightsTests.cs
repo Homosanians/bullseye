@@ -37,8 +37,9 @@ public class TokenRightsTests
         Principal who = AdminsToken(TokenRightRules.All);
 
         Assert.All(
-            AllActions.Where(action => !Open.ContainsKey(action)),
+            AllActions.Where(action => !Open.ContainsKey(action) && action != AccessAction.SendEvents),
             action => Assert.Equal(Deny(AccessReason.TokenTooNarrow), AccessControl.Decide(who, action, Gate)));
+        Assert.Equal(Deny(AccessReason.ModuleOnly), AccessControl.Decide(who, AccessAction.SendEvents, Gate));
         Assert.All(Open.Keys, action => Assert.Equal(Allow(AccessReason.Admin), AccessControl.Decide(who, action, Gate)));
     }
 
@@ -79,7 +80,9 @@ public class TokenRightsTests
                 Assert.True(expected == decision.Allowed, $"set {bits}, {action} on {camera}: expected {expected}, got {decision}");
                 if (!closed)
                 {
-                    Assert.Equal(Deny(AccessReason.TokenTooNarrow), decision);
+                    // Sending events is refused to the owner first, as a module's alone.
+                    AccessReason reason = action == AccessAction.SendEvents ? AccessReason.ModuleOnly : AccessReason.TokenTooNarrow;
+                    Assert.Equal(Deny(reason), decision);
                 }
             }
         }
@@ -238,7 +241,23 @@ public class TokenRightsTests
         Assert.True(TokenRightRules.IsClosed(TokenRightRules.All));
 
         // A right this version does not know.
-        Assert.False(TokenRightRules.IsClosed(TokenRightRules.All | (TokenRights)32));
+        Assert.False(TokenRightRules.IsClosed(TokenRightRules.All | (TokenRights)64));
+    }
+
+    [Fact]
+    public void Sending_events_is_no_right_of_a_token()
+    {
+        Assert.Equal((TokenRights)32, TokenRights.SendEvents);
+        Assert.False(TokenRightRules.TryParse(["read", "send_events"], out TokenRights none));
+        Assert.Equal(TokenRights.None, none);
+        Assert.False(TokenRightRules.All.HasFlag(TokenRights.SendEvents));
+        Assert.False(TokenRightRules.IsClosed(TokenRights.SendEvents));
+        Assert.False(TokenRightRules.IsClosed(TokenRightRules.All | TokenRights.SendEvents));
+        Assert.Equal(TokenRights.None, TokenRightRules.NeededFor(AccessAction.SendEvents));
+        Assert.False(TokenRightRules.Allows(TokenRights.SendEvents, AccessAction.SendEvents));
+        Assert.Equal(
+            Deny(AccessReason.ModuleOnly),
+            AccessControl.Decide(AdminsToken(TokenRightRules.All | TokenRights.SendEvents), AccessAction.SendEvents, Gate));
     }
 
     [Theory]

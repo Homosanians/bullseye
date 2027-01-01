@@ -17,7 +17,7 @@ public sealed record ActiveModeModel(string Mode, string Reason, DateTimeOffset?
 /// <summary>A mode there is to switch to: <c>home</c> and <c>away</c>, both built in.</summary>
 public sealed record ModeInfoModel(string Id, bool BuiltIn);
 
-/// <summary>Who switched: <paramref name="Kind"/> is <c>user</c> or <c>token</c>.</summary>
+/// <summary>Who switched: <paramref name="Kind"/> is <c>user</c>, <c>token</c> or <c>module</c>.</summary>
 public sealed record ModeActorModel(string Kind, string Id, string Name);
 
 /// <summary>The manual switch in effect or stored: its mode, when the server made it, and <paramref name="Hold"/> <c>schedule</c> or <c>indefinite</c>. <paramref name="By"/> is null for a token, which is not told who.</summary>
@@ -293,20 +293,20 @@ public static class ModesApi
         return bracket >= 0 ? "hours" + path[bracket..] : "hours";
     }
 
-    /// <summary>Who a switch is written down under: the token of the request, else its user.</summary>
+    /// <summary>Who a switch is written down under: the program of the request, else its user.</summary>
     internal static ModeActor ActorOf(HttpContext context)
     {
-        if (context.Token() is { } token)
+        if (context.Program() is { } program)
         {
-            return new ModeActor(ModeActor.Token, token.Id, token.Name, ClientAddress.Of(context)?.ToString());
+            return new ModeActor(program.Module is null ? ModeActor.Token : ModeActor.Module, program.Id, program.Name, ClientAddress.Of(context)?.ToString());
         }
 
         UserRecord user = context.SignedInUser()!;
         return new ModeActor(ModeActor.User, user.Id, user.Name, ClientAddress.Of(context)?.ToString());
     }
 
-    /// <summary>The modes for whoever asks. A token is not told who switched: that is a user's or another token's name.</summary>
-    private static IResult Answer(HttpContext context, ModeClock clock) => Results.Ok(Model(clock, tellsWho: context.TokenPrincipal() is null));
+    /// <summary>The modes for whoever asks. Only a person is told who switched: that is a user's or another token's name.</summary>
+    private static IResult Answer(HttpContext context, ModeClock clock) => Results.Ok(Model(clock, tellsWho: context.Principal() is { IsPerson: true }));
 
     private static ModesModel Model(ModeClock clock, bool tellsWho)
     {
