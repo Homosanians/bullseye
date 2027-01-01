@@ -104,7 +104,14 @@ function InviteDialog({ shown, onClose }: { shown: ShownInvite; onClose: () => v
   );
 }
 
-type Open = { id: string } | 'new' | null;
+/** What a panel was opened for: each opening is an object of its own, so that a late answer knows its panel. */
+type Target = { id: string } | { id: null };
+
+/** The panel that is open, and whether it holds unsaved changes. */
+interface OpenPanel {
+  target: Target;
+  dirty: boolean;
+}
 
 /**
  * Settings › Users & Access: everyone who can sign in, as a dense table (cards on a phone). A row
@@ -120,8 +127,11 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
   const cameras = useCameraNames(isAdmin);
   const [users, setUsers] = useState<UserSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<Open>(null);
-  const [dirty, setDirty] = useState(false);
+  const [panel, setPanel] = useState<OpenPanel | null>(null);
+  const open = panel?.target ?? null;
+  const dirty = panel?.dirty ?? false;
+  /** What the server refused to a user whose panel is gone. */
+  const [refusedLate, setRefusedLate] = useState<string | null>(null);
   // The page's leave guard is told whether the open panel holds unsaved changes; gone, it holds none.
   const report = useRef(onDirty);
   useEffect(() => {
@@ -136,7 +146,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
     },
     [],
   );
-  const [asking, setAsking] = useState<Open | undefined>(undefined);
+  const [asking, setAsking] = useState<Target | null>(null);
   const [shown, setShown] = useState<ShownInvite | null>(null);
 
   const load = useCallback(() => {
@@ -206,23 +216,30 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
     [now],
   );
 
+  function show(target: Target) {
+    setRefusedLate(null);
+    setPanel({ target, dirty: false });
+  }
+
   /** Opens a panel; with unsaved changes in the one open, asks first. */
-  function choose(target: Open) {
-    const same =
-      target === open ||
-      (target !== null &&
-        open !== null &&
-        target !== 'new' &&
-        open !== 'new' &&
-        target.id === open.id);
-    if (same) return;
+  function choose(target: Target) {
+    if (open !== null && target.id === open.id) return;
     if (dirty) setAsking(target);
-    else setOpen(target);
+    else show(target);
+  }
+
+  /**
+   * Changes the panel opened for `target`, and no other: what a panel asked the server may be
+   * answered after another one took its place.
+   */
+  function changeOwn(target: Target, next: (now: OpenPanel) => OpenPanel | null) {
+    setPanel((now) => (now?.target === target ? next(now) : now));
   }
 
   const person =
-    open !== null && open !== 'new' ? (users?.find((u) => u.id === open.id) ?? null) : null;
-  const panelOpen = open === 'new' || person !== null;
+    open !== null && open.id !== null ? (users?.find((u) => u.id === open.id) ?? null) : null;
+  const panelFor = open !== null && (open.id === null || person !== null) ? open : null;
+  const panelOpen = panelFor !== null;
 
   if (!isAdmin) return null;
 
@@ -243,7 +260,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
               aria-haspopup="dialog"
               className={styles.listEnd}
               onClick={() => {
-                choose('new');
+                choose({ id: null });
               }}
             >
               <Icon icon={Plus} />
@@ -257,7 +274,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
             aria-haspopup="dialog"
             className={styles.tapLink}
             onClick={() => {
-              choose('new');
+              choose({ id: null });
             }}
           >
             Add user
@@ -269,6 +286,12 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
             <Button variant="link" className={styles.tapLink} onClick={load}>
               Try again
             </Button>
+          </p>
+        )}
+        {/* A panel over the page hides it: it is said once that is closed. */}
+        {refusedLate !== null && (docks || !panelOpen) && (
+          <p role="alert" className={styles.danger}>
+            {refusedLate}
           </p>
         )}
         {phone ? (
@@ -335,16 +358,16 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           </div>
         )}
       </div>
-      {panelOpen && (
+      {panelFor !== null && (
         <UserPanel
           key={person?.id ?? 'new'}
           user={person}
           cameras={cameras}
           modal={!docks}
           onClose={() => {
-            setDirty(false);
-            setOpen(null);
+            changeOwn(panelFor, () => null);
           }}
+          onRefusedLate={setRefusedLate}
           onChanged={(changed) => {
             setUsers((list) =>
               list === null
@@ -356,12 +379,16 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           }}
           onDeleted={(id) => {
             setUsers((list) => list?.filter((u) => u.id !== id) ?? list);
+            // Any panel of theirs goes with them, also one that was opened again since.
+            setPanel((now) => (now?.target.id === id ? null : now));
           }}
           onInvite={(invite, userName, email) => {
             setShown({ invite, userName, email });
             load();
           }}
-          onDirty={setDirty}
+          onDirty={(next) => {
+            changeOwn(panelFor, (now) => ({ ...now, dirty: next }));
+          }}
         />
       )}
       {shown && (
@@ -372,18 +399,17 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           }}
         />
       )}
-      {asking !== undefined && (
+      {asking !== null && (
         <ConfirmDialog
           title="Discard unsaved changes?"
           confirmLabel="Discard changes"
           destructive
           onCancel={() => {
-            setAsking(undefined);
+            setAsking(null);
           }}
           onConfirm={() => {
-            setDirty(false);
-            setOpen(asking);
-            setAsking(undefined);
+            show(asking);
+            setAsking(null);
           }}
         >
           The changes in the open panel are lost.

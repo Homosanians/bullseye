@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
@@ -30,6 +30,13 @@ import { FeaturesField, useUserFeatures } from './FeaturesField';
 import { useMadeTokens } from './madeTokens';
 import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
 import { ScopeField } from './ScopeField';
+import {
+  sameRights,
+  touchRights,
+  withoutPutBack,
+  type PanelChanges,
+  type PanelFields,
+} from './userRights';
 import styles from './users.module.css';
 
 export const LAST_ADMIN_TEXT = 'There must be at least one active admin.';
@@ -94,13 +101,38 @@ export interface UserPanelProps {
   onDeleted: (userId: string) => void;
   /** An invite was made: the page shows its link once. */
   onInvite: (invite: Invite, userName: string, email: string | null) => void;
+  /** The server refused something after this panel was gone: the page says it, whole. */
+  onRefusedLate: (words: string) => void;
   /** Whether the panel holds unsaved changes, for the page's guard. */
   onDirty: (dirty: boolean) => void;
 }
 
+/** Whether the component is still on the page, for an answer that comes late. */
+function useMounted() {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 /** Asks for the new password of another user, in a dialog; the field is read once and emptied. */
-function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
+function SetPasswordDialog({
+  user,
+  onClose,
+  onRefusedLate,
+}: {
+  user: UserSummary;
+  onClose: () => void;
+  /** Refused after this dialog was closed: somebody may be about to pass the password on. */
+  onRefusedLate: (words: string) => void;
+}) {
   const api = useApi();
+  const { t } = useTranslation('core');
+  const mounted = useMounted();
   const field = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -122,7 +154,13 @@ function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () =
       (failure: unknown) => {
         setPending(false);
         const found = failuresOf(failure);
-        setError(found.password ?? found.general);
+        const reason = found.password ?? found.general;
+        setError(reason);
+        if (!mounted.current) {
+          onRefusedLate(
+            t('usersList.passwordNotSet', { name: user.name, reason: reason ?? '' }).trim(),
+          );
+        }
       },
     );
   }
@@ -197,6 +235,7 @@ export function UserPanel({
   onChanged,
   onDeleted,
   onInvite,
+  onRefusedLate,
   onDirty,
 }: UserPanelProps) {
   const { t } = useTranslation('core');
@@ -204,54 +243,83 @@ export function UserPanel({
   const madeTokens = useMadeTokens(user);
   /** Asked before an administrator is made less than one. */
   const [lowering, setLowering] = useState(false);
-  const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [level, setLevel] = useState<AccessLevel>(user?.level ?? 'viewOnly');
-  const [permissions, setPermissions] = useState<Permission[]>([
-    ...(user ? user.permissions : PRESETS.viewOnly),
-  ]);
-  const [viewScope, setViewScope] = useState<CameraScopeModel>(user?.viewScope ?? ALL);
-  const [editScope, setEditScope] = useState<CameraScopeModel>(user?.editScope ?? NONE);
+  const own: PanelFields = {
+    name: user?.name ?? '',
+    email: user?.email ?? '',
+    level: user?.level ?? 'viewOnly',
+    permissions: user?.permissions ?? PRESETS.viewOnly,
+    viewScope: user?.viewScope ?? ALL,
+    editScope: user?.editScope ?? NONE,
+    features: user?.features ?? {},
+  };
+  // Only what was changed here; the rest shows, and stays, as the server last said it. Somebody else
+  // may change the same user meanwhile.
+  const [draft, setDraft] = useState<PanelChanges>({});
+  const { name, email, level, permissions, viewScope, editScope } = { ...own, ...draft };
   const [how, setHow] = useState<'invite' | 'password'>('invite');
   const password = useRef<HTMLInputElement>(null);
   const [failures, setFailures] = useState<Failures>({});
   const [pending, setPending] = useState(false);
   const [settingPassword, setSettingPassword] = useState(false);
-  // Changing a field marks the panel; the initial values are the user's own.
-  const [touched, setTouched] = useState(false);
-  // Permissions layer 1: the features the box offers, the levels picked in this panel, and whether
-  // a new level was picked, so every feature shows (and is saved as) that level's default.
+  const touched = Object.keys(draft).length > 0;
+  // As it is now, for an answer that comes after another choice was made.
+  const unsaved = useRef(touched);
+  const tellDirty = useRef(onDirty);
+  useEffect(() => {
+    unsaved.current = touched;
+    tellDirty.current = onDirty;
+  });
+  useEffect(() => {
+    tellDirty.current(touched);
+  }, [touched]);
+  const mounted = useMounted();
+  /** Counts the saves, and each question cancelled: a save that only reads yet then sends nothing. */
+  const attempt = useRef(0);
+  // The user as they were when the first of the rights was changed here: what those changes mean.
+  const [builtOn, setBuiltOn] = useState<UserSummary | null>(null);
+  /** How often the choices of rights were dropped: the camera fields start anew with each. */
+  const [dropped, setDropped] = useState(0);
+  // Permissions layer 1: the features the box offers. Once a level is picked here, every feature
+  // shows (and is saved as) that level's default, but those picked after it.
   const features = useUserFeatures();
-  const [chosenFeatures, setChosenFeatures] = useState<Record<string, FeatureLevel>>({});
-  const [featuresFromPreset, setFeaturesFromPreset] = useState(false);
+  const featuresFromPreset = draft.level !== undefined;
 
   const held = heldBy(level, permissions);
   const featureLevels: Record<string, FeatureLevel> = Object.fromEntries(
     features.map((feature) => [
       feature.id,
-      chosenFeatures[feature.id] ??
+      draft.features?.[feature.id] ??
         (featuresFromPreset ? undefined : user?.features?.[feature.id]) ??
         featureDefault(feature, level, held),
     ]),
   );
   const mayEdit = held.includes('editDeviceSettings');
-  const touch =
-    <Value,>(set: (value: Value) => void) =>
-    (value: Value) => {
-      set(value);
-      setTouched(true);
-      onDirty(true);
-    };
+  const change = (fields: PanelChanges) => {
+    const next = withoutPutBack(own, { ...draft, ...fields });
+    setDraft(next);
+    setBuiltOn((was) => (touchRights(next) ? (was ?? user) : null));
+  };
+
+  /** Somebody else changed the rights: they show as they are, and only what is not a right stays changed. */
+  function showRightsNow(now: UserSummary) {
+    onChanged(now);
+    setDraft(({ name: typedName, email: typedEmail }) => ({
+      ...(typedName === undefined ? {} : { name: typedName }),
+      ...(typedEmail === undefined ? {} : { email: typedEmail }),
+    }));
+    setBuiltOn(null);
+    setDropped((was) => was + 1);
+    setFailures({ general: t('usersList.rightsChanged', { name: now.name }) });
+  }
 
   function chooseLevel(next: AccessLevel) {
-    // A preset shows what it holds; Custom starts from what the person has now.
-    if (next !== 'custom') setPermissions([...PRESETS[next]]);
-    setLevel(next);
-    // A level shows its defaults for every feature, as the box will hold them.
-    setChosenFeatures({});
-    setFeaturesFromPreset(true);
-    setTouched(true);
-    onDirty(true);
+    // A preset shows what it holds; Custom starts from what the person has now. The features follow
+    // the level, as the box will hold them.
+    change({
+      level: next,
+      permissions: next === 'custom' ? permissions : PRESETS[next],
+      features: {},
+    });
   }
 
   async function act(run: () => Promise<void>) {
@@ -260,15 +328,33 @@ export function UserPanel({
     try {
       await run();
     } catch (error) {
-      setFailures(failuresOf(error));
+      const found = failuresOf(error);
+      setFailures(found);
+      if (!mounted.current) {
+        const reason = Object.values(found).join(' ');
+        onRefusedLate(
+          user === null
+            ? t('usersList.notAdded', { name: name.trim(), reason })
+            : t('usersList.notChanged', { name: user.name, reason }),
+        );
+      }
     } finally {
       setPending(false);
     }
   }
 
-  function save(agreed = false) {
+  /** Disables or enables them, at once. A panel that holds something unsaved stays open with it. */
+  function setDisabled(id: string, next: boolean) {
+    return act(async () => {
+      onChanged(await api.updateUser(id, { disabled: next }));
+      if (!unsaved.current) onClose();
+    });
+  }
+
+  /** Settles once the server has answered, or at once where there is nothing to send yet. */
+  async function save(agreed = false): Promise<void> {
     // Save is busy, not disabled, while it runs (README rule 23); Enter in a field comes here too.
-    if (pending) return;
+    if (pending || (user !== null && !touched)) return;
     if (name.trim() === '') {
       setFailures({ name: 'Enter a name.' });
       return;
@@ -282,47 +368,75 @@ export function UserPanel({
       setFailures({ password: 'Enter a first password.' });
       return;
     }
-    if (!agreed && user?.level === 'full' && level !== 'full') {
-      setLowering(true);
-      return;
-    }
-    const shared = {
+    const fields = {
       name: name.trim(),
       email: email.trim() === '' ? null : email.trim(),
-      level,
-      ...(level === 'custom' ? { permissions } : {}),
-      ...(level === 'full' ? {} : { viewScope }),
-      ...(level !== 'full' && mayEdit ? { editScope } : {}),
     };
+    const access = { level, ...(level === 'custom' ? { permissions: [...permissions] } : {}) };
     // A level picked here: every feature follows it but those picked after it (null clears a level
     // chosen before). Else only the levels picked here change.
+    const picked = draft.features ?? {};
     const pickedFeatures: Record<string, FeatureLevel | null> =
       level === 'full'
         ? {}
         : featuresFromPreset && user !== null
-          ? Object.fromEntries(
-              features.map((feature) => [feature.id, chosenFeatures[feature.id] ?? null]),
-            )
-          : chosenFeatures;
+          ? Object.fromEntries(features.map((feature) => [feature.id, picked[feature.id] ?? null]))
+          : picked;
     const withFeatures = Object.keys(pickedFeatures).length > 0 ? { features: pickedFeatures } : {};
-    void act(async () => {
+    await act(async () => {
       if (user === null) {
         const request: NewUserRequest = {
-          ...shared,
-          ...(level === 'full' ? {} : { features: chosenFeatures }),
+          ...fields,
+          ...access,
+          ...(level === 'full' ? {} : { features: picked }),
           viewScope: level === 'full' ? ALL : viewScope,
+          ...(level !== 'full' && mayEdit ? { editScope } : {}),
           ...(how === 'password' ? { password: typedPassword } : {}),
         };
         if (password.current) password.current.value = '';
         const created = await api.createUser(request);
         onChanged(created.user);
-        onDirty(false);
         if (created.invite) onInvite(created.invite, created.user.name, created.user.email);
         onClose();
       } else {
-        const request: UpdateUserRequest = { ...shared, ...withFeatures };
-        onChanged(await api.updateUser(user.id, request));
-        onDirty(false);
+        let before = user;
+        if (builtOn !== null) {
+          // Somebody else may have changed the rights since the list was read: what was chosen here
+          // was chosen for the ones shown, and would undo theirs unseen.
+          attempt.current += 1;
+          const mine = attempt.current;
+          const now = (await api.listUsers()).find((each) => each.id === user.id);
+          if (attempt.current !== mine || !mounted.current) return;
+          if (now !== undefined && !sameRights(now, builtOn)) {
+            showRightsNow(now);
+            return;
+          }
+          if (!agreed && now?.level === 'full' && level !== 'full') {
+            setLowering(true);
+            return;
+          }
+          before = now ?? user;
+        }
+        // An administrator has no cameras of their own: one who is lowered gets those shown here.
+        const lowered = before.level === 'full' && level !== 'full';
+        const couldEdit = heldBy(before.level, before.permissions).includes('editDeviceSettings');
+        const request: UpdateUserRequest = {
+          ...(draft.name === undefined || fields.name === user.name ? {} : { name: fields.name }),
+          ...(draft.email === undefined || fields.email === user.email
+            ? {}
+            : { email: fields.email }),
+          // Permissions are the custom level's: the server takes them with it.
+          ...(draft.level === undefined && draft.permissions === undefined ? {} : access),
+          ...(level !== 'full' && (lowered || draft.viewScope !== undefined) ? { viewScope } : {}),
+          ...(level !== 'full' &&
+          mayEdit &&
+          (lowered || !couldEdit || draft.editScope !== undefined)
+            ? { editScope }
+            : {}),
+          ...withFeatures,
+        };
+        // A space after the name is a change to look at, and none to send.
+        if (Object.keys(request).length > 0) onChanged(await api.updateUser(user.id, request));
         onClose();
       }
     });
@@ -331,6 +445,11 @@ export function UserPanel({
   const isNew = user === null;
   const invited = user?.status === 'invited';
   const disabled = user?.status === 'disabled';
+  // Disable and Enable take each other's place: the focus that was on the one goes to the other.
+  const stateLink = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) stateLink.current?.focus();
+  }, [disabled]);
 
   return (
     <>
@@ -338,27 +457,15 @@ export function UserPanel({
         title={isNew ? 'Add user' : user.name}
         mode={modal ? 'modal' : 'docked'}
         dirty={touched}
-        onClose={() => {
-          onDirty(false);
-          onClose();
-        }}
+        onClose={onClose}
         footer={
           <div className={styles.footer}>
-            <Button
-              variant="text"
-              onClick={() => {
-                onDirty(false);
-                onClose();
-              }}
-              disabled={pending}
-            >
+            <Button variant="text" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
             <Button
               variant="primary"
-              onClick={() => {
-                save();
-              }}
+              onClick={() => void save()}
               disabled={!isNew && !touched}
               busy={pending}
             >
@@ -372,7 +479,7 @@ export function UserPanel({
           aria-label={isNew ? 'New user' : `User ${user.name}`}
           onSubmit={(event) => {
             event.preventDefault();
-            save();
+            void save();
           }}
           noValidate
         >
@@ -383,7 +490,7 @@ export function UserPanel({
             value={name}
             error={failures.name}
             onChange={(event) => {
-              touch(setName)(event.target.value);
+              change({ name: event.target.value });
             }}
           />
           <TextInput
@@ -394,7 +501,7 @@ export function UserPanel({
             value={email}
             error={failures.email}
             onChange={(event) => {
-              touch(setEmail)(event.target.value);
+              change({ email: event.target.value });
             }}
           />
           <div className={styles.group} role="group" aria-label="Level">
@@ -412,7 +519,12 @@ export function UserPanel({
           {level === 'custom' && (
             <div className={styles.group}>
               <span className={styles.fieldLabel}>Permissions</span>
-              <PermissionTree value={permissions} onChange={touch(setPermissions)} />
+              <PermissionTree
+                value={permissions}
+                onChange={(next) => {
+                  change({ permissions: next });
+                }}
+              />
               {failures.permissions && (
                 <p role="alert" className={styles.danger}>
                   {failures.permissions}
@@ -425,26 +537,30 @@ export function UserPanel({
             level={level}
             value={featureLevels}
             onChange={(feature, next) => {
-              setChosenFeatures((was) => ({ ...was, [feature]: next }));
-              setTouched(true);
-              onDirty(true);
+              change({ features: { ...draft.features, [feature]: next } });
             }}
           />
           {level !== 'full' && (
             <ScopeField
-              key={`view-${level}`}
+              // The field keeps its own All, All except or Only: another scope from the server starts it anew.
+              key={`view-${level}-${String(dropped)}-${JSON.stringify(user?.viewScope)}`}
               label="Cameras they may watch"
               value={viewScope}
-              onChange={touch(setViewScope)}
+              onChange={(next) => {
+                change({ viewScope: next });
+              }}
               cameras={cameras}
               emptyOnlyNote="No camera is chosen, so they will see nothing."
             />
           )}
           {level !== 'full' && mayEdit && (
             <ScopeField
+              key={`edit-${String(dropped)}-${JSON.stringify(user?.editScope)}`}
               label="Cameras they may change"
               value={editScope}
-              onChange={touch(setEditScope)}
+              onChange={(next) => {
+                change({ editScope: next });
+              }}
               cameras={cameras}
               emptyOnlyNote="No camera is chosen, so they can change none."
             />
@@ -493,12 +609,12 @@ export function UserPanel({
                   label={invited ? 'Resend invite' : 'Send reset link'}
                   title={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
                   confirmLabel="Send invite"
-                  onConfirm={() => {
-                    void act(async () => {
+                  onConfirm={() =>
+                    act(async () => {
                       const invite = await api.reinviteUser(user.id);
                       onInvite(invite, user.name, user.email);
-                    });
-                  }}
+                    })
+                  }
                 >
                   {invited
                     ? 'The link they were sent stops working. A new link is made.'
@@ -518,31 +634,24 @@ export function UserPanel({
               )}
               {disabled ? (
                 <Button
+                  ref={stateLink}
                   variant="link"
                   disabled={pending}
                   onClick={() => {
-                    void act(async () => {
-                      onChanged(await api.updateUser(user.id, { disabled: false }));
-                      onClose();
-                    });
+                    void setDisabled(user.id, false);
                   }}
                 >
                   Enable
                 </Button>
               ) : (
                 <ConfirmAction
+                  ref={stateLink}
                   label="Disable"
                   confirmLabel="Disable"
-                  onConfirm={() => {
-                    void act(async () => {
-                      onChanged(await api.updateUser(user.id, { disabled: true }));
-                      onClose();
-                    });
-                  }}
+                  onConfirm={() => setDisabled(user.id, true)}
                 >
                   {user.name} cannot sign in until you enable them again.
-                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}{' '}
-                  {t('accessTokens.editsDropped')}
+                  {madeTokens.paused !== null && ` ${madeTokens.paused}`}
                 </ConfirmAction>
               )}
               {!user.isYou && (
@@ -551,14 +660,13 @@ export function UserPanel({
                   title={`Delete ${user.name}?`}
                   confirmLabel="Delete"
                   destructive
-                  onConfirm={() => {
-                    void act(async () => {
+                  onConfirm={() =>
+                    act(async () => {
                       await api.deleteUser(user.id);
                       onDeleted(user.id);
-                      onDirty(false);
                       onClose();
-                    });
-                  }}
+                    })
+                  }
                 >
                   {user.name} is removed and can no longer sign in. This cannot be undone.
                   {madeTokens.ended !== null && ` ${madeTokens.ended}`}
@@ -573,13 +681,17 @@ export function UserPanel({
           title={t('accessTokens.lowerTitle', { name: user.name })}
           confirmLabel={t('accessTokens.lowerSave')}
           destructive
+          busy={pending}
           onCancel={() => {
+            attempt.current += 1;
             setLowering(false);
           }}
-          onConfirm={() => {
-            setLowering(false);
-            save(true);
-          }}
+          // A refusal may be about a field of the panel: the question goes, and the panel says it.
+          onConfirm={() =>
+            void save(true).finally(() => {
+              setLowering(false);
+            })
+          }
         >
           {t('accessTokens.lowerBody', { name: user.name })}
           {madeTokens.ended !== null && ` ${madeTokens.ended}`}
@@ -591,6 +703,7 @@ export function UserPanel({
           onClose={() => {
             setSettingPassword(false);
           }}
+          onRefusedLate={onRefusedLate}
         />
       )}
     </>

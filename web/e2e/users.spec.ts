@@ -67,6 +67,22 @@ test('an admin adds a View only user with an invite, who opens the link, sets a 
   await expect(page.getByRole('button', { name: /Signed in as Cleo/ })).toBeVisible();
 });
 
+test('after Disable with a choice that is not saved, the focus is on Enable in the same panel', async ({
+  page,
+}) => {
+  await openUsers(page);
+  await page.getByRole('button', { name: /^Ann/ }).click();
+  const form = page.getByRole('form', { name: 'User Ann' });
+  await form.getByText('Live only', { exact: true }).click();
+  await form.getByRole('button', { name: 'Disable' }).click();
+  await page
+    .getByRole('dialog', { name: 'Disable' })
+    .getByRole('button', { name: 'Disable' })
+    .click();
+  await expect(form.getByRole('button', { name: 'Enable' })).toBeFocused();
+  await expect(form.getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
 test('custom permissions: playback download ticks playback and live, and clearing live clears them all', async ({
   page,
 }) => {

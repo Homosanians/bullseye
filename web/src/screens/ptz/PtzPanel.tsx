@@ -1,4 +1,5 @@
 import { Bookmark, House, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import {
   useCallback,
   useEffect,
@@ -55,11 +56,21 @@ export function presetMoveText(result: PtzAction, preset: PtzPreset): string | n
   return !result.verified && checked ? actionText(result, preset.name) : null;
 }
 
-type Dialog =
-  | { kind: 'rename'; preset: PtzPreset }
-  | { kind: 'delete'; preset: PtzPreset; uses: PtzUse[] | null }
-  | { kind: 'rewrite'; preset: PtzPreset; uses: PtzUse[] | null }
-  | { kind: 'home'; uses: PtzUse[] | null };
+interface RenameQuestion {
+  kind: 'rename';
+  preset: PtzPreset;
+}
+/** `uses`: what uses the preset, once Bullseye has said so; confirming after that sends `force`. */
+interface PresetQuestion {
+  kind: 'delete' | 'rewrite';
+  preset: PtzPreset;
+  uses: PtzUse[] | null;
+}
+interface HomeQuestion {
+  kind: 'home';
+  uses: PtzUse[] | null;
+}
+type Dialog = RenameQuestion | PresetQuestion | HomeQuestion;
 
 const KIND_WORDS: Record<PtzPreset['kind'], string> = {
   camera: 'Camera slot',
@@ -347,6 +358,7 @@ export function PtzPresets({
   head?: { id: string; onClose: () => void };
 }) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const { deviceId, offer, blocked } = control;
   /** Saving, renaming, rewriting and deleting presets and setting home change the camera's setup: edit rights only. */
   const mayEdit = usePermissions().has('editDeviceSettings');
@@ -370,6 +382,23 @@ export function PtzPresets({
     setMessage(text);
   };
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // As it is now, for an answer that comes after another question was opened.
+  const openNow = useRef(dialog);
+  useEffect(() => {
+    openNow.current = dialog;
+  });
+  /** Closes the question that was answered; one opened since stays. */
+  const answered = (own: Dialog) => {
+    setDialog((now) => (now === own ? null : now));
+  };
+  /**
+   * Something uses it: the person sees what, and decides. Only then is `force` sent. Where the
+   * question was cancelled, or another one opened since, it is only said.
+   */
+  const askAgain = (own: Dialog, next: Dialog, words: string) => {
+    if (openNow.current === own) setDialog(next);
+    else say(words);
+  };
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   /** Where focus goes once the form has closed: the new row (by key), or the Add preset button. */
@@ -455,13 +484,15 @@ export function PtzPresets({
     }
   };
 
-  const rewrite = async (preset: PtzPreset, force: boolean) => {
+  const rewrite = async (own: PresetQuestion) => {
     if (working.current) return;
+    const { preset } = own;
+    const force = own.uses !== null;
     working.current = true;
     setPending(true);
     try {
       const { result } = await api.rewritePtzPreset(deviceId, preset.key, force);
-      setDialog(null);
+      answered(own);
       if (result.ok && result.verified)
         quietly(`Saved this view over “${preset.name}”.`, result.note);
       else
@@ -475,10 +506,9 @@ export function PtzPresets({
     } catch (error) {
       const uses = inUse(error);
       if (uses !== null && !force) {
-        // Something uses it: the person sees what, and decides. Only then is `force` sent.
-        setDialog({ kind: 'rewrite', preset, uses });
+        askAgain(own, { ...own, uses }, t('ptzPresets.inUse', { name: preset.name }));
       } else {
-        setDialog(null);
+        answered(own);
         say(null);
         fail(error);
       }
@@ -487,11 +517,11 @@ export function PtzPresets({
     setPending(false);
   };
 
-  const rename = async (preset: PtzPreset, name: string): Promise<string | null> => {
+  const rename = async (own: RenameQuestion, name: string): Promise<string | null> => {
     try {
-      const answer = await api.renamePtzPreset(deviceId, preset.key, name);
+      const answer = await api.renamePtzPreset(deviceId, own.preset.key, name);
       setPresets(answer.presets);
-      setDialog(null);
+      answered(own);
       quietly(`Renamed to “${name}”. The camera keeps its own name.`, '');
       return null;
     } catch (error) {
@@ -499,13 +529,15 @@ export function PtzPresets({
     }
   };
 
-  const remove = async (preset: PtzPreset, force: boolean) => {
+  const remove = async (own: PresetQuestion) => {
     if (working.current) return;
+    const { preset } = own;
+    const force = own.uses !== null;
     working.current = true;
     setPending(true);
     try {
       const answer = await api.deletePtzPreset(deviceId, preset.key, force);
-      setDialog(null);
+      answered(own);
       say(answer.result.note !== '' ? answer.result.note : `Deleted “${preset.name}”.`);
       read();
       // Deleting the home Bullseye keeps takes the Home button away.
@@ -513,10 +545,9 @@ export function PtzPresets({
     } catch (error) {
       const uses = inUse(error);
       if (uses !== null && !force) {
-        // Something uses it: the person sees what, and decides. Only then is `force` sent.
-        setDialog({ kind: 'delete', preset, uses });
+        askAgain(own, { ...own, uses }, t('ptzPresets.inUse', { name: preset.name }));
       } else {
-        setDialog(null);
+        answered(own);
         say(null);
         fail(error);
       }
@@ -525,13 +556,14 @@ export function PtzPresets({
     setPending(false);
   };
 
-  const setHome = async (force: boolean) => {
+  const setHome = async (own: HomeQuestion) => {
     if (working.current) return;
+    const force = own.uses !== null;
     working.current = true;
     setPending(true);
     try {
       const result = await api.setPtzHome(deviceId, force);
-      setDialog(null);
+      answered(own);
       say(
         result.ok && result.verified
           ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
@@ -543,9 +575,9 @@ export function PtzPresets({
     } catch (error) {
       const uses = inUse(error);
       if (uses !== null && !force) {
-        setDialog({ kind: 'home', uses });
+        askAgain(own, { ...own, uses }, t('ptzPresets.homeInUse'));
       } else {
-        setDialog(null);
+        answered(own);
         say(null);
         fail(error);
       }
@@ -825,7 +857,7 @@ export function PtzPresets({
             confirmLabel="Rename"
             initial={dialog.preset.name}
             hint="The name lives in Bullseye. The camera is not written to."
-            onSubmit={(name) => rename(dialog.preset, name)}
+            onSubmit={(name) => rename(dialog, name)}
             onCancel={closeDialog}
           />
         )}
@@ -834,9 +866,10 @@ export function PtzPresets({
             title={dialog.uses === null ? 'Delete preset' : 'This preset is in use'}
             confirmLabel={dialog.uses === null ? 'Delete' : 'Delete anyway'}
             destructive
+            busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
-              void remove(dialog.preset, dialog.uses !== null);
+              void remove(dialog);
             }}
           >
             {dialog.uses === null ? (
@@ -861,7 +894,7 @@ export function PtzPresets({
             busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
-              void rewrite(dialog.preset, dialog.uses !== null);
+              void rewrite(dialog);
             }}
           >
             {dialog.uses === null ? (
@@ -884,9 +917,10 @@ export function PtzPresets({
             title={dialog.uses === null ? 'Set home here' : 'Home is in use'}
             confirmLabel={dialog.uses === null ? 'Set home' : 'Replace anyway'}
             destructive={dialog.uses !== null}
+            busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
-              void setHome(dialog.uses !== null);
+              void setHome(dialog);
             }}
           >
             {dialog.uses === null ? (

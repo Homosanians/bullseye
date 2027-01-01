@@ -40,7 +40,7 @@ function renderPage(
   change?: (status: IntelligenceStatus) => IntelligenceStatus,
   me?: Me,
   /** An answer of its own for a write (`PATCH devices/gate/settings`), instead of the mock's. */
-  answerWrite?: (target: string, init?: RequestInit) => Response | undefined,
+  answerWrite?: (target: string, init?: RequestInit) => Response | Promise<Response> | undefined,
   box: MockControlPlane = createMockControlPlane(Date.now()),
   /** An answer of its own for a read (`GET intelligence/models`), instead of the mock's. */
   answerRead?: (target: string) => Response | undefined,
@@ -54,7 +54,7 @@ function renderPage(
     }
     if (method !== 'GET') {
       writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
-      const own = answerWrite?.(`${method} ${route(input)}`, init);
+      const own = await answerWrite?.(`${method} ${route(input)}`, init);
       if (own) return own;
     }
     const answer = await box.fetch(input, init);
@@ -786,7 +786,7 @@ test('a row drawn again in another form keeps its upload going and its button bu
         if (!target.startsWith('PUT intelligence/models/yolo11n')) return undefined;
         signal = init?.signal ?? null;
         // The upload never ends while the test looks.
-        return new Promise<Response>(() => undefined) as unknown as Response;
+        return new Promise<Response>(() => undefined);
       },
       undefined,
       libraryOf(
@@ -1263,6 +1263,44 @@ test('clearing the wrong detection dataset asks first', async () => {
       true,
     );
   });
+});
+
+test('clearing the dataset waits for the server, and a refusal is said beside its link', async () => {
+  const user = userEvent.setup();
+  let refuse: () => void = () => undefined;
+  renderPage(
+    (status) => ({ ...status, wrongDetections: { count: 3, bytes: 3_000_000 } }),
+    undefined,
+    (target) =>
+      target.startsWith('DELETE intelligence/wrong-detections')
+        ? new Promise<Response>((resolve) => {
+            refuse = () => {
+              resolve(
+                Response.json(
+                  { type: 'about:blank', title: 'The server is busy', status: 503 },
+                  { status: 503 },
+                ),
+              );
+            };
+          })
+        : undefined,
+  );
+  const dataset = await screen.findByRole('region', { name: 'Wrong detections' });
+  await within(dataset).findByText(/3 detections/);
+  await user.click(within(dataset).getByRole('button', { name: 'Clear the dataset' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Clear the dataset?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Clear the dataset' }));
+
+  expect(dialog).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Clear the dataset' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  refuse();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(within(dataset).getByText('The server is busy')).toBeInTheDocument();
 });
 
 test('the global detection card writes the global layer', async () => {

@@ -24,10 +24,22 @@ async function openLive(page: Page, cameras: number, columns?: number): Promise<
 }
 
 /**
- * At rest: the grid's bottom on the bottom of its room (what scrolls it, less its padding), ±1 px,
- * and, where the grid does not scroll, every tile wholly inside it. Returns the tiles shown whole.
+ * Waits for the grid to rest (`placedWhole`) and returns the tiles shown whole. A look may fall between
+ * two steps of the layout, before the browser draws them; `expect.poll` ends at the first look that throws.
  */
 async function wholeAtRest(page: Page): Promise<number> {
+  let whole = 0;
+  await expect(async () => {
+    whole = await placedWhole(page);
+  }).toPass({ timeout: 5_000 });
+  return whole;
+}
+
+/**
+ * One look: the grid's bottom on the bottom of its room (what scrolls it, less its padding), ±1 px,
+ * and, where the grid does not scroll, every tile wholly inside it. Returns the tiles shown whole.
+ */
+async function placedWhole(page: Page): Promise<number> {
   return grid(page).evaluate((list) => {
     let scroller: HTMLElement | null = null;
     for (let at = list.parentElement; at !== null; at = at.parentElement) {
@@ -78,10 +90,15 @@ async function noOptionNoPages(page: Page): Promise<void> {
   await expect(options).toBeHidden();
 }
 
+/** Full screen, for the browser and for the app, which hears of it a moment later and then lays the wall out. */
 async function fullScreen(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Full screen' }).click();
   await expect
-    .poll(() => page.evaluate(() => document.fullscreenElement?.hasAttribute('data-whole-rows')))
+    .poll(() =>
+      page.evaluate(
+        () => document.fullscreenElement?.matches('[data-fullscreen][data-whole-rows]') === true,
+      ),
+    )
     .toBe(true);
 }
 

@@ -255,6 +255,9 @@ public sealed record EventChange(BoxEvent Event, EventPhase Phase)
     /// </summary>
     public IReadOnlyCollection<string> NewFacts { get; init; } = [];
 
+    /// <summary>For a revision of a recorded event, the names of the facts it took away: a mark that is gone may be the whole news.</summary>
+    public IReadOnlyCollection<string> GoneFacts { get; init; } = [];
+
     /// <summary>
     /// True for an update that only changed what a module added to the event (<see cref="EventEnrichment"/>). Nothing of the event itself
     /// moved: it is no sign that the track lives or changed, so a listener that acts on those lets it pass.

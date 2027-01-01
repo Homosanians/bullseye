@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -381,6 +381,185 @@ test('deleting a user asks first, and a disabled user can be enabled', async () 
   expect(screen.getByRole('form', { name: 'User Ann' })).toBeInTheDocument();
 });
 
+test('disabling waits for the server, and keeps what is not saved yet in the open panel', async () => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+
+  // Nothing is done until the server says so: whoever sees the question go knows that it is.
+  expect(ask).toBeInTheDocument();
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).getByText('Disabled'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+
+  // Enabling again keeps it too.
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  expect(await within(form).findByRole('button', { name: 'Disable' })).toBeInTheDocument();
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+/** Holds the answer to one kind of request until `answer` is called. */
+function holding(kind: string) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const intercept = async (method: string, _url: string, sent: Response) => {
+    if (method === kind) await held;
+    return sent;
+  };
+  return {
+    intercept,
+    answer: () => {
+      answer();
+    },
+  };
+}
+
+test('deleting waits for the server, and the person is gone once the question is', async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Delete' })).toHaveAttribute('aria-busy', 'true');
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole('form', { name: 'User Ann' })).not.toBeInTheDocument();
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).queryByRole('button', { name: /^Ann/ }),
+  ).not.toBeInTheDocument();
+});
+
+test('a user the server will not delete stays, and the panel says why', async () => {
+  renderUsers((method, _url, sent) =>
+    Promise.resolve(
+      method === 'DELETE'
+        ? Response.json(
+            { type: 'about:blank', title: 'The server is busy', status: 503 },
+            { status: 503 },
+          )
+        : sent,
+    ),
+  );
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('alert')).toHaveTextContent('The server is busy');
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ann/ }),
+  ).toBeInTheDocument();
+});
+
+test('sending an invite waits for the server, and the link then has the focus', async () => {
+  const { intercept, answer } = holding('POST');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Send reset link' }));
+  const ask = await screen.findByRole('dialog', { name: 'Send an invite to reset the password' });
+  await user.click(within(ask).getByRole('button', { name: 'Send invite' }));
+
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Send invite' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  answer();
+  const invite = await screen.findByRole('dialog', { name: 'Invite link' });
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(invite).toContainElement(document.activeElement as HTMLElement);
+});
+
+test('a choice made while the server enables somebody stays in the panel too', async () => {
+  let answer = () => {};
+  let held = Promise.resolve();
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  let form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  answer();
+
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('table', { name: 'Users' })).queryByText('Disabled'),
+    ).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
+test('leaving after disabling asks about a choice that is not saved yet', async () => {
+  const user = userEvent.setup();
+  renderSettings(ADMIN_ME);
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const disable = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(disable).getByRole('button', { name: 'Disable' }));
+  await waitFor(() => {
+    expect(disable).not.toBeInTheDocument();
+  });
+  await within(form).findByRole('button', { name: 'Enable' });
+
+  act(() => {
+    window.location.hash = '#/live';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+  expect(
+    await screen.findByRole('dialog', { name: 'Discard unsaved changes?' }),
+  ).toBeInTheDocument();
+});
+
 test('a scope can be all, all except some cameras, or only some', async () => {
   renderUsers();
   const user = userEvent.setup();
@@ -582,9 +761,11 @@ test('disabling one says which stop until they are enabled again', async () => {
   const ask = await screen.findByRole('dialog', { name: 'Disable' });
   await waitFor(() => {
     expect(ask).toHaveTextContent(
-      `Cleo cannot sign in until you enable them again. 5 access tokens they made stop working until then: ${NAMED}. Unsaved edits in this panel are dropped.`,
+      `Cleo cannot sign in until you enable them again. 5 access tokens they made stop working until then: ${NAMED}.`,
     );
   });
+  // What is not saved yet stays, so there is nothing to warn of.
+  expect(ask).not.toHaveTextContent('dropped');
 });
 
 test("lowering an administrator's level asks first, naming the tokens it ends", async () => {
@@ -684,4 +865,694 @@ test('one who is no administrator has made no token, and the server is not asked
   await user.click(within(form).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByRole('dialog', { name: 'Delete Ann?' })).not.toHaveTextContent('token');
   expect(requests).not.toContain('GET api/v1/access-tokens');
+});
+
+/*
+ * An answer may come after its panel was left. It then belongs to nobody's panel: the one that is open now, and what was chosen in it,
+ * stay as they are, and a refusal is said on the page.
+ */
+
+const REFUSED = () =>
+  Response.json(
+    { type: 'about:blank', title: 'The server is busy', detail: 'Try again.', status: 503 },
+    { status: 503 },
+  );
+
+/** Ben's panel, opened with a choice that is not saved. */
+async function openBenAndChoose(user: ReturnType<typeof userEvent.setup>) {
+  const ben = await openRow(user, 'Ben');
+  await user.click(within(ben).getByRole('radio', { name: 'View only' }));
+  return ben;
+}
+
+function expectBenKept(ben: HTMLElement) {
+  expect(screen.getByRole('form', { name: 'User Ben' })).toBe(ben);
+  expect(within(ben).getByRole('radio', { name: 'View only' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+}
+
+const statusCell = (name: string) => {
+  const row = within(screen.getByRole('table', { name: 'Users' }))
+    .getByRole('button', { name: new RegExp(`^${name}`) })
+    .closest('tr');
+  return within(row as HTMLElement);
+};
+
+test("an answer for one user never closes another's panel, nor drops what was chosen there", async () => {
+  let held = Promise.resolve();
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(ann).not.toBeInTheDocument();
+  });
+
+  let answer = () => {};
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await user.click(within(await openRow(user, 'Ann')).getByRole('button', { name: 'Enable' }));
+  const ben = await openBenAndChoose(user);
+  answer();
+  await waitFor(() => {
+    expect(statusCell('Ann').getByText('Active')).toBeInTheDocument();
+  });
+  expectBenKept(ben);
+  // What was chosen is still known as unsaved: another row asks first.
+  await user.click(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ann/ }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Discard unsaved changes?' }),
+  ).toBeInTheDocument();
+});
+
+test("a user deleted late takes nobody else's panel along", async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const ben = await openBenAndChoose(user);
+  answer();
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('table', { name: 'Users' })).queryByRole('button', { name: /^Ann/ }),
+    ).not.toBeInTheDocument();
+  });
+  expectBenKept(ben);
+});
+
+test('the answer to a panel that was closed leaves the same user, opened again, alone', async () => {
+  const { intercept, answer } = holding('PATCH');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const first = await openRow(user, 'Ann');
+  await user.click(within(first).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const again = await openRow(user, 'Ann');
+  await user.click(within(again).getByRole('radio', { name: 'Live only' }));
+  answer();
+  await waitFor(() => {
+    expect(statusCell('Ann').getByText('Disabled')).toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(again);
+  expect(within(again).getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
+test('a refusal for a user whose panel is gone is said on the page, by name', async () => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method !== 'PATCH') return sent;
+    await held;
+    return REFUSED();
+  });
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const ben = await openBenAndChoose(user);
+  const name = within(ben).getByRole('textbox', { name: 'Name' });
+  await user.click(name);
+  refuse();
+
+  expect(
+    await screen.findByText('Ann was not changed. The server is busy. Try again.'),
+  ).toBeInTheDocument();
+  expectBenKept(ben);
+  // Whoever is typing goes on typing.
+  expect(name).toHaveFocus();
+});
+
+/*
+ * Two administrators at once: Save sends what was changed in this panel, and nothing of what it only showed.
+ */
+
+/** The list with what each change sent, and another administrator's own client on the same server. */
+function renderShared(box = createMockControlPlane(Date.now(), TEAM)) {
+  const sent: Record<string, unknown>[] = [];
+  const fetch: Fetch = (input, init) => {
+    if (init?.method === 'PATCH') {
+      sent.push(JSON.parse(init.body as string) as Record<string, unknown>);
+    }
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <UsersSection />
+    </ApiContext>,
+  );
+  return { sent, other: createApiClient({ fetch: box.fetch }) };
+}
+
+const savedUser = async (api: ReturnType<typeof createApiClient>, id: string) =>
+  (await api.listUsers()).find((one) => one.id === id);
+
+test('saving a name does not raise somebody another administrator has lowered meanwhile', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', {
+    level: 'viewOnly',
+    viewScope: { kind: 'noneExcept', cameras: ['gate'] },
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({
+    name: 'Cleo Lee',
+    level: 'viewOnly',
+    viewScope: { kind: 'noneExcept', cameras: ['gate'] },
+  });
+});
+
+test('after an answer that knew better, the panel shows it and keeps what was typed', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { level: 'viewOnly' });
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();
+  });
+  expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('Cleo Lee');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ disabled: true }, { name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ level: 'viewOnly', status: 'disabled' });
+});
+
+test('an administrator who is lowered gets the cameras the panel shows, as the server asks for them', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(
+    within(
+      await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' }),
+    ).getByRole('button', { name: 'Save' }),
+  );
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent[0]).toMatchObject({
+    level: 'liveOnly',
+    viewScope: { kind: 'allExcept', cameras: [] },
+  });
+  expect(sent[0]).not.toHaveProperty('name');
+  expect(sent[0]).not.toHaveProperty('email');
+});
+
+test('changing the level of one who is no administrator leaves their cameras out', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent[0]).toMatchObject({ level: 'liveOnly' });
+  expect(sent[0]).not.toHaveProperty('viewScope');
+});
+
+test('a level picked and picked back is no change, and is not sent', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { level: 'viewOnly' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ level: 'viewOnly' });
+});
+
+/** Cleo lowered to View only and Save pressed: the question about it, its button pressed. */
+async function takeRights(user: ReturnType<typeof userEvent.setup>) {
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
+  return { form, ask };
+}
+
+test('taking administrator rights waits for the server with the question open', async () => {
+  const { intercept, answer } = holding('PATCH');
+  renderUsers(intercept, TEAM);
+  const { form, ask } = await takeRights(userEvent.setup());
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true');
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(form).not.toBeInTheDocument();
+  expect(statusCell('Cleo').getByText('View only')).toBeInTheDocument();
+});
+
+test('rights the server will not take stay, and the panel says why with the choice kept', async () => {
+  renderUsers((method, _url, sent) => Promise.resolve(method === 'PATCH' ? REFUSED() : sent), TEAM);
+  const { form, ask } = await takeRights(userEvent.setup());
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(within(form).getByRole('alert')).toHaveTextContent('The server is busy. Try again.');
+  expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();
+  expect(statusCell('Cleo').getByText('Full')).toBeInTheDocument();
+});
+
+test('the focus goes to the link that took the place of the one that was pressed', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Enable' })).toHaveFocus();
+  });
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  await waitFor(() => {
+    expect(within(form).getByRole('button', { name: 'Disable' })).toHaveFocus();
+  });
+});
+
+test('a user deleted late, with their panel open again, leaves nothing unsaved behind', async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const first = await openRow(user, 'Ann');
+  await user.click(within(first).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const again = await openRow(user, 'Ann');
+  await user.click(within(again).getByRole('radio', { name: 'Live only' }));
+  answer();
+  await waitFor(() => {
+    expect(again).not.toBeInTheDocument();
+  });
+  expect(await openRow(user, 'Ben')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a level picked and picked back keeps the access to features that was chosen before', async () => {
+  const box = createMockControlPlane(Date.now(), TEAM);
+  await createApiClient({ fetch: box.fetch }).updateUser('ann', { features: { cases: 'manage' } });
+  const { sent } = renderShared(box);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const cases = await within(form).findByRole('radiogroup', { name: 'Cases' });
+  expect(within(cases).getByRole('radio', { name: 'Manage' })).toBeChecked();
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Cases' })).getByRole('radio', {
+      name: 'Manage',
+    }),
+  ).toBeChecked();
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Ann Lee' }]);
+});
+
+/*
+ * Rights are saved over the ones the panel was built on, or not at all: another administrator's change is never undone unseen.
+ */
+
+const ONLY_GATE = { kind: 'noneExcept' as const, cameras: ['gate'] };
+const CHANGED = (name: string) =>
+  `Nothing was saved: the rights of ${name} were changed meanwhile, and are shown here as they are now.`;
+
+test('lowering somebody who was lowered meanwhile gives them no camera back', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await other.updateUser('cleo', { level: 'viewOnly', viewScope: ONLY_GATE });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await within(form).findByText(CHANGED('Cleo'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  // She is no administrator any more, so nobody is asked about taking that from her.
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  // Her rights as they are now; the name that was typed stays.
+  expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();
+  const watch = within(form).getByRole('group', { name: 'Cameras they may watch' });
+  expect(within(watch).getByRole('radio', { name: 'Only' })).toBeChecked();
+  expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('Cleo Lee');
+  expect(statusCell('Cleo').getByText('View only')).toBeInTheDocument();
+
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ name: 'Cleo Lee', level: 'liveOnly' });
+  expect(await savedUser(other, 'cleo')).toMatchObject({
+    level: 'liveOnly',
+    viewScope: ONLY_GATE,
+  });
+});
+
+test('one ticked permission does not undo what another administrator lowered', async () => {
+  const box = createMockControlPlane(Date.now(), TEAM);
+  const other = createApiClient({ fetch: box.fetch });
+  await other.updateUser('ben', {
+    level: 'custom',
+    permissions: ['live', 'playback', 'playbackDownload', 'talk'],
+  });
+  const { sent } = renderShared(box);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ben');
+  await user.click(
+    within(form)
+      .getAllByRole('checkbox')
+      .find((each) => !(each as HTMLInputElement).checked) as HTMLElement,
+  );
+  await other.updateUser('ben', { level: 'liveOnly' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText(CHANGED('Ben'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+  expect(await savedUser(other, 'ben')).toMatchObject({ level: 'liveOnly' });
+  // Nothing of the panel's own is left to save.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('a right changed by an answer of this page is not saved over either', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await other.updateUser('ann', { viewScope: ONLY_GATE });
+  // The answer to Disable brings the other administrator's change into the list.
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await within(form).findByRole('button', { name: 'Enable' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText(CHANGED('Ann'))).toBeInTheDocument();
+  expect(sent).toEqual([{ disabled: true }]);
+});
+
+test('rights that change while the question about them is open are not taken over', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  await other.updateUser('cleo', { level: 'liveOnly', viewScope: ONLY_GATE });
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(within(form).getByText(CHANGED('Cleo'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({
+    level: 'liveOnly',
+    viewScope: ONLY_GATE,
+  });
+});
+
+test('somebody made an administrator meanwhile is not lowered without the question', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await other.updateUser('ann', { level: 'full' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText(CHANGED('Ann'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Take administrator rights from Ann?' }),
+  ).toBeInTheDocument();
+  expect(sent).toEqual([]);
+});
+
+/** The list, its reads answered by `answer` once `from` is called. */
+function renderReads(answer: (sent: Response) => Promise<Response>) {
+  let on = false;
+  const { requests } = renderUsers(
+    (method, url, sent) =>
+      on && method === 'GET' && url.endsWith('/users') ? answer(sent) : Promise.resolve(sent),
+    TEAM,
+  );
+  return {
+    patches: () => requests.filter((one) => one.startsWith('PATCH')),
+    from: () => {
+      on = true;
+    },
+  };
+}
+
+test('where the rights cannot be read again nothing is saved, and the panel says why', async () => {
+  const { patches, from } = renderReads(() => Promise.resolve(REFUSED()));
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  from();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText('The server is busy. Try again.')).toBeInTheDocument();
+  expect(patches()).toEqual([]);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
+test('changes discarded while the rights are read again are not saved after all', async () => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const { patches, from } = renderReads(async (sent) => {
+    await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  from();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard changes' }));
+  answer();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(patches()).toEqual([]);
+});
+
+test('the question cancelled while the rights are read again takes nothing', async () => {
+  let held = Promise.resolve();
+  const { patches, from } = renderReads(async (sent) => {
+    await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const ask = await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' });
+  let answer = () => {};
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  from();
+  await user.click(within(ask).getByRole('button', { name: 'Save' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  answer();
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-busy');
+  });
+  expect(patches()).toEqual([]);
+  expect(form).toBeInTheDocument();
+});
+
+test('what was typed or picked back to what it was is no change, and is not sent', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  const mail = within(form).getByRole('textbox', { name: 'E-mail (optional)' });
+  await user.type(mail, 'x');
+  await user.clear(mail);
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { email: 'cleo@example.com' });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ email: 'cleo@example.com' });
+});
+
+test('cameras, permissions and features put back to what they were are no change either', async () => {
+  const box = createMockControlPlane(Date.now(), TEAM);
+  await createApiClient({ fetch: box.fetch }).updateUser('ben', {
+    level: 'custom',
+    permissions: ['live', 'playback'],
+    viewScope: { kind: 'allExcept', cameras: [] },
+  });
+  renderShared(box);
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ben');
+  const save = screen.getByRole('button', { name: 'Save' });
+  const talk = within(form)
+    .getAllByRole('checkbox')
+    .find((each) => !(each as HTMLInputElement).checked) as HTMLElement;
+  await user.click(talk);
+  expect(save).toBeEnabled();
+  await user.click(talk);
+  expect(save).toBeDisabled();
+
+  const cases = await within(form).findByRole('radiogroup', { name: 'Cases' });
+  const was = within(cases).getByRole('radio', { checked: true });
+  await user.click(
+    within(cases)
+      .getAllByRole('radio')
+      .find((each) => each !== was) as HTMLElement,
+  );
+  expect(save).toBeEnabled();
+  await user.click(was);
+  expect(save).toBeDisabled();
+
+  const watch = within(form).getByRole('radiogroup', {
+    name: 'Cameras they may watch: which cameras',
+  });
+  await user.click(within(watch).getByRole('radio', { name: 'Only' }));
+  expect(save).toBeEnabled();
+  await user.click(within(watch).getByRole('radio', { name: 'All' }));
+  expect(save).toBeDisabled();
+});
+
+test('Enter with nothing changed sends nothing and leaves the panel as it is', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  fireEvent.submit(form);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toEqual([]);
+  expect(form).toBeInTheDocument();
+
+  // Nor after a level that was picked back: there is nothing to save, nor to ask about on leaving.
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  fireEvent.submit(form);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toEqual([]);
+  await user.click(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ben/ }),
+  );
+  expect(await screen.findByRole('form', { name: 'User Ben' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('a space after the name is nothing to send: Save closes the panel', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' ');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([]);
+});
+
+test('a password refused after its dialog was closed is said above the list, by name', async () => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method !== 'PUT') return sent;
+    await held;
+    return REFUSED();
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('button', { name: 'Set password' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Set a password for Ann' });
+  await user.type(within(dialog).getByLabelText('New password'), 'made-up-for-this-test');
+  await user.click(within(dialog).getByRole('button', { name: 'Set password' }));
+  await user.keyboard('{Escape}');
+  expect(dialog).not.toBeInTheDocument();
+  refuse();
+  const said = await screen.findByText(
+    'The password of Ann was not set. The server is busy. Try again.',
+  );
+  expect(said).toHaveAttribute('role', 'alert');
+  expect(form).not.toContainElement(said);
+});
+
+test('a choice of cameras that was dropped is not shown as chosen any more', async () => {
+  const { sent, other } = renderShared();
+  await other.updateUser('ann', { viewScope: { kind: 'allExcept', cameras: [] } });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const watch = () => within(within(form).getByRole('group', { name: 'Cameras they may watch' }));
+  expect(watch().getByRole('radio', { name: 'All' })).toBeChecked();
+  await user.click(watch().getByRole('radio', { name: 'Only' }));
+  expect(form).toHaveTextContent('No camera is chosen, so they will see nothing.');
+  // Neither the level nor the cameras changed: only what she may do with cases.
+  await other.updateUser('ann', { features: { cases: 'manage' } });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText(CHANGED('Ann'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  expect(watch().getByRole('radio', { name: 'All' })).toBeChecked();
+  expect(form).not.toHaveTextContent('No camera is chosen');
 });

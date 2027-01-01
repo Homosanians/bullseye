@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
+import { ApiError, createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import type { Me, PushDevice } from '../../api/types';
@@ -199,6 +199,107 @@ test.each([
     expect(screen.queryByRole('button', { name: 'Turn on push on this device' })).toBeNull();
   },
 );
+
+/** The mail card with a server set, and its question before removing it. */
+async function askToRemoveMailServer(
+  harness: ReturnType<typeof setup>,
+  beside: React.ReactNode = null,
+) {
+  await harness.api.putMailServer({
+    host: 'mail.example.net',
+    port: 587,
+    security: 'starttls',
+    userName: 'box',
+    password: 'kept',
+    fromAddress: 'box@example.net',
+  });
+  const user = userEvent.setup();
+  show(
+    <>
+      {beside}
+      <MailServerCard />
+    </>,
+    harness,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Remove' }));
+  return { user, ask: await screen.findByRole('dialog', { name: 'Remove the mail server?' }) };
+}
+
+test('removing the mail server waits for the server with the question open', async () => {
+  const harness = setup();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const other = createApiClient({ fetch: (input, init) => harness.box.fetch(input, init) });
+  vi.spyOn(harness.api, 'deleteMailServer').mockImplementation(async () => {
+    await held;
+    return other.deleteMailServer();
+  });
+  const { user, ask } = await askToRemoveMailServer(harness);
+  await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+
+  expect(ask).toBeInTheDocument();
+  expect(within(ask).getByRole('button', { name: 'Remove' })).toHaveAttribute('aria-busy', 'true');
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.getByText('The mail server was removed.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+});
+
+test('a mail server that could not be removed stays, and the card says why in words', async () => {
+  const harness = setup();
+  vi.spyOn(harness.api, 'deleteMailServer').mockRejectedValueOnce(
+    new ApiError({
+      type: 'about:blank',
+      title: 'The server is busy',
+      detail: 'Try again.',
+      status: 503,
+    }),
+  );
+  const { user, ask } = await askToRemoveMailServer(harness);
+  await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+
+  // On the page, not behind a hover: a phone has none.
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(screen.getByText('The server is busy. Try again.')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Remove' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Remove the mail server?' })).getByRole(
+      'button',
+      { name: 'Remove' },
+    ),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+  expect(screen.queryByText('The server is busy. Try again.')).not.toBeInTheDocument();
+});
+
+test('a mail refusal that comes late leaves the focus with whoever is typing', async () => {
+  const harness = setup();
+  let refuse: () => void = () => undefined;
+  vi.spyOn(harness.api, 'deleteMailServer').mockImplementationOnce(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        refuse = () => {
+          reject(new ApiError({ type: 'about:blank', title: 'The server is busy', status: 503 }));
+        };
+      }),
+  );
+  const { user, ask } = await askToRemoveMailServer(harness, <input aria-label="Another card" />);
+  await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const field = screen.getByRole('textbox', { name: 'Another card' });
+  await user.type(field, 'half');
+  refuse();
+  expect(await screen.findByText('The server is busy')).toBeInTheDocument();
+  expect(field).toHaveFocus();
+});
 
 test('turning push on lists the device, and turning it off removes it', async () => {
   const harness = setup();

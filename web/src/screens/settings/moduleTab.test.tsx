@@ -1,7 +1,7 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
@@ -43,12 +43,15 @@ async function renderApp(
   prepare?: (api: ApiClient) => Promise<unknown>,
   change?: ModuleChange,
   cameras: 'listed' | 'pending' | 'failing' = 'listed',
+  /** What a delete waits for before the server answers it. */
+  beforeDelete: Promise<void> = Promise.resolve(),
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
   const fetch: typeof box.fetch = async (input, init) => {
     const route = input.replace(/^\/?api\/v1\//, '');
     if ((init?.method ?? 'GET') !== 'GET' && route.startsWith('modules/')) {
       asked.push(`${init?.method ?? ''} ${route}`);
+      if (init?.method === 'DELETE') await beforeDelete;
     }
     if ((init?.method ?? 'GET') === 'GET' && /^(api\/v1\/)?devices(\?|$)/.test(input)) {
       if (cameras === 'pending') return new Promise<Response>(() => undefined);
@@ -389,6 +392,29 @@ test("deleting a module's data asks first, and goes while the module is off", as
   });
 });
 
+test("deleting a module's data waits for the server with the question open", async () => {
+  const user = userEvent.setup();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await renderApp('#/settings/intelligence/plates', undefined, undefined, 'listed', held);
+  const panel = await tab('Licence plates');
+  await user.click(await within(panel).findByRole('button', { name: "Delete this module's data" }));
+  const dialog = await screen.findByRole('dialog', { name: "Delete this module's data" });
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+  expect(dialog).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
+  answer();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+});
+
 test('a module no worker can run says what it lacks, and is switched off but not on', async () => {
   const noWorker = (on: boolean) => (module: ModuleInfo) =>
     module.id === 'plates'
@@ -687,4 +713,48 @@ test('a module switched off while its models come says it is off, not that it wi
     ),
   ).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: 'Stop' })).toBeEnabled();
+});
+
+test("one module's late refusal is not said on another module's tab, whose question is its own", async () => {
+  const user = userEvent.setup();
+  let refuse: () => void = () => undefined;
+  const api = await renderApp('#/settings/intelligence/plates');
+  const deletion = vi.spyOn(api, 'deleteModuleData').mockImplementationOnce(
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        refuse = () => {
+          reject(new ApiError({ type: 'about:blank', title: 'The server is busy', status: 503 }));
+        };
+      }),
+  );
+  const name = "Delete this module's data";
+  await user.click(await within(await tab('Licence plates')).findByRole('button', { name }));
+  const question = await screen.findByRole('dialog', { name });
+  await user.click(within(question).getByRole('button', { name: 'Delete' }));
+  // Back, or a link, leads to another module while the first one's question is open.
+  act(() => {
+    window.location.hash = '#/settings/intelligence/faces';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  const faces = await tab('Face recognition');
+  const own = await within(faces).findByRole('button', { name });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await user.click(own);
+  const other = await screen.findByRole('dialog', { name });
+  expect(within(other).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-busy');
+  refuse();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(other).toBeInTheDocument();
+  await user.click(within(other).getByRole('button', { name: 'Cancel' }));
+  expect(within(faces).queryByText('The server is busy')).not.toBeInTheDocument();
+  expect(deletion).toHaveBeenCalledTimes(1);
+
+  // It waits on the tab it is about.
+  act(() => {
+    window.location.hash = '#/settings/intelligence/plates';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  expect(
+    await within(await tab('Licence plates')).findByText('The server is busy'),
+  ).toBeInTheDocument();
 });

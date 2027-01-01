@@ -1,5 +1,5 @@
 import { Cctv, Download, Film, LayoutGrid, List, LoaderCircle, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
@@ -256,6 +256,18 @@ export function ClipRow({
   );
 }
 
+const WHOLE_CASE = 'case';
+
+const keyOf = (asked: CaseClip | typeof WHOLE_CASE) => (asked === WHOLE_CASE ? asked : asked.id);
+
+/** Why the server refused, for the question's button, and the whole sentence, for the page. */
+interface Refusal {
+  reason: string;
+  words: string;
+  /** Its mark is on the button; the mark ends by itself, the words stay. */
+  marked: boolean;
+}
+
 /**
  * `#/cases/<caseId>`: the title (edited in place), the clips on a line oldest first, each with a
  * note saved on blur, and a column with the summary, the actions and the share links. Download
@@ -270,8 +282,19 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [attempt, setAttempt] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [infoShown, setInfoShown] = useState(true);
-  const [deleting, setDeleting] = useState(false);
-  const [removing, setRemoving] = useState<CaseClip | null>(null);
+  /** The one question that is open: about a clip, by the clip it was asked for, or the whole case. */
+  const [question, setQuestion] = useState<CaseClip | typeof WHOLE_CASE | null>(null);
+  /** What was confirmed and is not answered yet: clips by id, and the case. Each has its own. */
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  /** What the server refused, until it is confirmed again. */
+  const [refusals, setRefusals] = useState<Readonly<Record<string, Refusal>>>({});
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** The clip played in place, by id; null: none. */
   const [playing, setPlaying] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -377,28 +400,83 @@ export function CasePage({ caseId }: { caseId: string }) {
     }
   }
 
-  async function removeClip(clip: CaseClip) {
+  /**
+   * Runs what a question confirmed. Its answer may come after the question was cancelled and another
+   * one opened: it then leaves that one alone, and a refusal is said on the page once no question is
+   * open.
+   */
+  async function run(
+    asked: CaseClip | typeof WHOLE_CASE,
+    action: () => Promise<void>,
+    words: (reason: string) => string,
+  ) {
+    const key = keyOf(asked);
+    const own = (now: CaseClip | typeof WHOLE_CASE | null) => now !== null && keyOf(now) === key;
     setProblem(null);
+    setRefusals((was) => Object.fromEntries(Object.entries(was).filter(([each]) => each !== key)));
+    setRunning((was) => new Set([...was, key]));
     try {
-      await api.removeClip(caseId, clip.id);
-      setData((was) =>
-        was === null ? was : { ...was, clips: was.clips.filter((each) => each.id !== clip.id) },
-      );
+      await action();
+      setQuestion((now) => (own(now) ? null : now));
     } catch (error) {
-      setProblem(describeError(error).title);
+      const { title, detail } = describeError(error);
+      const reason = detail ? `${title}. ${detail}` : title;
+      setRefusals((was) => ({ ...was, [key]: { reason, words: words(reason), marked: true } }));
+    } finally {
+      setRunning((was) => new Set([...was].filter((each) => each !== key)));
     }
   }
 
-  async function deleteCase() {
-    setDeleting(false);
-    setProblem(null);
-    try {
-      await api.deleteCase(caseId);
-      navigate('#/cases');
-    } catch (error) {
-      setProblem(describeError(error).title);
-    }
-  }
+  const removeClip = (clip: CaseClip) =>
+    run(
+      clip,
+      async () => {
+        await api.removeClip(caseId, clip.id);
+        setData((was) =>
+          was === null ? was : { ...was, clips: was.clips.filter((each) => each.id !== clip.id) },
+        );
+      },
+      (reason) =>
+        t('cases.clipNotRemoved', {
+          camera: clip.cameraName,
+          time: formatMoment(clip.start),
+          reason,
+        }),
+    );
+
+  const deleteCase = () =>
+    run(
+      WHOLE_CASE,
+      async () => {
+        await api.deleteCase(caseId);
+        // Only from the case itself: whoever went on to another page stays there.
+        if (mounted.current) navigate('#/cases');
+      },
+      (reason) => t('cases.notDeleted', { reason }),
+    );
+
+  const asked = question === null ? null : keyOf(question);
+  const refusal = asked === null ? undefined : refusals[asked];
+  const busy = asked !== null && running.has(asked);
+  const saveFailure =
+    asked !== null && refusal?.marked === true
+      ? {
+          reason: refusal.reason,
+          onEnd: () => {
+            setRefusals((was) => ({ ...was, [asked]: { ...refusal, marked: false } }));
+          },
+        }
+      : null;
+  const cancel = () => {
+    setQuestion(null);
+  };
+  const said = (
+    <Status as="span" className="sr-only">
+      {refusal?.words ?? null}
+    </Status>
+  );
+  // Behind a question nobody reads it: a refusal is said on the page once the question is gone.
+  const refused = question === null ? Object.values(refusals).map((each) => each.words) : [];
 
   const setShares = (next: (was: ShareLinkModel[]) => ShareLinkModel[]) => {
     setData((was) => (was === null ? was : { ...was, shares: next(was.shares) }));
@@ -445,7 +523,12 @@ export function CasePage({ caseId }: { caseId: string }) {
           </button>
         </div>
       )}
-      <ErrorAlert className={addToCaseStyles.alert}>{problem}</ErrorAlert>
+      <ErrorAlert late className={addToCaseStyles.alert}>
+        {problem}
+      </ErrorAlert>
+      <ErrorAlert late className={addToCaseStyles.alert}>
+        {refused.length === 0 ? null : refused.join(' ')}
+      </ErrorAlert>
       <div className={styles.columns}>
         <section className={styles.clips} aria-label="Clips">
           {data.clips.length === 0 ? (
@@ -524,7 +607,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                       );
                     }}
                     onRemove={(each) => {
-                      setRemoving(each);
+                      setQuestion(each);
                     }}
                   />
                 ))}
@@ -572,7 +655,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                   variant="linkDanger"
                   className={styles.touchLink}
                   onClick={() => {
-                    setDeleting(true);
+                    setQuestion(WHOLE_CASE);
                   }}
                 >
                   <Icon icon={Trash2} size="sm" /> Delete case
@@ -629,38 +712,36 @@ export function CasePage({ caseId }: { caseId: string }) {
           }}
         />
       )}
-      {removing && (
+      {question !== null && question !== WHOLE_CASE && (
         <ConfirmDialog
           title="Remove this clip?"
           confirmLabel="Remove clip"
           destructive
-          onCancel={() => {
-            setRemoving(null);
-          }}
-          onConfirm={() => {
-            const clip = removing;
-            setRemoving(null);
-            void removeClip(clip);
-          }}
+          busy={busy}
+          saveFailure={saveFailure}
+          onCancel={cancel}
+          onConfirm={() => void removeClip(question)}
         >
           {open
             ? "The footage is no longer kept for this case, and the clip's note is dropped."
             : "The clip's note is dropped."}
+          {said}
         </ConfirmDialog>
       )}
-      {deleting && (
+      {question === WHOLE_CASE && (
         <ConfirmDialog
           title="Delete this case?"
           confirmLabel="Delete case"
           destructive
-          onCancel={() => {
-            setDeleting(false);
-          }}
+          busy={busy}
+          saveFailure={saveFailure}
+          onCancel={cancel}
           onConfirm={() => void deleteCase()}
         >
           {open
             ? 'The case, its notes and its share links are deleted, and the footage it kept is no longer kept.'
             : 'The case, its notes and its share links are deleted.'}
+          {said}
         </ConfirmDialog>
       )}
     </div>

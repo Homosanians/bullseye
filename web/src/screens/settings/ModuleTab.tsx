@@ -636,8 +636,12 @@ export function ModuleTab({
   const api = useApi();
   const { t } = useTranslation('core');
   const modules = useModules();
-  const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  // By module: the tab stays drawn from one module to the next, and an answer may come after the change.
+  const [deleteFailures, setDeleteFailures] = useState<Readonly<Record<string, string | null>>>({});
+  const deleteFailure = deleteFailures[module.id] ?? null;
+  const setDeleteFailure = (words: string | null) => {
+    setDeleteFailures((was) => ({ ...was, [module.id]: words }));
+  };
   // What other modules lose with this one's data, said in the confirmation before anything goes.
   const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
@@ -650,7 +654,6 @@ export function ModuleTab({
   const names = new Map((devices ?? []).map((device) => [device.id, device.name]));
 
   async function deleteData() {
-    setDeleting(true);
     setDeleteFailure(null);
     try {
       await api.deleteModuleData(
@@ -665,8 +668,6 @@ export function ModuleTab({
         dependents.reload();
       }
       setDeleteFailure(describeError(error).title);
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -780,14 +781,12 @@ export function ModuleTab({
       {module.tables.length > 0 && (
         <SettingGroup title="Data">
           <ConfirmAction
+            key={module.id}
             label="Delete this module's data"
             destructive
-            disabled={module.on || deleting}
-            busy={deleting}
+            disabled={module.on}
             confirmLabel="Delete"
-            onConfirm={() => {
-              void deleteData();
-            }}
+            onConfirm={deleteData}
           >
             <p>{t('moduleData.deletes', { module: module.name })}</p>
             {dependents.list.map((one) => (

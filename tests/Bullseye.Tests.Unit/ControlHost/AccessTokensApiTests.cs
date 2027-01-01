@@ -397,6 +397,39 @@ public sealed class AccessTokensApiTests
             page.GetProperty("items").EnumerateArray().Select(row => $"{row.GetProperty("actorKind").GetString()}|{row.GetProperty("description").GetString()}"));
     }
 
+    /// <summary>A token that ends with the administrator who made it ends in its own Activity too, each of them by itself.</summary>
+    [Theory]
+    [InlineData(true, "Deleting Ada revoked the access token {0}.")]
+    [InlineData(false, "Ada is no longer an admin, so the access token {0} was revoked.")]
+    public async Task The_audit_log_of_a_token_has_its_end_when_its_maker_is_deleted_or_lowered(bool deleted, string said)
+    {
+        await using ControlHostFixture host = await StartAsync();
+        JsonElement ada = await UsersApiTests.CreateAsync(host.Client, new { name = "Ada", level = "full", password = "a-long-enough-password" });
+        string user = $"api/v1/users/{ada.GetProperty("user").GetProperty("id").GetString()}";
+        HttpClient hers = host.NewBrowser(IPAddress.Parse("192.0.2.45"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(hers, "Ada");
+        var made = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string name in new[] { "Dashboard", "Gantry tablet" })
+        {
+            (HttpStatusCode status, JsonElement body) = await UsersApiTests.ReadAsync(await hers.PostAsJsonAsync(Tokens, Body(name)));
+            Assert.Equal(HttpStatusCode.Created, status);
+            made[name] = body.GetProperty("token").GetProperty("id").GetString()!;
+        }
+
+        object viewOnly = new { level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } };
+        using HttpResponseMessage ended = deleted ? await host.Client.DeleteAsync(user) : await host.Client.PatchAsJsonAsync(user, viewOnly);
+        Assert.True(ended.IsSuccessStatusCode);
+        await AuditHooksTests.FlushAuditAsync(host);
+
+        foreach ((string name, string id) in made)
+        {
+            (_, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/logs/audit?actor={id}"));
+            Assert.Equal(
+                [string.Format(System.Globalization.CultureInfo.InvariantCulture, said, name), $"Ada made the access token {name}: see the mode, with no end."],
+                page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("description").GetString()));
+        }
+    }
+
     [Fact]
     public async Task The_audit_log_of_a_user_has_not_what_was_done_to_them()
     {

@@ -504,11 +504,11 @@ public sealed class AccessTokensTests : IDisposable
         int told = 0;
         _accounts.TokensRevoked += () => told++;
 
-        Assert.True(_accounts.DeleteUser(ada.Id, out IReadOnlyList<string> deleted));
-        _accounts.UpdateUser(ben.Id, new UserChange(Role: Role.Viewer), out IReadOnlyList<string> demoted);
+        Assert.True(_accounts.DeleteUser(ada.Id, out IReadOnlyList<AccessToken> deleted));
+        _accounts.UpdateUser(ben.Id, new UserChange(Role: Role.Viewer), out IReadOnlyList<AccessToken> demoted);
 
-        Assert.Equal(["Ada's", "Ada's expired"], deleted.Order());
-        Assert.Equal(["Ben's"], demoted);
+        Assert.Equal(["Ada's", "Ada's expired"], deleted.Select(token => token.Name).Order());
+        Assert.Equal(["Ben's"], demoted.Select(token => token.Name));
         Assert.Equal(2, told);
         Assert.Null(_tokens.Verify(adas));
         Assert.Null(_tokens.Extend(expired.Id, null));
@@ -573,7 +573,7 @@ public sealed class AccessTokensTests : IDisposable
         int told = 0;
         _accounts.TokensRevoked += () => told++;
 
-        _accounts.UpdateUser(ada.Id, new UserChange(Disabled: true), out IReadOnlyList<string> revoked);
+        _accounts.UpdateUser(ada.Id, new UserChange(Disabled: true), out IReadOnlyList<AccessToken> revoked);
         _accounts.UpdateUser(ada.Id, new UserChange(Disabled: false, Name: "Ada L"));
 
         Assert.Empty(revoked);

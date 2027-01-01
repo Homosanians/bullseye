@@ -376,11 +376,11 @@ public sealed partial class AccessTokens(ControlDatabase database, TimeProvider 
 
     /// <summary>
     /// Revokes every token the user <paramref name="userId"/> made, expired ones too, in the caller's transaction (the account store's, as it
-    /// deletes the user or takes their admin rights away, so the two are one change), and answers their names. The caller tells of it
+    /// deletes the user or takes their admin rights away, so the two are one change), and answers them. The caller tells of it
     /// after the commit (<see cref="AccountStore.TokensRevoked"/>).
     /// </summary>
-    internal static IReadOnlyList<string> RevokeMadeBy(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now) =>
-        [.. RevokeWhere(connection, transaction, "created_by = $key", userId, now).Select(token => token.Name)];
+    internal static IReadOnlyList<AccessToken> RevokeMadeBy(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now) =>
+        RevokeWhere(connection, transaction, "created_by = $key", userId, now);
 
     /// <summary>
     /// Takes a camera's id out of every token's list, in the caller's transaction, so that a later camera with the id is not reached. A list

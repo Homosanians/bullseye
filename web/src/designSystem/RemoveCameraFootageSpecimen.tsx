@@ -41,7 +41,7 @@ function CheckboxRemove() {
       title="Remove Dune?"
       confirmLabel="Remove camera"
       destructive
-      onConfirm={() => undefined}
+      onConfirm={() => new Promise<void>((resolve) => window.setTimeout(resolve, 1200))}
     >
       <Checkbox label="Also delete footage" defaultChecked />
     </ConfirmAction>

@@ -44,11 +44,7 @@ export BULLSEYE_CACERT=$HOME/bullseye-ca.pem
 export BULLSEYE_DOCKER="ssh admin@192.0.2.10 docker"     # or just "docker" on the server itself
 ```
 
-The scripts check your server's certificate. To get it, download `https://192.0.2.10/api/v1/network/ca.crt` while signed in, then convert it once:
-
-```bash
-openssl x509 -inform der -in ca.crt -out $HOME/bullseye-ca.pem
-```
+The scripts check your server's certificate. Open `https://192.0.2.10/api/v1/network/ca.pem` in a browser, save `bullseye-ca.pem` in your home folder, and [compare its fingerprint](../api.md#when-the-certificate-is-refused). Nobody has to be signed in.
 
 `BULLSEYE_CONTAINER` names the container if it is not `bullseye`. `BULLSEYE_LOGS_DB` names the logs database in it if it is not `/data/logs.sqlite`.
 
