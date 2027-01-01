@@ -79,6 +79,12 @@ public sealed record ModuleActor(string Source, TokenRights Rights, CameraScope?
 /// <summary>Who is asking: a user, a token together with the user who owns it, or a module, which then decides alone.</summary>
 public sealed record Principal(User User, ApiToken? Token = null, ModuleActor? Module = null)
 {
+    /// <summary>
+    /// True for a signed-in person: no token, no module, no stand-in. Ask this, never for a missing token alone, where something is a
+    /// person's own or is for people only.
+    /// </summary>
+    public bool IsPerson => User is not null && Token is null;
+
     /// <summary>A module asking. Its user is <see cref="User.Nobody"/>, so code that forgets the module is refused.</summary>
     public static Principal Of(ModuleActor module)
     {

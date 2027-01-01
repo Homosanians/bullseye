@@ -204,6 +204,21 @@ public class ModuleActorTests
     }
 
     [Fact]
+    public void Only_a_signed_in_user_is_a_person()
+    {
+        var actor = new ModuleActor(Source, ModuleRightRules.All, null);
+        User admin = User.Admin("a");
+
+        Assert.True(new Principal(admin).IsPerson);
+        Assert.True(new Principal(User.Viewer("v", CameraScope.None)).IsPerson);
+        Assert.False(new Principal(admin, new ApiToken("t", "a", TokenRightRules.All)).IsPerson);
+        Assert.False(Principal.Of(actor).IsPerson);
+        Assert.False(new Principal(admin, Module: actor).IsPerson);
+        Assert.False(new Principal(User.Nobody("n")).IsPerson);
+        Assert.False(new Principal(null!).IsPerson);
+    }
+
+    [Fact]
     public void Nobody_is_refused_everything_whatever_is_added_to_them()
     {
         User nobody = User.Nobody("n");

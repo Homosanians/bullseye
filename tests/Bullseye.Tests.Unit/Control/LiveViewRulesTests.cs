@@ -129,6 +129,30 @@ public class LiveViewRulesTests
     }
 
     [Fact]
+    public void Nobody_but_a_person_reads_or_edits_a_live_view_one_under_their_own_id_included()
+    {
+        var module = new ModuleActor("module:1", ModuleRightRules.All, null);
+        StoredLiveView[] views =
+        [
+            View(LiveViewLayout.Fixed, ["gate"], shared: true, owner: null),
+            View(LiveViewLayout.Fixed, ["gate"], shared: false, owner: module.Source),
+        ];
+
+        // The last one is a module beside a person, which no code should make.
+        Principal[] others = [Principal.Of(module), new(User.Nobody(module.Source)), new(User.Admin(module.Source), Module: module)];
+        foreach (StoredLiveView view in views)
+        {
+            Assert.True(LiveViewRules.MayRead(view, new Principal(User.Admin(module.Source))));
+            Assert.All(others, who =>
+            {
+                Assert.False(LiveViewRules.MayRead(view, who));
+                Assert.False(LiveViewRules.MayEdit(view, who));
+                Assert.False(LiveViewRules.ForViewer(view, who).Mine);
+            });
+        }
+    }
+
+    [Fact]
     public void A_shared_view_with_a_slot_that_is_no_camera_id_is_not_edited_by_an_admin()
     {
         StoredLiveView view = View(LiveViewLayout.Fixed, ["gate", "Not A Camera!"], shared: true, owner: null);
