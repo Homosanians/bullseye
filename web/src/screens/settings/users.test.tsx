@@ -381,6 +381,64 @@ test('deleting a user asks first, and a disabled user can be enabled', async () 
   expect(screen.getByRole('form', { name: 'User Ann' })).toBeInTheDocument();
 });
 
+test('disabling waits for the server, and keeps what is not saved yet in the open panel', async () => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+
+  // Nothing is done until the server says so: whoever sees the question go knows that it is.
+  expect(ask).toBeInTheDocument();
+  answer();
+  await waitFor(() => {
+    expect(ask).not.toBeInTheDocument();
+  });
+  expect(
+    within(screen.getByRole('table', { name: 'Users' })).getByText('Disabled'),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(form);
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+
+  // Enabling again keeps it too.
+  await user.click(within(form).getByRole('button', { name: 'Enable' }));
+  expect(await within(form).findByRole('button', { name: 'Disable' })).toBeInTheDocument();
+  expect(within(form).getByRole('radio', { name: 'Live only' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+test('leaving after disabling asks about a choice that is not saved yet', async () => {
+  const user = userEvent.setup();
+  renderSettings(ADMIN_ME);
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  const disable = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(disable).getByRole('button', { name: 'Disable' }));
+  await waitFor(() => {
+    expect(disable).not.toBeInTheDocument();
+  });
+  await within(form).findByRole('button', { name: 'Enable' });
+
+  act(() => {
+    window.location.hash = '#/live';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+  expect(
+    await screen.findByRole('dialog', { name: 'Discard unsaved changes?' }),
+  ).toBeInTheDocument();
+});
+
 test('a scope can be all, all except some cameras, or only some', async () => {
   renderUsers();
   const user = userEvent.setup();
@@ -582,9 +640,11 @@ test('disabling one says which stop until they are enabled again', async () => {
   const ask = await screen.findByRole('dialog', { name: 'Disable' });
   await waitFor(() => {
     expect(ask).toHaveTextContent(
-      `Cleo cannot sign in until you enable them again. 5 access tokens they made stop working until then: ${NAMED}. Unsaved edits in this panel are dropped.`,
+      `Cleo cannot sign in until you enable them again. 5 access tokens they made stop working until then: ${NAMED}.`,
     );
   });
+  // What is not saved yet stays, so there is nothing to warn of.
+  expect(ask).not.toHaveTextContent('dropped');
 });
 
 test("lowering an administrator's level asks first, naming the tokens it ends", async () => {
