@@ -706,6 +706,20 @@ test("a phone makes a new filter from the picker's menu, with Notify me off as o
   expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
 });
 
+test.each([1600, 375])(
+  'New filter asked for from the Notifications tab opens the editor at %i px with Notify me on, and makes nothing',
+  async (width) => {
+    const { box } = renderEvents('?newFilter=notify', width);
+    const editor = await screen.findByRole('region', { name: 'New filter: conditions' });
+    expect(await within(editor).findByRole('switch', { name: 'Notify me' })).toBeChecked();
+    expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
+    // Once: Back does not open it again.
+    await waitFor(() => {
+      expect(window.location.hash).not.toContain('newFilter');
+    });
+  },
+);
+
 test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {
   const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText('Results');

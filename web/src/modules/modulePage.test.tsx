@@ -78,9 +78,7 @@ test('on for all but a few, the page names those', async () => {
   const api = await server('all');
   await api.updateCameraSettings('porch', { values: { [ON]: false } });
   open(api);
-  expect(
-    await screen.findByText('Licence plates is on for every camera but Porch.'),
-  ).toBeVisible();
+  expect(await screen.findByText('Licence plates is on for every camera but Porch.')).toBeVisible();
 });
 
 test('on for none of the cameras, the page says so', async () => {
@@ -102,12 +100,11 @@ test('on for every camera, the page says nothing of them', async () => {
 });
 
 test('a user who cannot set it is told whose reads they see, and never led to a page they have not', async () => {
-  open(
-    await server(['gate'], (list) => list),
-    VIEWER,
-  );
+  open(await server(['gate'], (list) => list), VIEWER);
   expect(
-    await screen.findByText('You see what Licence plates finds on Gate. An administrator chooses the cameras.'),
+    await screen.findByText(
+      'You see what Licence plates finds on Gate. An administrator chooses the cameras.',
+    ),
   ).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Choose cameras' })).toBeNull();
 });

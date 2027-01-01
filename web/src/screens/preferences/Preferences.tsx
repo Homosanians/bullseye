@@ -361,10 +361,10 @@ export function Preferences({ path = '' }: Partial<ScreenProps>) {
   // One state for push: this browser's row (This device) and the person's devices (Account).
   const push = usePushDevices();
   const phone = useMediaQuery(PHONE_QUERY);
-  const landing = useLanding(asksThisDevice(path));
+  const { box, content, heading } = useLanding(asksThisDevice(path));
   return (
-    <div ref={landing.box} className={styles.page}>
-      <div ref={landing.content} className={styles.content}>
+    <div ref={box} className={styles.page}>
+      <div ref={content} className={styles.content}>
         <h2 className={styles.title}>{t('preferences.title')}</h2>
         <Section
           icon={Cloud}
@@ -383,7 +383,7 @@ export function Preferences({ path = '' }: Partial<ScreenProps>) {
           icon={Smartphone}
           title={t('preferences.device')}
           caption={t('preferences.deviceCaption')}
-          heading={landing.heading}
+          heading={heading}
         >
           <PushThisDeviceCard push={push} />
           {permissions.has('talk') && <TalkCard phone={phone} />}

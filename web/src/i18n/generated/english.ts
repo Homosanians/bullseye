@@ -3,6 +3,8 @@
 export const english = {
   core: {
     notificationRows: {
+      newFilterMakes:
+        'A filter picks the events you are told about, such as a person at one camera.',
       setByAdmin: 'set by an administrator',
       notListed: 'That filter is no longer listed',
     },
@@ -321,6 +323,18 @@ export const english = {
     noDevice: {
       words: 'None of your devices gets notifications.',
       link: 'Set up a device',
+    },
+    moduleCameras: {
+      none: '{module} is on for none of the cameras, so nothing new comes.',
+      some: '{module} is on for {cameras} only.',
+      allBut: '{module} is on for every camera but {cameras}.',
+      count: '{module} is on for {on, number} of {all, number} cameras.',
+      choose: 'Choose cameras',
+      see: 'You see what {module} finds on {cameras}.',
+      seeCount:
+        '{count, plural, one {You see what {module} finds on # camera.} other {You see what {module} finds on # cameras.}}',
+      seeNone: '{module} is on for none of the cameras whose recordings you may watch.',
+      askAdministrator: 'An administrator chooses the cameras.',
     },
     listCard: {
       more: 'More for {name}',

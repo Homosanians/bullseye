@@ -42,6 +42,7 @@ import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { MoreAccount } from './screens/MoreAccount';
 import { modulesOn, useModules } from './modules/useModules';
+import { ModulePage } from './modules/ModulePage';
 import { UserMenu } from './screens/UserMenu';
 
 /*
@@ -309,7 +310,13 @@ export function App({
               {/* A screen loads when it is first opened (`screens/areas.ts`, `modules/screens.ts`). */}
               {area && Screen && (
                 <Suspense fallback={<ScreenPending label={title} />}>
-                  <Screen area={area} path={path} />
+                  {area.module === undefined ? (
+                    <Screen area={area} path={path} />
+                  ) : (
+                    <ModulePage key={area.module} module={area.module} title={title}>
+                      <Screen area={area} path={path} />
+                    </ModulePage>
+                  )}
                 </Suspense>
               )}
               {refused && !waiting && <NotFound />}

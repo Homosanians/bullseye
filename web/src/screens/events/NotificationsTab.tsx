@@ -1,4 +1,4 @@
-import { BellOff, Search } from 'lucide-react';
+import { BellOff, Plus, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -28,7 +28,8 @@ import {
 } from '../../filters/SubscriptionForm';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
-import { filterHref } from './eventsAddress';
+import { navigate } from '../../navigation';
+import { filterHref, NEW_FILTER_HREF } from './eventsAddress';
 import { NotificationPanel } from './NotificationPanel';
 import { NoticeGroups, useMyNotices } from './NoticeGroups';
 import {
@@ -152,7 +153,22 @@ export function NotificationsList({
       )}
       {gone && <Callout tone="info">{t('notificationRows.notListed')}</Callout>}
       {ready && shown.length === 0 && (
-        <EmptyState icon={searching ? Search : BellOff}>
+        <EmptyState
+          icon={searching ? Search : BellOff}
+          // Only a tab that has nothing: not a search that found nothing, nor filters not read.
+          {...(rows.length > 0 || filters.failed
+            ? {}
+            : {
+                detail: t('notificationRows.newFilterMakes'),
+                action: {
+                  label: t('filters.newFilter'),
+                  icon: Plus,
+                  onClick: () => {
+                    navigate(NEW_FILTER_HREF);
+                  },
+                },
+              })}
+        >
           {searching && words.trim() !== ''
             ? 'Nothing with these words'
             : 'Nothing can notify you yet'}

@@ -66,6 +66,8 @@ for (const [width, height] of WIDTHS) {
     await page.goto('./#/preferences/device');
     const push = await expectLanded(page);
     await expect(push.getByText('Push needs the secure address')).toBeInViewport({ ratio: 1 });
-    await expect(push.getByText(/browsers allow push only over HTTPS/)).toBeInViewport({ ratio: 1 });
+    await expect(push.getByText(/browsers allow push only over HTTPS/)).toBeInViewport({
+      ratio: 1,
+    });
   });
 }

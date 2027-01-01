@@ -87,6 +87,7 @@ import {
   isListAsIs,
   linkedEventOf,
   parseEvents,
+  asksNewFilter,
   namedFilterOf,
   zoneFilterOf,
 } from './eventsAddress';
@@ -875,6 +876,7 @@ interface Drafting {
 function draftOf(path: string, me: { id: string } | null): Drafting | null {
   const zone = zoneFilterOf(path);
   if (zone !== null) return { filter: zoneFilterDraft(me, zone), notifyMe: false };
+  if (asksNewFilter(path)) return { filter: newFilterDraft(me), notifyMe: true };
   const thing = namedFilterOf(path);
   return thing === null ? null : { filter: namedFilterDraft(me, thing), notifyMe: true };
 }

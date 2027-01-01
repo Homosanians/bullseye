@@ -100,6 +100,19 @@ export function namedFilterOf(path: string): NamedFilterDraft | null {
   return id === '' ? null : { id, name: params.get('newFilterName') ?? '' };
 }
 
+/**
+ * "New filter" from a page that is about being told (the empty Notifications tab): the Events page
+ * with a new filter's editor open, as its own New filter opens it, and Notify me on.
+ */
+export const NEW_FILTER_HREF = `${EVENTS_HREF}?newFilter=notify`;
+
+/** Whether an address asks for a new filter with Notify me on (`NEW_FILTER_HREF`). */
+export function asksNewFilter(path: string): boolean {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return false;
+  return new URLSearchParams(path.slice(queryAt + 1)).get('newFilter') === 'notify';
+}
+
 export interface EventsAddress {
   /** The list the address names; null for the one chosen last. */
   list: FeedChoice | null;

@@ -518,7 +518,9 @@ test('a tab with nothing in it says what a filter would do and begins one, Notif
   show(<NotificationsList devices={[]} />, harness);
   expect(await screen.findByText('Nothing can notify you yet')).toBeVisible();
   expect(
-    screen.getByText('A filter picks the events you are told about, such as a person at one camera.'),
+    screen.getByText(
+      'A filter picks the events you are told about, such as a person at one camera.',
+    ),
   ).toBeVisible();
 
   await user.click(screen.getByRole('button', { name: 'New filter' }));

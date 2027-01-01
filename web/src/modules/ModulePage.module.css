@@ -1,0 +1,8 @@
+/* Over a module's page, with the page's own inset; the page's padding is the room under it. */
+.note {
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.link {
+  color: var(--color-text-accent);
+}
