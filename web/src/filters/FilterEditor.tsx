@@ -1058,6 +1058,7 @@ export function FilterEditor({
           cameras={cameras}
           onUrgency={(urgency) => {
             then.mine.setUrgency(filter.id, urgency);
+            onChanged();
           }}
         />
       )}
