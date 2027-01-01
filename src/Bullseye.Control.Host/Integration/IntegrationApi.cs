@@ -18,7 +18,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Integration;
 
 /// <summary>
-/// The API for programs, <c>api/integration/v1</c>, open with an access token and with nothing else. Every route names the right it needs
+/// The API for programs, <c>api/integration/v1</c>, open with an access token or an added module's key and with nothing else. Every route names the right it needs
 /// (<see cref="TokenGate.RequireToken"/>), and answers in types of its own.
 /// <para>
 /// A token's maker is an administrator, and code that asks for the user's role sees the maker and not the token. So nothing here is taken from
@@ -44,7 +44,7 @@ public static class IntegrationApi
     private const int ReadAtOnce = 200;
 
     /// <summary>The seconds after which it is worth a token's while to ask again when it has too many streams. No promise that one has ended by then.</summary>
-    private const string RetryStreamAfter = "30";
+    private static readonly TimeSpan RetryStreamAfter = TimeSpan.FromSeconds(30);
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -115,23 +115,31 @@ public static class IntegrationApi
             .ExcludeFromDescription();
     }
 
-    /// <summary>The 429 for a token that has made as many requests in the last minute as it may; null, and the request is counted, for one that has not.</summary>
+    /// <summary>The 429 for a program that has made as many requests in the last minute as it may; null, and the request is counted, for one that has not.</summary>
     private static IResult? OverBudget(HttpContext context)
     {
         IServiceProvider services = context.RequestServices;
-        string token = context.Token()!.Id;
-        if (services.GetRequiredService<TokenBudget>().Take(token) is not { } wait)
+        ProgramCaller program = context.Program()!;
+        if (services.GetRequiredService<TokenBudget>().Take(program.Id) is not { } wait)
         {
             return null;
         }
 
         int limit = services.GetRequiredService<Func<ProgramLimits>>()().RequestsPerMinute;
-        if (services.GetRequiredService<TokenGuard>().FirstInWindow("budget", token))
+        if (services.GetRequiredService<TokenGuard>().FirstInWindow("budget", program.Id))
         {
-            ControlLog.ProgramAsksTooOften(services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory), token, limit);
+            ControlLog.ProgramAsksTooOften(services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory), program.Id, limit);
         }
 
         services.GetRequiredService<ApiMeasurements>().Refused("token_budget");
+        if (program.Module is not null)
+        {
+            return ModuleRefusals.Of(
+                ModuleRefusals.OverLimit,
+                $"A module may make {limit.ToString(CultureInfo.InvariantCulture)} requests in a minute. Wait as long as Retry-After says, then ask again.",
+                wait);
+        }
+
         context.Response.Headers.RetryAfter = Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
         return Problems.Of(
             StatusCodes.Status429TooManyRequests,
@@ -142,11 +150,11 @@ public static class IntegrationApi
 
     private static IResult Me(HttpContext context)
     {
-        AccessToken token = context.Token()!;
+        ProgramCaller program = context.Program()!;
 
         // The store keeps null for a token without the right to read, and here null would say all cameras.
-        IReadOnlyList<string>? cameras = token.Rights.HasFlag(TokenRights.Read) ? token.Cameras : [];
-        return Results.Ok(new IntegrationTokenModel(token.Name, TokenRightRules.NamesOf(token.Rights), cameras is null, cameras, token.Expires, Version));
+        IReadOnlyList<string>? cameras = program.Rights.HasFlag(TokenRights.Read) ? program.Cameras : [];
+        return Results.Ok(new IntegrationTokenModel(program.Name, program.RightNames, cameras is null, cameras, program.Token?.Expires, Version));
     }
 
     private static IResult ListCameras(HttpContext context, CameraStore cameras, MediaLink link, RecordingWatch recording)
@@ -232,7 +240,7 @@ public static class IntegrationApi
     {
         // Taken before any row is read: what changes meanwhile is told twice, and never missed.
         (string journal, long last) = store.Changes();
-        IReadOnlyList<string>? reach = Reach(context.Token()!, who);
+        IReadOnlyList<string>? reach = Reach(context.Program()!, who);
         EventTeller teller = subjects.Now();
         if (asked.After is not { } after)
         {
@@ -348,7 +356,7 @@ public static class IntegrationApi
     /// the program is told by an answer it can read.
     /// </summary>
     private static async Task<IResult> StreamAsync(HttpContext context, EventStore store, EventCursors cursors, ProgramStreams streams, Func<ProgramLimits> limits, IntegrationStream stream, StreamPing ping,
-        AccessTokens tokens, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers,
+        IHostApplicationLifetime lifetime, ILoggerFactory loggers,
         [Description("A cursor: what changed since then is sent first. Left out, the stream begins now.")] string? after)
     {
         if (!context.WebSockets.IsWebSocketRequest)
@@ -362,11 +370,19 @@ public static class IntegrationApi
             return CursorGone(cursors, journal, last);
         }
 
-        string token = context.Token()!.Id;
-        using IDisposable? place = streams.TryEnter(token);
+        ProgramCaller program = context.Program()!;
+        using IDisposable? place = streams.TryEnter(program.Id);
         if (place is null)
         {
-            context.Response.Headers.RetryAfter = RetryStreamAfter;
+            if (program.Module is not null)
+            {
+                return ModuleRefusals.Of(
+                    ModuleRefusals.OverLimit,
+                    $"A module has at most {limits().StreamsPerToken.ToString(CultureInfo.InvariantCulture)} streams at once. Close one, then ask again.",
+                    RetryStreamAfter);
+            }
+
+            context.Response.Headers.RetryAfter = RetryStreamAfter.TotalSeconds.ToString(CultureInfo.InvariantCulture);
             return Problems.Of(
                 StatusCodes.Status429TooManyRequests,
                 Problems.TooManyStreams,
@@ -374,10 +390,10 @@ public static class IntegrationApi
                 $"A token has at most {limits().StreamsPerToken.ToString(CultureInfo.InvariantCulture)} at once. Close one, then ask again.");
         }
 
-        using var watch = new TokenWatch(tokens, accounts, token, time);
+        using IProgramWatch watch = context.WatchProgram();
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(ping.ToAcceptContext()).ConfigureAwait(false);
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        ControlLog.ProgramStreamOpened(logger, token);
+        ControlLog.ProgramStreamOpened(logger, program.Id);
         await stream.ServeAsync(socket, watch, new EventCursor(journal, from), last, context.RequestAborted, lifetime.ApplicationStopping).ConfigureAwait(false);
         return Results.Empty;
     }
@@ -412,8 +428,8 @@ public static class IntegrationApi
 
     private static bool MayRead(Principal who, string camera) => AccessControl.Decide(who, AccessAction.ViewEvents, camera).Allowed;
 
-    /// <summary>The cameras the token reads the events of; null for every one, those of deleted cameras too.</summary>
-    private static IReadOnlyList<string>? Reach(AccessToken token, Principal who) => token.Cameras is null ? null : [.. token.Cameras.Where(camera => MayRead(who, camera))];
+    /// <summary>The cameras the program reads the events of; null for every one, those of deleted cameras too.</summary>
+    private static IReadOnlyList<string>? Reach(ProgramCaller program, Principal who) => program.Cameras is null ? null : [.. program.Cameras.Where(camera => MayRead(who, camera))];
 
     /// <summary>The 404 for a camera that does not exist or is not the token's to read; null for one it may ask about.</summary>
     internal static IResult? CameraRefusal(HttpContext context, Principal who, CameraStore cameras, string camera)

@@ -1,16 +1,15 @@
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
-using Bullseye.Control.Host.Tokens;
 
 namespace Bullseye.Control.Host.Audit;
 
 /// <summary>One thing that happened, for the audit log. <see cref="AuditLog"/> cuts the texts to their limits.</summary>
 /// <param name="Action">One of <see cref="AuditActions"/>.</param>
 /// <param name="Outcome"><c>done</c> or <c>refused</c>.</param>
-/// <param name="ActorKind"><c>user</c>, <c>token</c> (a program with an access token), <c>share</c> (a share link's viewer) or <c>system</c>.</param>
-/// <param name="ActorId">The user's or the token's id; null for a system actor, and for someone who was not signed in.</param>
-/// <param name="ActorName">The user's or the token's name as it was then; a name typed at a failed sign-in is never put here.</param>
+/// <param name="ActorKind"><c>user</c>, <c>token</c> (a program with an access token), <c>module</c> (an added module), <c>share</c> (a share link's viewer) or <c>system</c>.</param>
+/// <param name="ActorId">The user's or the token's id, or the module's source; null for a system actor, and for someone who was not signed in.</param>
+/// <param name="ActorName">The user's, the token's or the module's name as it was then; a name typed at a failed sign-in is never put here.</param>
 /// <param name="CameraId">The camera it concerns, if one.</param>
 /// <param name="Target">What it was done to, if that is not a camera: a user's name, a case's title, or a person by reference (<see cref="AuditTargets.Identity"/>, read back by
 /// <see cref="AuditRenderer"/>) (at most 200 characters).</param>
@@ -48,7 +47,7 @@ public interface IAuditLog
 public static class AuditContext
 {
     /// <summary>
-    /// The signed-in user, or the access token the request was let in with, their name and the client address
+    /// The signed-in user, or the program the request was let in as, their name and the client address
     /// (<see cref="ClientAddress.Of"/>) as an entry's actor.
     /// </summary>
     public static AuditEntry Audit(this HttpContext context, string action, string description, string? cameraId = null, string outcome = "done", string? target = null)
@@ -56,9 +55,9 @@ public static class AuditContext
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(description);
-        if (context.Token() is { } token)
+        if (context.Program() is { } program)
         {
-            return context.AuditAs(token, action, description, cameraId, outcome, target);
+            return context.AuditAs(program, action, description, cameraId, outcome, target);
         }
 
         UserRecord? user = context.SignedInUser();
@@ -73,12 +72,12 @@ public static class AuditContext
         return new AuditEntry(action, "done", "user", user.Id, user.Name, cameraId, null, description, ClientAddress.Of(context)?.ToString());
     }
 
-    /// <summary>The entry for an access token, let in or refused: its id finds its lines, whatever others have borne its name.</summary>
-    public static AuditEntry AuditAs(this HttpContext context, AccessToken token, string action, string description, string? cameraId = null, string outcome = "done", string? target = null)
+    /// <summary>The entry for a program, let in or refused: its id finds its lines, whatever others have borne its name.</summary>
+    public static AuditEntry AuditAs(this HttpContext context, ProgramCaller program, string action, string description, string? cameraId = null, string outcome = "done", string? target = null)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(token);
-        return new AuditEntry(action, outcome, "token", token.Id, token.Name, cameraId, target, description, ClientAddress.Of(context)?.ToString());
+        ArgumentNullException.ThrowIfNull(program);
+        return new AuditEntry(action, outcome, program.Module is null ? "token" : "module", program.Id, program.Name, cameraId, target, description, ClientAddress.Of(context)?.ToString());
     }
 
     /// <summary>Writes the entry. Nothing here waits for the disk, and nothing here throws: the audit is never why a request fails.</summary>
@@ -97,7 +96,7 @@ public static class AuditContext
         }
     }
 
-    /// <summary>Writes an entry for whoever asks: the signed-in user, or the access token.</summary>
+    /// <summary>Writes an entry for whoever asks: the signed-in user, or the program.</summary>
     public static void Record(this HttpContext context, string action, string description, string? cameraId = null)
     {
         ArgumentNullException.ThrowIfNull(context);

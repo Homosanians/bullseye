@@ -1,4 +1,13 @@
-import { Camera, KeyRound, ListFilter, Link2, Server, User, type LucideIcon } from 'lucide-react';
+import {
+  Camera,
+  KeyRound,
+  ListFilter,
+  Link2,
+  Puzzle,
+  Server,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -286,16 +295,23 @@ function TokenGlyph() {
   return <Glyph icon={KeyRound} word={t('accessTokens.one')} />;
 }
 
+function ModuleGlyph() {
+  const { t } = useTranslation('core');
+  return <Glyph icon={Puzzle} word={t('logs.module')} />;
+}
+
 function auditGlyph(entry: AuditEntryModel) {
   if (entry.actorKind === 'user') return <Glyph icon={User} word="User" />;
   if (entry.actorKind === 'share') return <Glyph icon={Link2} word="Share link" />;
   if (entry.actorKind === 'token') return <TokenGlyph />;
+  if (entry.actorKind === 'module') return <ModuleGlyph />;
   return <Glyph icon={Server} word="Server" />;
 }
 
 function actorName(t: TFunction, entry: AuditEntryModel): string {
   if (entry.actorName) return entry.actorName;
   if (entry.actorKind === 'token') return t('accessTokens.one');
+  if (entry.actorKind === 'module') return t('logs.module');
   return entry.actorKind === 'share' ? 'Share link' : 'Server';
 }
 

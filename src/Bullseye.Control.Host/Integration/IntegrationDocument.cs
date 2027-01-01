@@ -115,10 +115,20 @@ internal static class IntegrationDocument
     }
 
     /// <summary>What a problem of this API can hold beside the fields every problem has.</summary>
+    /// <summary>Why a module may be refused at these addresses.</summary>
+    private static readonly string[] ModuleReasons =
+        [ModuleRefusals.NotAllowedYet, ModuleRefusals.Off, ModuleRefusals.DeveloperModeOff, ModuleRefusals.RightMissing, ModuleRefusals.OverLimit];
+
     private static void DescribeProblem(OpenApiSchema schema)
     {
         schema.Properties ??= new Dictionary<string, IOpenApiSchema>();
         schema.Properties["right"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 403: the right the token lacks." };
+        schema.Properties["reason"] = new OpenApiSchema
+        {
+            Type = JsonSchemaType.String,
+            Description = "With 403 and 429, for an added module alone: why it may not do this.",
+            Enum = [.. ModuleReasons.Select(reason => (JsonNode)reason)],
+        };
         schema.Properties["cursor"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "With 410: a cursor to go on from, once the list was read again." };
         schema.Properties["errors"] = new OpenApiSchema
         {

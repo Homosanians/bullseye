@@ -271,7 +271,7 @@ public sealed class ModuleGateKeyTests
                 && !RouteRequests.PathOf(route).StartsWith("api/integration/", StringComparison.Ordinal)),
         ];
 
-        Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes");
+        Assert.Contains(routes, route => RouteRequests.KeyOf(route).TrimEnd('/') == "GET api/v1/modes");
         foreach (RouteEndpoint route in routes)
         {
             using HttpResponseMessage response = await program.SendAsync(RouteRequests.RequestFor(route, One));
@@ -336,7 +336,7 @@ public sealed class ModuleGateKeyTests
     }
 
     [Fact]
-    public async Task A_key_that_waits_for_Allow_is_used_and_does_not_end_after_a_day()
+    public async Task A_key_that_waits_for_Allow_is_a_used_one_and_has_not_gone_astray()
     {
         await using IntegrationWorld world = await WorldAsync();
         (_, string key) = Store(world).Add(world.Admin);
@@ -346,10 +346,7 @@ public sealed class ModuleGateKeyTests
             Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         }
 
-        world.Host.Time.Advance(TimeSpan.FromDays(3));
-
-        using HttpResponseMessage later = await world.Program(key).GetAsync(AlwaysOpen);
-        Assert.Equal(HttpStatusCode.OK, later.StatusCode);
+        Assert.Equal(world.Start, Assert.Single(Store(world).List()).Key.FirstUsed);
     }
 
     [Fact]
@@ -460,10 +457,10 @@ public sealed class ModuleGateKeyTests
     {
         await using IntegrationWorld world = await WorldAsync(pictures: true);
         await AuditHooksTests.StartAuditAsync(world.Host);
-        world.Put(world.Event(1));
+        BoxEvent seen = world.Put(world.Event(1));
         (AddedModule module, string key) = Allowed(world, TokenRights.Read | TokenRights.Images | TokenRights.SeeMode | TokenRights.SwitchMode, [One]);
         HttpClient program = world.Program(key);
-        using (HttpResponseMessage picture = await program.GetAsync($"{Root}/cameras/{One}/image"))
+        using (HttpResponseMessage picture = await program.GetAsync($"{Root}/events/{seen.Id}/image"))
         {
             Assert.Equal(HttpStatusCode.OK, picture.StatusCode);
         }

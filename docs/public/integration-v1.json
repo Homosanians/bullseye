@@ -50,6 +50,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1247,6 +1257,17 @@
           "right": {
             "type": "string",
             "description": "With 403: the right the token lacks."
+          },
+          "reason": {
+            "enum": [
+              "not_allowed_yet",
+              "module_off",
+              "developer_mode_off",
+              "right_missing",
+              "over_limit"
+            ],
+            "type": "string",
+            "description": "With 403 and 429, for an added module alone: why it may not do this."
           },
           "cursor": {
             "type": "string",

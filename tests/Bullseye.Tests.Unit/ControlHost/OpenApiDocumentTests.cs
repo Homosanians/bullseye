@@ -193,16 +193,17 @@ public class OpenApiDocumentTests
     {
         JsonNode document = await DocumentForProgramsAsync();
 
-        // Only a route that needs a right refuses for the want of one.
-        Assert.All(Operations(document), operation => Assert.Equal(
-            RoutesTests.Routes.Single(route => route.Route == operation.Route).Needs != TokenRights.None,
-            operation.Operation["responses"]!["403"] is not null));
+        // A route that needs a right refuses for the want of one, and every route an added module that may do nothing now.
+        Assert.All(Operations(document), operation => Assert.NotNull(operation.Operation["responses"]!["403"]));
 
         JsonNode problem = document["components"]!["schemas"]!["ProblemDetails"]!["properties"]!;
         Assert.Equal("string", (string?)problem["cursor"]?["type"]);
         Assert.Equal("string", (string?)problem["right"]?["type"]);
         Assert.Equal(["path", "message"], problem["errors"]?["items"]?["properties"]?.AsObject().Select(field => field.Key) ?? []);
-        Assert.All(["cursor", "right", "errors"], field => Assert.False(string.IsNullOrEmpty((string?)problem[field]!["description"])));
+        Assert.Equal(
+            ["not_allowed_yet", "module_off", "developer_mode_off", "right_missing", "over_limit"],
+            problem["reason"]?["enum"]?.AsArray().Select(reason => (string?)reason) ?? []);
+        Assert.All(["cursor", "right", "errors", "reason"], field => Assert.False(string.IsNullOrEmpty((string?)problem[field]!["description"])));
     }
 
     [Fact]

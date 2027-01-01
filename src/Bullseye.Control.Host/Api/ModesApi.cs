@@ -293,12 +293,12 @@ public static class ModesApi
         return bracket >= 0 ? "hours" + path[bracket..] : "hours";
     }
 
-    /// <summary>Who a switch is written down under: the token of the request, else its user.</summary>
+    /// <summary>Who a switch is written down under: the program of the request, else its user.</summary>
     internal static ModeActor ActorOf(HttpContext context)
     {
-        if (context.Token() is { } token)
+        if (context.Program() is { } program)
         {
-            return new ModeActor(ModeActor.Token, token.Id, token.Name, ClientAddress.Of(context)?.ToString());
+            return new ModeActor(program.Module is null ? ModeActor.Token : ModeActor.Module, program.Id, program.Name, ClientAddress.Of(context)?.ToString());
         }
 
         UserRecord user = context.SignedInUser()!;

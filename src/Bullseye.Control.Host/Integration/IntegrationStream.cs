@@ -45,7 +45,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <param name="start">The program's cursor.</param>
     /// <param name="boundary">The journal's last number when the stream was asked for: up to it is what was missed, after it is live.</param>
     /// <param name="aborted">Cancelled when the line is gone.</param>
-    public async Task ServeAsync(WebSocket socket, TokenWatch watch, EventCursor start, long boundary, CancellationToken aborted, CancellationToken stopping)
+    public async Task ServeAsync(WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken aborted, CancellationToken stopping)
     {
         using var done = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping, watch.Ended);
 
@@ -100,7 +100,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <summary>One stream's way through the journal.</summary>
     /// <param name="done">Cancelled when the stream is to end.</param>
     /// <param name="cut">Cancelled when a send may be broken off: that aborts the socket, and the close must still go out.</param>
-    private sealed class Pass(IntegrationStream stream, WebSocket socket, TokenWatch watch, EventCursor start, long boundary, CancellationToken done, CancellationToken cut)
+    private sealed class Pass(IntegrationStream stream, WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken done, CancellationToken cut)
     {
         private TaskCompletionSource _changed = NewSignal();
         private long _cursor = start.Change;

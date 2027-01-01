@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Host.Integration;
 
 /// <summary>
-/// How many requests each token has made in the last minute, at most <see cref="ProgramLimits.RequestsPerMinute"/>. A minute that moves on
+/// How many requests each program, a token or an added module, has made in the last minute, at most <see cref="ProgramLimits.RequestsPerMinute"/>. A minute that moves on
 /// with the clock and not one that begins anew, so no program makes twice as many around its turn. A request that is refused for it is not
 /// counted: a program that keeps asking still gets on when its time has come. In memory; a token that asks for nothing is forgotten.
 /// Threads: any.

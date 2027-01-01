@@ -178,6 +178,6 @@ public static class ModuleRightRules
     }
 
     /// <summary>The right a module needs for an action, or None when no module may do it: a token's table, and sending events.</summary>
-    internal static TokenRights NeededFor(AccessAction action) =>
+    public static TokenRights NeededFor(AccessAction action) =>
         action == AccessAction.SendEvents ? TokenRights.SendEvents : TokenRightRules.NeededFor(action);
 }

@@ -146,6 +146,8 @@ export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 403: a working access token without the right the address asks for, whose name is in `right`. */
 export const PROBLEM_TOKEN_RIGHT_MISSING = 'urn:bullseye:problem:token-right-missing';
+/** 403, 409 or 429: an added module may not do this now, and `reason` says why. The app never sends a module's key. */
+export const PROBLEM_MODULE_REFUSED = 'urn:bullseye:problem:module-refused';
 /** 410: a program's place in the event journal is gone, and `cursor` is a fresh one. The app never sends one. */
 export const PROBLEM_CURSOR_GONE = 'urn:bullseye:problem:cursor-gone';
 /** 429: an access token has as many event streams open as it may. The app never opens one of these. */
@@ -2218,7 +2220,7 @@ export const AUDIT_ACTIONS = [
 export interface AuditEntryModel {
   id: string;
   at: string;
-  actorKind: 'user' | 'token' | 'share' | 'system';
+  actorKind: 'user' | 'token' | 'module' | 'share' | 'system';
   actorName: string | null;
   action: string;
   outcome: 'done' | 'refused';
@@ -4389,7 +4391,7 @@ export type ModeReason = (typeof MODE_REASONS)[number];
 /** How long a switch holds: until the schedule changes, or until someone changes it. */
 export type ModeHold = 'schedule' | 'indefinite';
 export interface ModeActor {
-  kind: 'user' | 'token';
+  kind: 'user' | 'token' | 'module';
   id: string;
   name: string;
 }

@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Host.Integration;
 
 /// <summary>
-/// How many event streams each token has open, at most <see cref="ProgramLimits.StreamsPerToken"/>: each one reads the journal at every
+/// How many event streams each program, a token or an added module, has open, at most <see cref="ProgramLimits.StreamsPerToken"/>: each one reads the journal at every
 /// change, and a program that forgets to close its own would otherwise open as many as it likes. In memory; a token with none is forgotten.
 /// Threads: any.
 /// </summary>

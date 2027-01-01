@@ -135,8 +135,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
     }
 
     /// <summary>
-    /// The module whose key this is, its use noted to the minute; null when the key is no module's or has ended. Whether its maker is disabled is
-    /// the caller's to ask, as with an access token: the key has not ended then.
+    /// The module whose key this is; null when the key is no module's or has ended. Nothing is noted of it (<see cref="Use"/>): whether its maker
+    /// is disabled is the caller's to ask, as with an access token, and a key that is refused for that has not been used.
     /// </summary>
     public AddedModule? FindByKey(string key, DateTimeOffset now)
     {
@@ -162,7 +162,7 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
 
         if (found.Key.EndedWhy is { } why)
         {
-            if (why == ModuleKeys.Unused && Write("key_ended = 'unused'", "key_first_used_ms IS NULL") is not null)
+            if (why == ModuleKeys.Unused && WriteToKey(found.Number, stored, "key_ended = 'unused'", "key_first_used_ms IS NULL", now) is not null)
             {
                 KeysEnded([found.Number], ModuleKeys.Unused);
             }
@@ -170,31 +170,42 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
             return null;
         }
 
+        return found;
+    }
+
+    /// <summary>
+    /// Notes a use of the key <paramref name="found"/> was found by (<see cref="FindByKey"/>), to the minute, and answers the module as it is then.
+    /// Null when the key ended or another took its place in between: it is let in no more.
+    /// </summary>
+    public AddedModule? Use(AddedModule found, string key, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        ArgumentNullException.ThrowIfNull(key);
+        string stored = ModuleKeys.Stored(TokenKey.Hash(key));
+
         // A last use in the future is a clock set back since: it is written over, or none would be until the clock caught up.
         bool isStampDue = found.Key.FirstUsed is null || found.LastSeen is not { } last || last > now || now - last >= StampInterval;
         if (!isStampDue)
         {
-            return found;
+            using SqliteConnection connection = database.Connect();
+            return Find(connection, null, found.Number, now, stored) is { Key.EndedWhy: null } still ? still : null;
         }
 
-        // Nothing is written when the key ended since it was found, and then it is let in no more.
-        return Write("key_first_used_ms = IFNULL(key_first_used_ms, $now), last_seen_ms = $now", "1");
-
-        // The module as it is in that write, or null when nothing was written.
-        AddedModule? Write(string what, string when) => database.Write((connection, transaction) =>
-        {
-            using SqliteCommand command = Command(
-                connection,
-                transaction,
-                $"UPDATE added_modules SET {what} WHERE number = $number AND key_hash = $hash AND key_ended IS NULL AND {when};",
-                ("$number", found.Number),
-                ("$hash", stored));
-            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery() == 1 ? Find(connection, transaction, found.Number, now) : null;
-        });
+        return WriteToKey(found.Number, stored, "key_first_used_ms = IFNULL(key_first_used_ms, $now), last_seen_ms = $now", "1", now);
     }
 
-    public AddedModule? Use(AddedModule module, string key, DateTimeOffset now) => module;
+    /// <summary>Writes to the module while it has that key and the key has not ended: the module as it is in that write, or null when nothing was written.</summary>
+    private AddedModule? WriteToKey(long number, string storedHash, string what, string when, DateTimeOffset now) => database.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = Command(
+            connection,
+            transaction,
+            $"UPDATE added_modules SET {what} WHERE number = $number AND key_hash = $hash AND key_ended IS NULL AND {when};",
+            ("$number", number),
+            ("$hash", storedHash));
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery() == 1 ? Find(connection, transaction, number, now) : null;
+    });
 
     /// <summary>Every module, the first added first, those being removed and what remains of removed ones too.</summary>
     public IReadOnlyList<AddedModule> List()

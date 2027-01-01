@@ -1512,7 +1512,7 @@ export function isAuditEntry(value: unknown): value is AuditEntryModel {
     isRecord(value) &&
     isString(value.id) &&
     isIso(value.at) &&
-    isOneOf(['user', 'token', 'share', 'system'], value.actorKind) &&
+    isOneOf(['user', 'token', 'module', 'share', 'system'], value.actorKind) &&
     isNullable(isString)(value.actorName) &&
     isString(value.action) &&
     (value.outcome === 'done' || value.outcome === 'refused') &&
@@ -3638,7 +3638,7 @@ export const isSmartSearchVocabulary = (value: unknown): value is SmartSearchVoc
 
 const isModeActor = (value: unknown): boolean =>
   isRecord(value) &&
-  (value.kind === 'user' || value.kind === 'token') &&
+  isOneOf(['user', 'token', 'module'], value.kind) &&
   isString(value.id) &&
   isString(value.name);
 

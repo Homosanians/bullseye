@@ -1086,6 +1086,7 @@ public sealed class ControlDatabase : IDisposable
         // events and filters name it. Its manifests are in the form it sends them in. rights and cameras are as in access_tokens (cameras null: all, later
         // ones too; an empty array: none). One key each, lower-case hex of SHA-256 over the whole key, and none once the module is being removed;
         // who made it is not a reference, as the module outlives them.
+        // And a module can switch the mode: its table takes one as who did, which a CHECK can learn only in a new table.
         """
         CREATE TABLE added_modules (
             number INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1112,6 +1113,23 @@ public sealed class ControlDatabase : IDisposable
             counted_events INTEGER NOT NULL DEFAULT 0 CHECK (counted_events BETWEEN 0 AND 2147483647),
             stage TEXT NOT NULL DEFAULT 'live' CHECK (stage IN ('live', 'removing', 'remains'))
         );
+        CREATE TABLE mode_state_42 (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            schedule TEXT,
+            manual_mode TEXT,
+            manual_set_at TEXT,
+            manual_hold TEXT CHECK (manual_hold IN ('schedule', 'indefinite')),
+            manual_by_kind TEXT CHECK (manual_by_kind IN ('user', 'token', 'module')),
+            manual_by_id TEXT,
+            manual_by_name TEXT,
+            last_mode TEXT,
+            last_reason TEXT,
+            last_until TEXT
+        );
+        INSERT INTO mode_state_42 (id, schedule, manual_mode, manual_set_at, manual_hold, manual_by_kind, manual_by_id, manual_by_name, last_mode, last_reason, last_until)
+            SELECT id, schedule, manual_mode, manual_set_at, manual_hold, manual_by_kind, manual_by_id, manual_by_name, last_mode, last_reason, last_until FROM mode_state;
+        DROP TABLE mode_state;
+        ALTER TABLE mode_state_42 RENAME TO mode_state;
         """,
     ];
 

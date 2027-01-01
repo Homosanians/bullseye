@@ -3,6 +3,7 @@ using System.Net;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tokens;
 
@@ -22,7 +23,10 @@ namespace Bullseye.Control.Host.Api;
 /// <item>Any other live token is the request's (<see cref="TokenPrincipal"/>), a session beside it is left out, and the route's access filter
 /// decides (<see cref="Access.RequireAccess"/>, <see cref="Refusal"/>): 403 for a right it was not given. None of this is counted as a
 /// guess at a key. Only a token that is let in there is written as used.</item>
-/// <item>The routes for programs (<see cref="RequireToken"/>) are for tokens alone: without one they answer 401, whoever is signed in.</item>
+/// <item>The routes for programs (<see cref="RequireToken"/>) are for programs alone: without a key they answer 401, whoever is signed in.</item>
+/// <item>The key of an added module is taken on the routes for programs as a token's is, and on those for modules alone
+/// (<see cref="ForModules"/>), which take no token. Anywhere else it answers 401. What it may do is its record's, as it is at this request:
+/// <see cref="ModuleRefusals"/> says why not.</item>
 /// </list>
 /// Each refusal is logged once per <see cref="TokenGuard.LogWindow"/>, and audited as "Access refused", folded within a minute: as the
 /// token's when it is known, else as the system's, per source, an IPv4 address or an IPv6 /64 (<see cref="SignInThrottle.BucketOf"/>).
@@ -41,13 +45,28 @@ public static class TokenGate
     private static readonly object LetInKey = new();
 
     /// <summary>
-    /// The maker of the request's token as they are now, with the token; null when the request came with none. A session's user is
-    /// <see cref="SessionMiddleware.Principal"/>, so a route that does not ask for this one refuses every token.
+    /// The maker of the request's token as they are now, with the token, or the added module; null when the request came with no key. A session's
+    /// user is <see cref="SessionMiddleware.Principal"/>, so a route that does not ask for this one refuses every program.
     /// </summary>
     public static Principal? TokenPrincipal(this HttpContext context) => LetInOf(context)?.Principal;
 
-    /// <summary>The access token of the request, for its name; null when it came with none.</summary>
-    public static AccessToken? Token(this HttpContext context) => LetInOf(context)?.Token;
+    /// <summary>The program the request came from; null when it came with no key.</summary>
+    public static ProgramCaller? Program(this HttpContext context) => LetInOf(context)?.Program;
+
+    /// <summary>The access token of the request; null when it came with none, as an added module's does (<see cref="Program"/>).</summary>
+    public static AccessToken? Token(this HttpContext context) => context.Program()?.Token;
+
+    /// <summary>A watch over the program of the request, for as long as its stream is open.</summary>
+    internal static IProgramWatch WatchProgram(this HttpContext context)
+    {
+        LetInProgram who = Who(context);
+        IServiceProvider services = context.RequestServices;
+        AccountStore accounts = services.GetRequiredService<AccountStore>();
+        TimeProvider time = services.GetRequiredService<TimeProvider>();
+        return who.Program.Token is { } token
+            ? new TokenWatch(services.GetRequiredService<AccessTokens>(), accounts, token.Id, time)
+            : new ModuleWatch(services.GetRequiredService<AddedModuleStore>(), accounts, who.Key, time);
+    }
 
     /// <summary>
     /// Marks a route of the app a token may call as well. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without
@@ -56,8 +75,8 @@ public static class TokenGate
     public static RouteHandlerBuilder AcceptsToken(this RouteHandlerBuilder route) => route.WithMetadata(new AcceptsTokenMetadata());
 
     /// <summary>
-    /// A route for programs, which no session opens. The token needs the right to <paramref name="action"/>, and is refused by its name
-    /// without it; null lets any live token in. The filter knows no camera: a route that tells of cameras asks
+    /// A route for programs, which no session opens. The token, or the added module, needs the right to <paramref name="action"/>, and is refused
+    /// by its name without it; null lets any live token in, and any module that may do anything. The filter knows no camera: a route that tells of cameras asks
     /// <see cref="AccessControl.Decide"/> about each, and answers one the token may not read as one that does not exist
     /// (<see cref="RefuseHidden"/>).
     /// </summary>
@@ -74,21 +93,45 @@ public static class TokenGate
             .AcceptsToken()
             .WithMetadata(new TokenRouteMetadata(action))
             .AddEndpointFilter(async (context, next) => RightRefusal(context.HttpContext, action) ?? await next(context).ConfigureAwait(false))
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
-        return action is null ? route : route.ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+        return route;
+    }
+
+    /// <summary>A route for added modules alone: no session and no access token opens it.</summary>
+    /// <param name="action">What the module needs the right to; null when it needs none.</param>
+    /// <param name="always">
+    /// True for what it needs to find out where it stands: it is answered before a person allowed it, while it is off and with developer mode off.
+    /// </param>
+    /// <exception cref="ArgumentException">No module may do <paramref name="action"/>.</exception>
+    public static RouteHandlerBuilder ForModules(this RouteHandlerBuilder route, AccessAction? action, bool always = false)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        if (action is { } stated && ModuleRightRules.NeededFor(stated) == TokenRights.None)
+        {
+            throw new ArgumentException("No module may do this, so the route would let nobody in.", nameof(action));
+        }
+
+        return route
+            .WithMetadata(new ModuleRouteMetadata(action, always))
+            .AddEndpointFilter(async (context, next) =>
+                ModuleRefusal(context.HttpContext, Who(context.HttpContext).Program.Module!, action, always) ?? await next(context).ConfigureAwait(false))
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
     }
 
     /// <summary>
-    /// True when the route the request was sent to takes tokens: it is marked so, and its access filter decides on an action a token may be
-    /// given, or it is for tokens alone.
+    /// True when the route the request was sent to takes a program's key: it is marked for tokens, and its access filter decides on an action a
+    /// token may be given, or it is for programs or for modules alone.
     /// </summary>
     public static bool Accepts(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.GetEndpoint()?.Metadata is { } metadata
-            && metadata.GetMetadata<AcceptsTokenMetadata>() is not null
-            && (metadata.GetMetadata<TokenRouteMetadata>() is not null
-                || (Access.DecidedAction(metadata) is { } action && TokenRightRules.NeededFor(action) != TokenRights.None));
+            && (metadata.GetMetadata<ModuleRouteMetadata>() is not null
+                || (metadata.GetMetadata<AcceptsTokenMetadata>() is not null
+                    && (metadata.GetMetadata<TokenRouteMetadata>() is not null
+                        || (Access.DecidedAction(metadata) is { } action && TokenRightRules.NeededFor(action) != TokenRights.None))));
     }
 
     /// <summary>
@@ -104,18 +147,33 @@ public static class TokenGate
             : null;
     }
 
+    /// <summary>
+    /// The added module to decide on, as it is now. Null while the administrator who made its key is no active one, and the key is refused then:
+    /// it has not ended, and works again once they are.
+    /// </summary>
+    internal static Principal? PrincipalOf(AddedModule module, AccountStore accounts)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(accounts);
+        return accounts.FindUser(module.Key.MakerId) is { Role: Role.Admin, Status: UserStatus.Active } ? Principal.Of(module.ToActor()) : null;
+    }
+
     public static IApplicationBuilder UseTokens(this IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         if (Presented(context.Request) is not { } presented)
         {
-            if (context.GetEndpoint()?.Metadata.GetMetadata<TokenRouteMetadata>() is not null)
+            EndpointMetadataCollection? metadata = context.GetEndpoint()?.Metadata;
+            bool forModules = metadata?.GetMetadata<ModuleRouteMetadata>() is not null;
+            if (forModules || metadata?.GetMetadata<TokenRouteMetadata>() is not null)
             {
                 context.RequestServices.GetRequiredService<ApiMeasurements>().Refused("token_required");
                 await Problems.Of(
                     StatusCodes.Status401Unauthorized,
                     Problems.TokenRefused,
-                    "An access token is needed",
-                    "This address is for programs. Send an access token as Authorization: Bearer.").ExecuteAsync(context).ConfigureAwait(false);
+                    forModules ? "A module's key is needed" : "An access token is needed",
+                    forModules
+                        ? "This address is for modules. Send the module's key as Authorization: Bearer."
+                        : "This address is for programs. Send an access token as Authorization: Bearer.").ExecuteAsync(context).ConfigureAwait(false);
                 return;
             }
 
@@ -131,7 +189,19 @@ public static class TokenGate
 
         if (context.RequestServices.GetRequiredService<AccessTokens>().Verify(presented) is not { } token)
         {
-            await RefuseKey(context).ExecuteAsync(context).ConfigureAwait(false);
+            if (LetModuleIn(context, presented) is { } refusal)
+            {
+                await refusal.ExecuteAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        if (context.GetEndpoint()!.Metadata.GetMetadata<ModuleRouteMetadata>() is not null)
+        {
+            await RefuseToken(context, token, "the address is for modules", cameraId: null, Refused("No token can be used here.")).ExecuteAsync(context).ConfigureAwait(false);
             return;
         }
 
@@ -146,54 +216,146 @@ public static class TokenGate
             return;
         }
 
-        context.LeaveSessionOut();
-        context.Items[LetInKey] = new LetIn(token, principal);
+        LetIn(context, new LetInProgram(ProgramCaller.Of(token), principal, presented));
         await next(context).ConfigureAwait(false);
     });
 
+    private static void LetIn(HttpContext context, LetInProgram who)
+    {
+        context.LeaveSessionOut();
+        context.Items[LetInKey] = who;
+    }
+
     /// <summary>
-    /// Decides <paramref name="action"/> for the request's token: the answer that refuses it, or null when it may go on, which is then
-    /// written as its last use.
+    /// Lets the added module in whose key was presented: null when it is, else the answer that refuses it. Its use is noted only then, so a key that
+    /// is presented while its maker is disabled stays unused. What the module may do is the route's to decide.
+    /// </summary>
+    private static IResult? LetModuleIn(HttpContext context, string key)
+    {
+        AddedModuleStore modules = context.RequestServices.GetRequiredService<AddedModuleStore>();
+        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (modules.FindByKey(key, now) is not { Stage: ModuleStage.Live } found)
+        {
+            return RefuseKey(context);
+        }
+
+        EndpointMetadataCollection metadata = context.GetEndpoint()!.Metadata;
+        if (metadata.GetMetadata<ModuleRouteMetadata>() is null && metadata.GetMetadata<TokenRouteMetadata>() is null)
+        {
+            return RefuseModule(context, found, "no module can be used there", cameraId: null, RefusedModule("No module can be used here."));
+        }
+
+        if (PrincipalOf(found, context.RequestServices.GetRequiredService<AccountStore>()) is null)
+        {
+            return RefuseModule(
+                context,
+                found,
+                "the administrator who made its key is not active",
+                cameraId: null,
+                RefusedModule("The administrator who made this module's key is disabled. The key is refused as long as that is so."));
+        }
+
+        // As the module is once its use is written, which may be later than it was found. One that was removed since has no key any more.
+        if (modules.Use(found, key, now) is not { } module)
+        {
+            return RefuseModule(context, found, "its key has ended", cameraId: null, RefusedModule("The key is not valid any more."));
+        }
+
+        LetIn(context, new LetInProgram(ProgramCaller.Of(module), Principal.Of(module.ToActor()), key));
+        return null;
+    }
+
+    /// <summary>
+    /// Decides <paramref name="action"/> for the request's program: the answer that refuses it, or null when it may go on, which is then
+    /// written as a token's last use.
     /// </summary>
     internal static IResult? Refusal(HttpContext context, AccessAction action, string? cameraId)
     {
-        LetIn who = LetInOf(context) ?? throw new InvalidOperationException("The request brought no token.");
+        LetInProgram who = Who(context);
         AccessDecision decision = AccessControl.Decide(who.Principal, action, cameraId);
+        if (who.Program.Token is not { } token)
+        {
+            AddedModule module = who.Program.Module!;
+            return decision.Allowed ? null
+                : ModuleRefusal(context, module, action, always: true)
+                    ?? RefuseModule(context, module, "it may not do this there", cameraId, Problems.Of(
+                        StatusCodes.Status403Forbidden, Problems.Forbidden, "This module may not do this", decision.Reason.ToString()));
+        }
+
         if (decision.Allowed)
         {
-            return EndedRefusal(context, who.Token, cameraId);
+            return EndedRefusal(context, token, cameraId);
         }
 
         // A stored set of rights that is not closed allows nothing, so for it too the answer is the right that is missing.
         if (decision.Reason is AccessReason.TokenRightMissing or AccessReason.TokenTooNarrow)
         {
-            return RefuseRight(context, who.Token, action, cameraId);
+            return RefuseRight(context, token, action, cameraId);
         }
 
-        return RefuseToken(context, who.Token, "it may not do this there", cameraId, Problems.Of(
+        return RefuseToken(context, token, "it may not do this there", cameraId, Problems.Of(
             StatusCodes.Status403Forbidden, Problems.Forbidden, "This token may not do this", decision.Reason.ToString()));
     }
 
     /// <summary>
-    /// <see cref="Refusal"/> for a route for tokens alone: only the right is asked for, as the route is about every camera the token may read.
+    /// <see cref="Refusal"/> for a route for programs: only the right is asked for, as the route is about every camera the program may read.
     /// The token acts for an active administrator, who may do all that a right opens.
     /// </summary>
     private static IResult? RightRefusal(HttpContext context, AccessAction? action)
     {
-        LetIn who = LetInOf(context) ?? throw new InvalidOperationException("The request brought no token.");
-        return action is { } needed && !TokenRightRules.Allows(who.Token.Rights, needed)
-            ? RefuseRight(context, who.Token, needed, cameraId: null)
-            : EndedRefusal(context, who.Token, cameraId: null);
+        ProgramCaller who = Who(context).Program;
+        if (who.Token is not { } token)
+        {
+            return ModuleRefusal(context, who.Module!, action, always: false);
+        }
+
+        return action is { } needed && !TokenRightRules.Allows(token.Rights, needed)
+            ? RefuseRight(context, token, needed, cameraId: null)
+            : EndedRefusal(context, token, cameraId: null);
     }
 
     /// <summary>
-    /// Answers <paramref name="missing"/> to a token that asked for a camera it may not read, or for what is that camera's: word for word the
+    /// The answer to a module that may do nothing now, unless <paramref name="always"/>, or that was not given the right to
+    /// <paramref name="action"/>; null when it may go on.
+    /// </summary>
+    private static IResult? ModuleRefusal(HttpContext context, AddedModule module, AccessAction? action, bool always)
+    {
+        if (!always && ModuleRefusals.StandingOf(module, context.RequestServices.GetRequiredService<AddedModuleStore>()) is { } standing)
+        {
+            string why = standing switch
+            {
+                ModuleRefusals.DeveloperModeOff => "developer mode is off",
+                ModuleRefusals.NotAllowedYet => "it is not allowed yet",
+                _ => "it is off",
+            };
+            return RefuseModule(context, module, why, cameraId: null, ModuleRefusals.Of(standing, ModuleRefusals.DetailOf(standing)));
+        }
+
+        if (action is not { } needed || ModuleRightRules.Allows(module.Rights, needed))
+        {
+            return null;
+        }
+
+        TokenRights right = ModuleRightRules.NeededFor(needed);
+        return RefuseModule(
+            context,
+            module,
+            $"it may not {(right == TokenRights.SendEvents ? "send events" : RightWords.Of(right))}",
+            cameraId: null,
+            ModuleRefusals.Of(ModuleRefusals.RightMissing, $"The module was not given the right {ModuleRightRules.NamesOf(right)[0]}. An administrator can give it."));
+    }
+
+    /// <summary>
+    /// Answers <paramref name="missing"/> to a program that asked for a camera it may not read, or for what is that camera's: word for word the
     /// answer when there is no such thing. That it was refused is known to the log and the audit alone.
     /// </summary>
     internal static IResult RefuseHidden(HttpContext context, string cameraId, IResult missing)
     {
-        LetIn who = LetInOf(context) ?? throw new InvalidOperationException("The request brought no token.");
-        return RefuseToken(context, who.Token, "the camera is not one of its own", cameraId, missing);
+        const string Why = "the camera is not one of its own";
+        ProgramCaller who = Who(context).Program;
+        return who.Token is { } token
+            ? RefuseToken(context, token, Why, cameraId, missing)
+            : RefuseModule(context, who.Module!, Why, cameraId, missing);
     }
 
     /// <summary>Writes the token's use; the refusal when it was revoked or expired while the request was on its way here.</summary>
@@ -265,21 +427,35 @@ public static class TokenGate
     /// Refuses a live token with <paramref name="answer"/>, logged and audited as its own. <paramref name="why"/> goes on from "was
     /// refused: ".
     /// </summary>
-    private static IResult RefuseToken(HttpContext context, AccessToken token, string why, string? cameraId, IResult answer)
+    private static IResult RefuseToken(HttpContext context, AccessToken token, string why, string? cameraId, IResult answer) =>
+        Refuse(context, ProgramCaller.Of(token), why, cameraId, answer);
+
+    /// <summary>The same for an added module.</summary>
+    private static IResult RefuseModule(HttpContext context, AddedModule module, string why, string? cameraId, IResult answer) =>
+        Refuse(context, ProgramCaller.Of(module), why, cameraId, answer);
+
+    private static IResult Refuse(HttpContext context, ProgramCaller who, string why, string? cameraId, IResult answer)
     {
         IPAddress? source = ClientAddress.Of(context);
         string method = context.Request.Method;
         string route = RouteOf(context);
-        if (Guard(context).FirstInWindow(why, token.Id))
+        if (Guard(context).FirstInWindow(why, who.Id))
         {
-            ControlLog.TokenDenied(Logger(context), token.Id, source, method, route, why);
+            if (who.Module is null)
+            {
+                ControlLog.TokenDenied(Logger(context), who.Id, source, method, route, why);
+            }
+            else
+            {
+                ControlLog.ModuleDenied(Logger(context), who.Id, source, method, route, why);
+            }
         }
 
         context.RequestServices.GetRequiredService<ApiMeasurements>().Refused(Measured);
         string? camera = CameraIds.IsCanonical(cameraId) ? cameraId : null;
-        context.Record(context.AuditAs(token, AuditActions.AccessRefused, $"{token.Name} was refused {method} {route}: {why}.", camera, "refused") with
+        context.Record(context.AuditAs(who, AuditActions.AccessRefused, $"{who.Name} was refused {method} {route}: {why}.", camera, "refused") with
         {
-            FoldKey = string.Join('|', "token", token.Id, SignInThrottle.BucketOf(source), method, route, camera, why),
+            FoldKey = string.Join('|', "token", who.Id, SignInThrottle.BucketOf(source), method, route, camera, why),
             FoldWithin = RefusalFold,
         });
         return answer;
@@ -301,6 +477,9 @@ public static class TokenGate
     private static IResult Refused(string detail) =>
         Problems.Of(StatusCodes.Status401Unauthorized, Problems.TokenRefused, "This token may not do this", detail);
 
+    private static IResult RefusedModule(string detail) =>
+        Problems.Of(StatusCodes.Status401Unauthorized, Problems.TokenRefused, "This module may not do this", detail);
+
     /// <summary>The route as it is mapped, never the path that was sent.</summary>
     private static string RouteOf(HttpContext context) =>
         context.GetEndpoint() is RouteEndpoint endpoint && endpoint.Metadata.GetMetadata<Access.FallbackMetadata>() is null
@@ -312,11 +491,13 @@ public static class TokenGate
     private static ILogger Logger(HttpContext context) =>
         context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
 
-    private static LetIn? LetInOf(HttpContext context)
+    private static LetInProgram? LetInOf(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Items[LetInKey] as LetIn;
+        return context.Items[LetInKey] as LetInProgram;
     }
+
+    private static LetInProgram Who(HttpContext context) => LetInOf(context) ?? throw new InvalidOperationException("The request brought no key.");
 
     /// <summary>The key of a <c>Bearer</c> authorization (empty when it has none); null when the request carries no bearer at all.</summary>
     private static string? Presented(HttpRequest request)
@@ -336,18 +517,24 @@ public static class TokenGate
         return bearer;
     }
 
-    public static RouteHandlerBuilder ForModules(this RouteHandlerBuilder route, AccessAction? action, bool always = false) => route;
-
-    public sealed record ModuleRouteMetadata(AccessAction? Action, bool Always);
-
     /// <summary>A route marked for tokens.</summary>
     public sealed class AcceptsTokenMetadata;
 
-    /// <summary>A route for tokens alone, with the action the token needs the right to; null when any live token may call it.</summary>
+    /// <summary>A route for programs, with the action the program needs the right to; null when any live token may call it.</summary>
     public sealed record TokenRouteMetadata(AccessAction? Action);
 
-    /// <summary>The live token a request came with, and who it acts for.</summary>
-    private sealed record LetIn(AccessToken Token, Principal Principal);
+    /// <summary>A route for added modules alone (<see cref="ForModules"/>).</summary>
+    public sealed record ModuleRouteMetadata(AccessAction? Action, bool Always);
+
+    /// <summary>The program a request came from, and who to decide on. Its key is kept for the watch of a stream alone, and is never written anywhere.</summary>
+    private sealed class LetInProgram(ProgramCaller program, Principal principal, string key)
+    {
+        public ProgramCaller Program { get; } = program;
+
+        public Principal Principal { get; } = principal;
+
+        public string Key { get; } = key;
+    }
 }
 
 /// <summary>

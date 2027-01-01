@@ -14,6 +14,7 @@ public sealed record ModeActor(string Kind, string Id, string Name, string? Addr
 {
     public const string User = "user";
     public const string Token = "token";
+    public const string Module = "module";
 }
 
 /// <summary>The mode state as stored: the weekly schedule, the manual switch, and who made the switch. All null on the first run.</summary>
