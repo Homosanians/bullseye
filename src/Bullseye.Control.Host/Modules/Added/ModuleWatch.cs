@@ -10,6 +10,7 @@ namespace Bullseye.Control.Host.Modules.Added;
 /// <summary>
 /// Watches the key a module's channel was opened with. Only the key's end ends the channel, or the module's removal: that it is off, or not
 /// allowed, is what the channel is there to tell, and ends the module's stream of events alone (<see cref="ModuleEventsWatch"/>).
+/// It looks by itself at every <see cref="TokenWatch.Interval"/>; at a change the channel, which hears of it anyway, looks (<see cref="Look"/>).
 /// </summary>
 internal sealed class ModuleWatch : IDisposable
 {
@@ -31,7 +32,6 @@ internal sealed class ModuleWatch : IDisposable
             () => Find() is { } module && TokenGate.PrincipalOf(module, accounts) is { } who ? (who, null)
                 : (null, modules.List().Any(each => each.Number == number && each.Stage == ModuleStage.Live) ? KeyEnded : Removed),
             time);
-        _modules.Changed += _watch.Told;
     }
 
     /// <summary>The module's number.</summary>
@@ -62,11 +62,7 @@ internal sealed class ModuleWatch : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        _modules.Changed -= _watch.Told;
-        _watch.Dispose();
-    }
+    public void Dispose() => _watch.Dispose();
 
     private ModuleCaller? Find() => _modules.FindByKey(_key, _time.GetUtcNow()) is { Stage: ModuleStage.Live } module ? module : null;
 }
