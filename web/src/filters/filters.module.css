@@ -606,7 +606,7 @@ button.filtersSettingRow .filtersSettingValue {
   color: var(--color-text-primary);
 }
 
-/* Delete at the left; Save as copy and Save, the primary, at the right; held at the bottom. */
+/* Delete at the left; what becomes of the changes at the right, Save, the primary, last. */
 .filtersFooter {
   display: flex;
   flex-wrap: wrap;
@@ -614,8 +614,14 @@ button.filtersSettingRow .filtersSettingValue {
   gap: var(--space-2);
 }
 
-.filtersFooterGap {
-  flex: 1;
+/* One group at the end of the row: where Delete and it do not fit beside each other, it goes under
+   Delete whole, never Save alone. */
+.filtersFooterMain {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 /* One foot, kept in sight while its pane scrolls: a hairline over it, the pane's surface. It reaches

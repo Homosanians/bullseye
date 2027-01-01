@@ -1397,27 +1397,28 @@ export function FilterEditor({
                 The filter goes, with its subscriptions and rules. The events stay.
               </ConfirmAction>
             )}
-          <span className={styles.filtersFooterGap} />
-          {dirty && !isNew && (
-            <Button disabled={busy} onClick={discard}>
-              Discard
-            </Button>
-          )}
-          {!isNew && copyButton('secondary')}
-          {/* Save states live on the button: off with nothing to save, busy
+          <div className={styles.filtersFooterMain}>
+            {dirty && !isNew && (
+              <Button disabled={busy} onClick={discard}>
+                Discard
+              </Button>
+            )}
+            {!isNew && copyButton('secondary')}
+            {/* Save states live on the button: off with nothing to save, busy
               while saving, never a status line. */}
-          <Button
-            variant="primary"
-            disabled={!saveable}
-            title={tooMany ? t('filterWhere.tooMany', { max: FILTER_CONDITIONS_MAX }) : undefined}
-            busy={busy}
-            saveFailure={refusals.of('save')}
-            onClick={() => {
-              void save();
-            }}
-          >
-            Save
-          </Button>
+            <Button
+              variant="primary"
+              disabled={!saveable}
+              title={tooMany ? t('filterWhere.tooMany', { max: FILTER_CONDITIONS_MAX }) : undefined}
+              busy={busy}
+              saveFailure={refusals.of('save')}
+              onClick={() => {
+                void save();
+              }}
+            >
+              Save
+            </Button>
+          </div>
         </div>
       </div>
 
