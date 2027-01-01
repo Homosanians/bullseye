@@ -100,6 +100,7 @@ function open(api: ApiClient, filter: SavedFilter) {
   return {
     user: userEvent.setup(),
     onSavedAs,
+    readAgain: () => act(() => reread()),
     /** The page's ×. */
     leave: () => {
       const gone = vi.fn();
@@ -114,8 +115,128 @@ function open(api: ApiClient, filter: SavedFilter) {
 const chip = (name: string) => screen.findByRole('button', { name });
 const picked = (name: string) => expect(screen.getByRole('button', { name })).toBePressed();
 const save = () => screen.getByRole('button', { name: 'Save' });
+const nameField = () => screen.getByRole('textbox', { name: 'Name' });
 const question = () => screen.queryByRole('dialog', { name: 'Leave the filter?' });
+const CHANGED = /^This filter was changed elsewhere/;
 const settled = () => screen.findByRole('switch', { name: 'Notify me' });
+
+test('a newer version that is read leaves my changes as they are, and says so', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user, readAgain } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  await api.updateFilter(filter.id, { name: 'Animals', conditions: objects('animal') });
+  await readAgain();
+
+  picked('Vehicle');
+  picked('Person');
+  expect(screen.getByText(CHANGED)).toBeInTheDocument();
+  // The name I did not touch is theirs.
+  expect(nameField()).toHaveValue('Animals');
+
+  await user.click(screen.getByRole('button', { name: 'Keep my changes' }));
+  expect(screen.queryByText(CHANGED)).toBeNull();
+  picked('Vehicle');
+  await user.click(save());
+  await waitFor(async () => {
+    expect(await api.getFilter(filter.id)).toMatchObject({
+      name: 'Animals',
+      conditions: objects('person', 'vehicle'),
+    });
+  });
+});
+
+test('the newer version can be taken instead of my changes', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user, readAgain } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  await user.type(nameField(), ', mine');
+  await api.updateFilter(filter.id, { name: 'Animals', conditions: objects('animal') });
+  await readAgain();
+  await user.click(screen.getByRole('button', { name: 'Take the new version' }));
+
+  picked('Animal');
+  expect(screen.getByRole('button', { name: 'Vehicle' })).not.toBePressed();
+  expect(nameField()).toHaveValue('Animals');
+  expect(screen.queryByText(CHANGED)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+  expect(save()).toBeDisabled();
+});
+
+test('with nothing changed the newer version is shown, without a word', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { readAgain } = open(api, filter);
+  await chip('Vehicle');
+  await api.updateFilter(filter.id, { name: 'Animals', conditions: objects('animal') });
+  await readAgain();
+  picked('Animal');
+  expect(nameField()).toHaveValue('Animals');
+  expect(screen.queryByText(CHANGED)).toBeNull();
+});
+
+test('Save tells of a version saved elsewhere before it writes over it, and the next Save does', async () => {
+  const api = server();
+  const filter = await made(api);
+  const { user } = open(api, filter);
+  await user.click(await chip('Vehicle'));
+  await api.updateFilter(filter.id, { name: 'At night', conditions: objects('animal') });
+  await user.click(save());
+
+  expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+  expect((await api.getFilter(filter.id)).conditions).toEqual(objects('animal'));
+  picked('Vehicle');
+  await user.click(save());
+  await waitFor(async () => {
+    expect((await api.getFilter(filter.id)).conditions).toEqual(objects('person', 'vehicle'));
+  });
+  expect(screen.queryByText(CHANGED)).toBeNull();
+});
+
+test('what I change while my own Save is on its way stays, and is no change from elsewhere', async () => {
+  const api = server();
+  const filter = await made(api);
+  const slow = slowly(api);
+  const { user, readAgain } = open(slow.api, filter);
+  await settled();
+  await user.click(await chip('Vehicle'));
+  await user.click(save());
+  await user.click(await chip('Animal'));
+  await user.type(nameField(), ', later');
+  await slow.settle();
+
+  await waitFor(() => {
+    expect(save()).not.toHaveAttribute('aria-busy', 'true');
+  });
+  await readAgain();
+  expect(save()).toBeEnabled();
+  picked('Animal');
+  expect(nameField()).toHaveValue('At night, later');
+  expect(screen.queryByText(CHANGED)).toBeNull();
+  expect((await api.getFilter(filter.id)).conditions).toEqual(objects('person', 'vehicle'));
+});
+
+test('Notify me turned off again while it is being saved as on is still to be saved', async () => {
+  const api = server();
+  const filter = await made(api);
+  const slow = slowly(api);
+  const { user } = open(slow.api, filter);
+  const notify = await settled();
+  await user.click(notify);
+  await user.click(save());
+  await user.click(notify);
+  await slow.settle();
+  await waitFor(() => {
+    expect(save()).not.toHaveAttribute('aria-busy', 'true');
+  });
+  expect(notify).not.toBeChecked();
+  expect(save()).toBeEnabled();
+  await user.click(save());
+  await waitFor(async () => {
+    expect(await api.getMyFilterSubscription(filter.id)).toBeNull();
+  });
+});
 
 test('what I change while a new filter is being made keeps its editor, and the next Save makes no second one', async () => {
   const api = server();
