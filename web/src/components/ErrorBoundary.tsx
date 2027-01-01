@@ -8,6 +8,7 @@ import {
   reloadForNewerBuild,
 } from '../staleBuild';
 import { Button } from './Button';
+import { Callout } from './Callout';
 import styles from './ErrorBoundary.module.css';
 
 interface ErrorBoundaryProps {
@@ -27,6 +28,8 @@ interface ErrorBoundaryState {
    * fetched and the server has a newer build: only a reload brings it.
    */
   failed: 'broken' | 'checking' | 'gone' | 'updated' | null;
+  /** Try again was pressed: should it fail once more, a browser may have kept the failed code for good. */
+  tried: boolean;
 }
 
 /**
@@ -36,14 +39,15 @@ interface ErrorBoundaryState {
  * A screen whose code could not be fetched reloads the page once when the server
  * has a newer build; else (Bullseye out of reach, or the same build) it says the
  * screen could not be loaded and offers Reload. A `part` of a screen says so at once and
- * offers Try again; it offers Reload only where the server has a newer build.
+ * offers Try again, with Reload beside it once that has failed too; where the server has a newer
+ * build it says so and offers Reload.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  override state: ErrorBoundaryState = { failed: null };
+  override state: ErrorBoundaryState = { failed: null, tried: false };
   private mounted = false;
   private graceTimer: number | undefined;
 
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+  static getDerivedStateFromError(error: unknown): Pick<ErrorBoundaryState, 'failed'> {
     return { failed: isChunkLoadError(error) ? 'checking' : 'broken' };
   }
 
@@ -87,45 +91,71 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   override render() {
-    const { failed } = this.state;
+    const { failed, tried } = this.state;
     if (failed === null) return this.props.children;
     const { part } = this.props;
     const tryAgain = () => {
       part?.onTryAgain();
-      this.setState({ failed: null });
+      this.setState({ failed: null, tried: true });
     };
-    if (failed === 'broken') return <ScreenFailure words="broken" onAction={tryAgain} />;
+    const reload = () => {
+      page.reload();
+    };
+    if (failed === 'broken') return <ScreenFailure words="broken" onTryAgain={tryAgain} />;
     if (failed === 'checking') {
       // The server is being asked, or the page is reloading: a moment with nothing to say.
-      return part === undefined ? null : <ScreenFailure words="part" onAction={tryAgain} />;
+      return part === undefined ? null : (
+        <ScreenFailure
+          words="part"
+          onTryAgain={tryAgain}
+          {...(tried ? { onReload: reload } : {})}
+        />
+      );
     }
-    return (
-      <ScreenFailure
-        words={failed === 'updated' ? 'partUpdated' : 'gone'}
-        onAction={() => {
-          page.reload();
-        }}
-      />
+    return failed === 'updated' ? (
+      <PartUpdated onReload={reload} />
+    ) : (
+      <ScreenFailure words="gone" onReload={reload} />
     );
   }
 }
 
-/** What a failed screen or part says, and its one action: a function component, so its words come from the catalog. */
+/** What a failed screen or part says, and what can be done: a function component, so its words come from the catalog. */
 function ScreenFailure({
   words,
-  onAction,
+  onTryAgain,
+  onReload,
 }: {
-  words: 'broken' | 'gone' | 'part' | 'partUpdated';
-  onAction: () => void;
+  words: 'broken' | 'gone' | 'part';
+  onTryAgain?: () => void;
+  onReload?: () => void;
 }) {
   const { t } = useTranslation('core');
-  const reloads = words === 'gone' || words === 'partUpdated';
   return (
     <div role="alert" className={styles.failed}>
       <p>{t(`screenFailure.${words}`)}</p>
-      <Button onClick={onAction}>
-        {reloads ? t('screenFailure.reload') : t('screenFailure.tryAgain')}
-      </Button>
+      <div className={styles.actions}>
+        {onTryAgain && <Button onClick={onTryAgain}>{t('screenFailure.tryAgain')}</Button>}
+        {onReload && <Button onClick={onReload}>{t('screenFailure.reload')}</Button>}
+      </div>
+    </div>
+  );
+}
+
+/** A newer build is there: nothing failed, and the part comes with it once the person reloads the page. */
+function PartUpdated({ onReload }: { onReload: () => void }) {
+  const { t } = useTranslation('core');
+  return (
+    <div role="alert" className={styles.updated}>
+      <Callout
+        action={
+          <Button variant="link" onClick={onReload}>
+            {t('screenFailure.reload')}
+          </Button>
+        }
+      >
+        {t('screenFailure.partUpdated')}
+      </Callout>
     </div>
   );
 }
