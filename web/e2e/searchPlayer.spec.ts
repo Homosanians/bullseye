@@ -69,6 +69,25 @@ for (const width of [1280, 360]) {
       await expect(link).toHaveAttribute('href', first ?? '');
     });
 
+    test('at the last result a second Enter on the arrow presses nothing else', async ({
+      page,
+    }) => {
+      const player = await openPlayer(page);
+      const next = player.getByRole('button', { name: 'Next event' });
+      await player.getByRole('button', { name: 'Previous event' }).click();
+      await expect(next).toBeEnabled();
+      await next.focus();
+      await page.keyboard.press('Enter');
+      await expect(next).toBeDisabled();
+      // A phone's player is a dialog, which holds the focus; beside the results nothing takes it.
+      if (width < 600) await expect(player).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Add to case' })).toHaveCount(0);
+
+      await player.getByRole('button', { name: 'Previous event' }).click();
+      await expect(next).toBeEnabled();
+    });
+
     test('the wheel zooms the picture, with its badge, and the next event of the camera stays zoomed', async ({
       page,
     }) => {

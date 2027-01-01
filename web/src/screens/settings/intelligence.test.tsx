@@ -1010,8 +1010,20 @@ test('a custom model comes from a link, its figure on the button, then waits for
   expect(figure.className).not.toContain('busy');
   expect(within(dialog).getByRole('textbox', { name: 'Name' })).toBeDisabled();
   expect(within(dialog).getByRole('radio', { name: 'DETR' })).toBeDisabled();
+  // Cancel would stop the download: a second Enter must not press it.
+  await waitFor(() => {
+    expect(dialog).toHaveFocus();
+  });
 
-  await screen.findByRole('dialog', { name: 'Test my-yard on a picture' }, { timeout: 15_000 });
+  const test = await screen.findByRole(
+    'dialog',
+    { name: 'Test my-yard on a picture' },
+    { timeout: 15_000 },
+  );
+  // The next step starts at its own first control, and its last button is not the one that was pressed.
+  await waitFor(() => {
+    expect(within(test).getByRole('button', { name: 'Choose a picture' })).toHaveFocus();
+  });
   expect(lastWrite(writes, 'POST intelligence/models/my-yard/link')).toContain(
     '"url":"https://example.com/yard.onnx"',
   );
