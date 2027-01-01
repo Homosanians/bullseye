@@ -127,8 +127,8 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
   const asked = useRef(false);
   const nextKey = useRef(1);
 
-  const keep = useCallback((list: readonly Zone[], keys?: readonly string[]) => {
-    const kept = list.map((zone, at) => ({ ...zone, key: keys?.[at] ?? zone.id }));
+  const keep = useCallback((list: readonly Zone[]) => {
+    const kept = list.map((zone) => ({ ...zone, key: zone.id }));
     setSaved(kept);
     setZones(kept);
     return kept;
@@ -212,9 +212,20 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
       // A privacy mask drawn or moved: every player reads the masks again.
       forgetPrivacyMasks(api);
       // The answer keeps the order sent: each zone keeps its key, a new one now with its id.
-      keep(
-        kept,
-        kept.map((_, at) => sent[at]?.key ?? `new-${String(nextKey.current++)}`),
+      const stored = kept.map((zone, at) => ({
+        ...zone,
+        key: sent[at]?.key ?? `new-${String(nextKey.current++)}`,
+      }));
+      setSaved(stored);
+      // What was drawn or changed meanwhile stays; a zone that was new is known by its id from now on.
+      setZones((now) =>
+        now === sent
+          ? stored
+          : now.map((zone) =>
+              zone.id === ''
+                ? { ...zone, id: stored.find(({ key }) => key === zone.key)?.id ?? '' }
+                : zone,
+            ),
       );
       setErrors({});
       setVersion((was) => was + 1);
@@ -243,7 +254,7 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
     } finally {
       setPending(false);
     }
-  }, [api, deviceId, keep, zones]);
+  }, [api, deviceId, zones]);
 
   const changed = useMemo(() => !sameList(zones, saved), [zones, saved]);
 

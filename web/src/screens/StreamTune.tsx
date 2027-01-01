@@ -489,7 +489,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
         ),
       };
       setBase(held);
-      setDraft(toDraft(held));
+      // What was typed meanwhile is still to be applied.
+      setDraft((now) => (now === draft ? toDraft(held) : now));
       // What the camera holds now is the reading kept for next time. A camera that could not be
       // read back is read again next time, rather than kept as what was asked.
       const kept = readingsOf(api).get(cacheKey);
@@ -519,7 +520,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     } finally {
       setApplying(false);
     }
-  }, [api, role, change, base, cacheKey, keepByHand]);
+  }, [api, role, change, base, draft, cacheKey, keepByHand]);
 
   const revert = useCallback(() => {
     setDraft(toDraft(base));

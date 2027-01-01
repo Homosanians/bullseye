@@ -43,6 +43,7 @@ import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../component
 import { Switch } from '../components/Switch';
 import { useSaveFailures } from '../components/saveFailure';
 import { TextInput } from '../components/TextInput';
+import { useEditCount } from '../components/useEditCount';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
 import { navigate } from '../navigation';
 import type { EventSearchState } from '../screens/search/searchAddress';
@@ -116,7 +117,6 @@ import {
   refusalWords,
 } from './problems';
 import { PreviewStrip } from './PreviewStrip';
-import { useEditCount } from './useEditCount';
 import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 import { useFilters } from './useFilters';

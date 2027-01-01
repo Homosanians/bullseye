@@ -90,7 +90,8 @@ export function ModeAutotrackCard() {
       ),
     ).then(
       () => {
-        setEdited({});
+        // A choice made meanwhile is still to be saved.
+        setEdited((now) => (now === edited ? {} : now));
         setSaving(false);
         failures.succeed(FAILURE);
       },

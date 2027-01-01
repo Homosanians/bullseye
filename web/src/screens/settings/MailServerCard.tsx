@@ -9,6 +9,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { SettingGroup, SettingRow, segmentedKind } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
+import { useEditCount } from '../../components/useEditCount';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import styles from './notifications.module.css';
@@ -44,6 +45,7 @@ export function MailServerCard() {
   const [portText, setPortText] = useState(String(EMPTY.port));
   const [changingPassword, setChangingPassword] = useState(false);
   const [password, setPassword] = useState('');
+  const passwordEdits = useEditCount();
   const [busy, setBusy] = useState(false);
   /** Save's own run: its button is busy (README rule 23); the others only wait. */
   const [savingNow, setSavingNow] = useState(false);
@@ -124,6 +126,7 @@ export function MailServerCard() {
         setRefused({ port: 'The port must be a number.' });
         return;
       }
+      const typed = passwordEdits.now();
       const server = await api.putMailServer({
         host: draft.host.trim(),
         port,
@@ -133,7 +136,14 @@ export function MailServerCard() {
         // Left out, the stored password stays.
         ...(showPasswordField && password !== '' ? { password } : {}),
       });
-      take(server);
+      // What was typed meanwhile stays, and is still to be saved.
+      setSaved(server);
+      setDraft((now) => (now === draft ? server : { ...now, passwordSet: server.passwordSet }));
+      setPortText((now) => (now === portText ? String(server.port) : now));
+      if (passwordEdits.now() === typed) {
+        setChangingPassword(false);
+        setPassword('');
+      } else setChangingPassword(true);
       setSaid('Mail server saved.');
       saving.confirm('Saved');
     }, 'save');
@@ -289,6 +299,7 @@ export function MailServerCard() {
                   autoComplete="new-password"
                   placeholder={draft.passwordSet ? 'New password' : undefined}
                   onChange={(event) => {
+                    passwordEdits.add();
                     setPassword(event.target.value);
                   }}
                 />

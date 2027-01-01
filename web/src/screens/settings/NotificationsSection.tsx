@@ -598,10 +598,11 @@ export function MyEmailRow() {
     try {
       const stored = await api.putMyEmail(next);
       setKept(stored);
-      setDraft(stored ?? '');
+      // What was typed meanwhile stays, and goes as the field is left.
+      setDraft((now) => (now === draft ? (stored ?? '') : now));
       setRefused(false);
     } catch {
-      setDraft(kept ?? '');
+      setDraft((now) => (now === draft ? (kept ?? '') : now));
       setRefused(true);
     }
   };

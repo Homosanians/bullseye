@@ -202,7 +202,8 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
         // A camera that could not be read back is taken to hold what was asked.
         const held = answer.applied ?? { ...base, ...values };
         setBase(held);
-        setDraft(held);
+        // What was chosen meanwhile is still to be applied.
+        setDraft((now) => (now === draft ? held : now));
         if (load.status === 'ready') {
           // The stream is on now (a stream turned on included), holding what was read back.
           const encoder: AudioEncoder = {
@@ -236,7 +237,7 @@ function useAudioEncoder(deviceId: string, role: StreamRole, enabled: boolean, r
         setApplying(false);
       }
     },
-    [api, deviceId, role, base, key, load],
+    [api, deviceId, role, base, draft, key, load],
   );
 
   return {
