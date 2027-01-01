@@ -228,7 +228,7 @@ test('the same conditions in another order, with the same picks in another order
     const turned = Object.fromEntries(
       Object.entries(one).map(([key, value]) => [
         key,
-        Array.isArray(value) ? [...value].reverse() : (value as unknown),
+        Array.isArray(value) ? [...(value as unknown[])].reverse() : (value as unknown),
       ]),
     ) as unknown as FilterCondition;
     expect(sameConditions(filterOf(one), filterOf(turned))).toBe(true);

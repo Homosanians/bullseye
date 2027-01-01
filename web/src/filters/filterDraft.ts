@@ -297,9 +297,52 @@ export function hiddenWords(condition: FilterCondition): string | null {
   return `+ ${String(hidden)} ${what}${hidden === 1 ? '' : 's'} you can't see`;
 }
 
-/** Two condition lists say the same (the draft is the saved filter's). */
-export const sameConditions = (a: FilterConditions | null, b: FilterConditions | null) =>
-  JSON.stringify(a ?? NO_CONDITIONS) === JSON.stringify(b ?? NO_CONDITIONS);
+/**
+ * The lists of a condition that are picks: any of them passes, or none of those left out, so their
+ * order says nothing. Any other list (a week's days) is compared as it stands.
+ */
+const PICK_LISTS: ReadonlySet<string> = new Set([
+  'include',
+  'leaveOut',
+  'zones',
+  'lists',
+  'identities',
+  'values',
+] satisfies KeyOfAny<FilterCondition>[]);
+
+type KeyOfAny<Union> = Union extends unknown ? keyof Union : never;
+
+/** A value as text, the same whatever order its fields were written in. */
+function textOf(value: unknown): string {
+  return JSON.stringify(value, (_key, held: unknown) =>
+    held !== null && typeof held === 'object' && !Array.isArray(held)
+      ? Object.fromEntries(Object.entries(held).sort(([one], [other]) => (one < other ? -1 : 1)))
+      : held,
+  );
+}
+
+/** Conditions joined by AND pass the same events in any order, and so do an OR group's groups. */
+const textOfAll = (all: readonly FilterCondition[]): string =>
+  textOf(all.map(textOfCondition).sort());
+
+function textOfCondition(condition: FilterCondition): string {
+  if (condition.kind === 'any_of')
+    return textOf({ ...condition, groups: condition.groups.map(textOfAll).sort() });
+  return textOf(
+    Object.fromEntries(
+      Object.entries(condition).map(([key, value]: [string, unknown]) => [
+        key,
+        PICK_LISTS.has(key) && Array.isArray(value) ? value.map(textOf).sort() : value,
+      ]),
+    ),
+  );
+}
+
+/** Two condition lists ask the same (the draft is the saved filter's), in whatever order they say it. */
+export function sameConditions(a: FilterConditions | null, b: FilterConditions | null): boolean {
+  const [one, other] = [a ?? NO_CONDITIONS, b ?? NO_CONDITIONS];
+  return one.version === other.version && textOfAll(one.all) === textOfAll(other.all);
+}
 
 /**
  * "Save as copy" of a search: the filter's conditions with the search's cameras, sources and
