@@ -1538,3 +1538,21 @@ test('a password refused after its dialog was closed is said above the list, by 
   expect(said).toHaveAttribute('role', 'alert');
   expect(form).not.toContainElement(said);
 });
+
+test('a choice of cameras that was dropped is not shown as chosen any more', async () => {
+  const { sent, other } = renderShared();
+  await other.updateUser('ann', { viewScope: { kind: 'allExcept', cameras: [] } });
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  const watch = () => within(within(form).getByRole('group', { name: 'Cameras they may watch' }));
+  expect(watch().getByRole('radio', { name: 'All' })).toBeChecked();
+  await user.click(watch().getByRole('radio', { name: 'Only' }));
+  expect(form).toHaveTextContent('No camera is chosen, so they will see nothing.');
+  // Neither the level nor the cameras changed: only what she may do with cases.
+  await other.updateUser('ann', { features: { cases: 'manage' } });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await within(form).findByText(CHANGED('Ann'))).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  expect(watch().getByRole('radio', { name: 'All' })).toBeChecked();
+  expect(form).not.toHaveTextContent('No camera is chosen');
+});
