@@ -275,6 +275,35 @@ test("a token's lines say that an access token did them, by its name", async () 
   expect(within(row).getByText('Home automation')).toBeInTheDocument();
 });
 
+test("a module's lines say that a module did them, by its name, beside everyone else's", async () => {
+  const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
+  const over: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (!input.includes('logs/audit')) return response;
+    const body = (await response.json()) as { items: Record<string, unknown>[] };
+    const line = {
+      ...body.items[0],
+      id: 'by-module',
+      actorKind: 'module',
+      actorName: 'Door contact',
+      description: 'Door contact switched the mode to Away.',
+    };
+    const nameless = { ...line, id: 'nameless', actorName: null, description: 'It was refused.' };
+    return Response.json({ ...body, items: [line, nameless, ...body.items] });
+  };
+  renderLogs({ path: 'audit', fetch: over });
+  const table = await screen.findByRole('table', { name: 'Audit log' });
+  const rowOf = (words: string) =>
+    bodyRows(table).find((row) => row.textContent.includes(words)) as HTMLElement;
+
+  const row = rowOf('Door contact switched the mode to Away.');
+  expect(within(row).getByText('Module')).toBeInTheDocument();
+  expect(within(row).getByText('Door contact')).toBeInTheDocument();
+  expect(within(row).queryByText('Server')).not.toBeInTheDocument();
+  expect(within(rowOf('It was refused.')).queryByText('Server')).not.toBeInTheDocument();
+  expect(rowOf('Home automation switched the mode to Away.')).toBeInTheDocument();
+});
+
 test("a link to a token's lines names the token in the filter, and lists its lines alone", async () => {
   const { fetch } = createMockControlPlane(Date.now(), { accessTokens: 'demo' });
   const [token] = await createApiClient({ fetch }).listAccessTokens();

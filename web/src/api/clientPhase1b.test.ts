@@ -92,6 +92,29 @@ const TOKEN_AUDIT = {
   action: 'switched_mode',
   description: 'Door keypad switched the mode to Away.',
 };
+const MODULE_AUDIT = {
+  ...AUDIT,
+  id: 'a3',
+  actorKind: 'module',
+  actorName: 'Door contact',
+  action: 'switched_mode',
+  description: 'Door contact switched the mode to Away.',
+};
+const SWITCHED_BY_MODULE = {
+  active: { mode: 'away', reason: 'manual_held', until: null },
+  modes: [
+    { id: 'home', builtIn: true },
+    { id: 'away', builtIn: true },
+  ],
+  schedule: null,
+  manual: {
+    mode: 'away',
+    hold: 'indefinite',
+    setAt: WHEN,
+    by: { kind: 'module', id: 'module:1', name: 'Door contact' },
+  },
+  nextChange: null,
+};
 const RULES = {
   rules: [
     {
@@ -326,6 +349,22 @@ const ROWS: Row[] = [
     undefined,
     { items: [TOKEN_AUDIT, AUDIT] },
     [TOKEN_AUDIT, AUDIT],
+  ],
+  [
+    "a module's line in the log is read",
+    (c) => c.listAudit({}),
+    'GET logs/audit',
+    undefined,
+    { items: [MODULE_AUDIT, AUDIT] },
+    [MODULE_AUDIT, AUDIT],
+  ],
+  [
+    'getModes reads a switch a module made',
+    (c) => c.getModes(),
+    'GET modes',
+    undefined,
+    SWITCHED_BY_MODULE,
+    SWITCHED_BY_MODULE,
   ],
   [
     'listEvents with no query sends no question mark',

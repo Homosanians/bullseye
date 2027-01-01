@@ -194,6 +194,8 @@ public sealed class AddedModuleStore(ControlDatabase database, TimeProvider time
         });
     }
 
+    public AddedModule? Use(AddedModule module, string key, DateTimeOffset now) => module;
+
     /// <summary>Every module, the first added first, those being removed and what remains of removed ones too.</summary>
     public IReadOnlyList<AddedModule> List()
     {

@@ -14,6 +14,7 @@ using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Control.Host.Tokens;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -50,7 +51,7 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
 
     public UserRecord Admin => Host.Services.GetRequiredService<AccountStore>().ListUsers()[0];
 
-    public static async Task<IntegrationWorld> StartAsync(Action<IServiceCollection>? services = null, bool modules = true)
+    public static async Task<IntegrationWorld> StartAsync(Action<IServiceCollection>? services = null, bool modules = true, Action<WebApplication>? routes = null)
     {
         var world = new IntegrationWorld(await ControlHostFixture.StartAsync(all =>
         {
@@ -59,7 +60,7 @@ internal sealed partial class IntegrationWorld : IAsyncDisposable
                 host.GetRequiredService<EventStore>(), host.GetRequiredService<EventSubjects>(), host.GetRequiredService<EventCursors>(), host.GetRequiredService<ProgramReads>(),
                 host.GetRequiredService<StreamWaits>(), host.GetRequiredService<StreamWaits>(), host.GetRequiredService<IOptions<JsonOptions>>(), host.GetRequiredService<ILoggerFactory>()));
             services?.Invoke(all);
-        }));
+        }, withAdmin: true, https: false, routes: routes));
         world.Start = world.Host.Time.GetUtcNow();
         world.AddCamera(One, "Camera 1");
         world.AddCamera(Two, "Camera 2");

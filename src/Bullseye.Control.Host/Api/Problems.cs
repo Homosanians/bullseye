@@ -30,6 +30,12 @@ public static class Problems
     public const string TokenRightMissing = "urn:bullseye:problem:token-right-missing";
 
     /// <summary>
+    /// A module that is not part of Bullseye may not do this, or not now (403, 409 or 429): <c>reason</c> says why, in one of the words of
+    /// <see cref="ModuleRefusals"/>.
+    /// </summary>
+    public const string ModuleRefused = "urn:bullseye:problem:module-refused";
+
+    /// <summary>
     /// A program's cursor is no place in the event journal (410): it is of another journal, from after a copy that was put back, or no cursor
     /// at all. <c>cursor</c> is one to go on from, once the program has read the list again.
     /// </summary>

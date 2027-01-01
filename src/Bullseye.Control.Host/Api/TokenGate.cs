@@ -336,6 +336,10 @@ public static class TokenGate
         return bearer;
     }
 
+    public static RouteHandlerBuilder ForModules(this RouteHandlerBuilder route, AccessAction? action, bool always = false) => route;
+
+    public sealed record ModuleRouteMetadata(AccessAction? Action, bool Always);
+
     /// <summary>A route marked for tokens.</summary>
     public sealed class AcceptsTokenMetadata;
 

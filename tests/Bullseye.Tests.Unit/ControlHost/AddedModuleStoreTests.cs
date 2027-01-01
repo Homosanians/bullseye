@@ -111,13 +111,13 @@ public sealed class AddedModuleStoreTests : IDisposable
         UserRecord ben = Admin("Ben");
         (AddedModule made, string former) = _modules.Add(_ann);
         _modules.Change(made.Number, module => module with { Rights = TokenRights.Read, Cameras = null, Allowed = true });
-        Assert.NotNull(_modules.FindByKey(former, Start));
+        Assert.NotNull(Used(former, Start));
         _time.Advance(TimeSpan.FromSeconds(10));
 
         string next = _modules.NewKey(made.Number, ben);
 
         Assert.Null(_modules.FindByKey(former, _time.GetUtcNow()));
-        AddedModule found = _modules.FindByKey(next, _time.GetUtcNow())!;
+        AddedModule found = Used(next, _time.GetUtcNow())!;
         Assert.Equal((made.Number, TokenRights.Read, true), (found.Number, found.Rights, found.Allowed));
         Assert.Null(found.Cameras);
         Assert.Equal("Ann", found.CreatedByName);
@@ -162,7 +162,10 @@ public sealed class AddedModuleStoreTests : IDisposable
         _modules.Changed += () => told++;
 
         _time.Advance(new TimeSpan(23, 59, 0));
-        Assert.Equal(used.Number, _modules.FindByKey(usedKey, _time.GetUtcNow())!.Number);
+        Assert.Equal(used.Number, Used(usedKey, _time.GetUtcNow())!.Number);
+
+        // To be found is no use: whoever finds it may still refuse it.
+        Assert.Equal(unused.Number, _modules.FindByKey(unusedKey, _time.GetUtcNow())!.Number);
         Assert.All(_modules.List(), module => Assert.Null(module.Key.EndedWhy));
         Assert.Equal(0, told);
 
@@ -193,15 +196,41 @@ public sealed class AddedModuleStoreTests : IDisposable
             CREATE TRIGGER stamped AFTER UPDATE OF last_seen_ms ON added_modules BEGIN INSERT INTO stamps VALUES (new.last_seen_ms); END;
             """);
 
-        Assert.Equal(Start, _modules.FindByKey(key, Start)!.LastSeen);
-        Assert.Equal(Start, _modules.FindByKey(key, Start.AddSeconds(59))!.LastSeen);
+        Assert.Equal(Start, Used(key, Start)!.LastSeen);
+        Assert.Equal(Start, Used(key, Start.AddSeconds(59))!.LastSeen);
         Assert.Equal("1", Scalar("SELECT COUNT(*) FROM stamps;"));
-        Assert.Equal(Start.AddSeconds(60), _modules.FindByKey(key, Start.AddSeconds(60))!.LastSeen);
+        Assert.Equal(Start.AddSeconds(60), Used(key, Start.AddSeconds(60))!.LastSeen);
         Assert.Equal("2", Scalar("SELECT COUNT(*) FROM stamps;"));
 
         // A clock set back since: the last use is written over, or none would be until the clock caught up.
-        Assert.Equal(Start.AddSeconds(5), _modules.FindByKey(key, Start.AddSeconds(5))!.LastSeen);
+        Assert.Equal(Start.AddSeconds(5), Used(key, Start.AddSeconds(5))!.LastSeen);
         Assert.Equal(Start, Assert.Single(_modules.List()).Key.FirstUsed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_key_that_ends_between_being_found_and_being_used_is_let_in_no_more(bool usedJustBefore)
+    {
+        UserRecord ben = Admin("Ben");
+        (AddedModule made, string former) = _modules.Add(ben);
+        if (usedJustBefore)
+        {
+            // Then nothing would have to be written for the next use.
+            Assert.NotNull(Used(former, Start));
+        }
+
+        AddedModule found = _modules.FindByKey(former, Start)!;
+        string next = _modules.NewKey(made.Number, ben);
+
+        Assert.Null(_modules.Use(found, former, Start));
+        AddedModule listed = Assert.Single(_modules.List());
+        Assert.Null(listed.Key.FirstUsed);
+
+        found = _modules.FindByKey(next, Start)!;
+        _accounts.DeleteUser(ben.Id);
+        Assert.Null(_modules.Use(found, next, Start));
+        Assert.Null(Assert.Single(_modules.List()).Key.FirstUsed);
     }
 
     [Fact]
@@ -513,7 +542,7 @@ public sealed class AddedModuleStoreTests : IDisposable
 
         // A listener that fails does not lose the key, which is known nowhere else.
         (AddedModule made, string key) = modules.Add(_ann);
-        Assert.NotNull(modules.FindByKey(key, Start));
+        Assert.NotNull(modules.Use(modules.FindByKey(key, Start)!, key, Start));
         Assert.Equal([(1, 0, false)], seen);
 
         modules.Change(made.Number, module => module with { Revision = 5 });
@@ -634,6 +663,9 @@ public sealed class AddedModuleStoreTests : IDisposable
     }
 
     private static ModuleWords Words(string english, string german) => new(new Dictionary<string, string> { ["en"] = english, ["de"] = german });
+
+    /// <summary>The key's module once it is found and its use is noted; null when it is not let in.</summary>
+    private AddedModule? Used(string key, DateTimeOffset now) => _modules.FindByKey(key, now) is { } found ? _modules.Use(found, key, now) : null;
 
     private UserRecord Admin(string name) =>
         _accounts.CreateUser(new NewUser(name, null, Role.Admin, Permissions.All, CameraScope.All, CameraScope.All, Password));
