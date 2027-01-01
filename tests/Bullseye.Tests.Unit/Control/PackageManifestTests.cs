@@ -56,6 +56,8 @@ public class PackageManifestTests
         ("a later schema", manifest => manifest["schema"] = 2, "schema"),
         ("an icon nobody published", manifest => manifest["events"]![0]!["icon"] = "skull", "events[0].icon"),
         ("the right admin", manifest => manifest["rights"] = new JsonArray("send_events", "admin"), "rights[1]"),
+        ("seven rights, none of them one", manifest => manifest["rights"] = new JsonArray("a", "b", "c", "d", "e", "f", "images"), "rights"),
+        ("21 kinds, all the same", manifest => manifest["events"] = new JsonArray([.. Enumerable.Range(0, 21).Select(_ => Kind("a"))]), "events"),
         ("a right twice", manifest => manifest["rights"] = new JsonArray("read", "read"), "rights[1]"),
         ("images without read", manifest => manifest["rights"] = new JsonArray("send_events", "images"), "rights[1]"),
         ("names without read", manifest => manifest["rights"] = new JsonArray("names"), "rights[0]"),
@@ -234,7 +236,10 @@ public class PackageManifestTests
     {
         var words = new ModuleWords(new Dictionary<string, string>
         {
-            ["en"] = "Door", ["de"] = "Tür", ["de-AT"] = "Türl", ["zh-Hant"] = "門",
+            ["en"] = "Door",
+            ["de"] = "Tür",
+            ["de-AT"] = "Türl",
+            ["zh-Hant"] = "門",
         });
 
         Assert.Equal("Türl", words.In("de-AT"));
@@ -311,6 +316,7 @@ public class PackageManifestTests
         Assert.Throws<InvalidOperationException>(() => new ManifestSchema("""{ "additionalProperties": true }"""));
         Assert.Throws<InvalidOperationException>(() => new ManifestSchema("""{ "additionalProperties": { "format": "x" } }"""));
         Assert.Throws<InvalidOperationException>(() => new ManifestSchema("""{ "propertyNames": { "format": "x" } }"""));
+        Assert.Throws<InvalidOperationException>(() => new ManifestSchema("""{ "propertyNames": { "enum": ["en"] } }"""));
     }
 
     private static IReadOnlyList<string> Check(ManifestSchema schema, string json)
