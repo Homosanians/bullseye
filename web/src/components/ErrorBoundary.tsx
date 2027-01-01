@@ -101,39 +101,39 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const reload = () => {
       page.reload();
     };
-    if (failed === 'broken') return <ScreenFailure words="broken" onTryAgain={tryAgain} />;
+    if (failed === 'broken') return <ScreenFailure kind="broken" onTryAgain={tryAgain} />;
     if (failed === 'checking') {
       // The server is being asked, or the page is reloading: a moment with nothing to say.
       return part === undefined ? null : (
-        <ScreenFailure
-          words="part"
-          onTryAgain={tryAgain}
-          {...(tried ? { onReload: reload } : {})}
-        />
+        <ScreenFailure kind="part" onTryAgain={tryAgain} {...(tried ? { onReload: reload } : {})} />
       );
     }
     return failed === 'updated' ? (
       <PartUpdated onReload={reload} />
     ) : (
-      <ScreenFailure words="gone" onReload={reload} />
+      <ScreenFailure kind="gone" onReload={reload} />
     );
   }
 }
 
 /** What a failed screen or part says, and what can be done: a function component, so its words come from the catalog. */
 function ScreenFailure({
-  words,
+  kind,
   onTryAgain,
   onReload,
 }: {
-  words: 'broken' | 'gone' | 'part';
+  kind: 'broken' | 'gone' | 'part';
   onTryAgain?: () => void;
   onReload?: () => void;
 }) {
   const { t } = useTranslation('core');
   return (
     <div role="alert" className={styles.failed}>
-      <p>{t(`screenFailure.${words}`)}</p>
+      <p>
+        {kind === 'broken' && t('screenFailure.broken')}
+        {kind === 'gone' && t('screenFailure.gone')}
+        {kind === 'part' && t('screenFailure.part')}
+      </p>
       <div className={styles.actions}>
         {onTryAgain && <Button onClick={onTryAgain}>{t('screenFailure.tryAgain')}</Button>}
         {onReload && <Button onClick={onReload}>{t('screenFailure.reload')}</Button>}

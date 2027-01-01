@@ -1339,7 +1339,7 @@ export function FilterEditor({
         <div role="status" className={styles.filtersElsewhere}>
           {deleted || (elsewhere !== null && !writable && filterDirty) ? (
             <Callout tone="warning">
-              {t(deleted ? 'filters.elsewhere.deleted' : 'filters.elsewhere.notMine')}
+              {deleted ? t('filters.elsewhere.deleted') : t('filters.elsewhere.notMine')}
               {held.name !== null && ` ${t('filters.elsewhere.copyName', { name: held.name })}`}
             </Callout>
           ) : elsewhere === 'said' && filterDirty ? (
