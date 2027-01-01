@@ -307,6 +307,36 @@ test('the links on a vehicle’s, a person’s and a list’s card are each as t
   await tall([/^New filter for /, /^Select$/, /^Change$/, /^Delete$/]);
 });
 
+test('a person’s Remove for the samples picked is as tall as a finger', async ({ page }) => {
+  await page.goto('./?modules=faces#/faces');
+  await page
+    .getByRole('button', { name: /^Person A/ })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page
+    .getByRole('checkbox', { name: /^Sample of Person A/ })
+    .first()
+    .check();
+  const reach = await hitArea(page.getByRole('button', { name: /^Remove 1/ }));
+  expect(reach.height).toBeGreaterThanOrEqual(TARGET);
+});
+
+test('Edit and Remove of a plate format stand at the end of its row, also under a long name', async ({
+  page,
+}) => {
+  await page.goto('./?modules=plates&ownFormats=1#/settings/intelligence');
+  await page.getByRole('tab', { name: /plates/i }).click();
+  const removes = page.getByRole('button', { name: /^Remove (Vans|Yard)/ });
+  await expect(removes).toHaveCount(2);
+  for (const remove of await removes.all()) {
+    const link = await boxOf(remove);
+    const row = await boxOf(remove.locator('xpath=ancestor::li[1]'));
+    expect(link.x + link.width).toBeCloseTo(row.x + row.width, 0);
+  }
+  await expectNoSidewaysScroll(page, 'plate formats with a long name');
+});
+
 test('a vehicle with a long name keeps Edit and Delete on one line', async ({ page }) => {
   await page.goto('./?modules=plates#/plates/vehicles');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -415,6 +445,27 @@ const LINK_PLACES: {
         .first()
         .click();
     },
+  },
+  {
+    where: 'a person with a sample picked',
+    address: './?modules=faces#/faces',
+    opens: async (page) => {
+      await page
+        .getByRole('button', { name: /^Person A/ })
+        .first()
+        .click();
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
+      await page
+        .getByRole('checkbox', { name: /^Sample of Person A/ })
+        .first()
+        .check();
+      await expect(page.getByRole('button', { name: /^Remove 1/ })).toBeEnabled();
+    },
+  },
+  {
+    where: 'the plate formats of one’s own',
+    address: './?modules=plates&ownFormats=1#/settings/intelligence',
+    opens: openTab(/plates/i),
   },
   { where: 'Settings, Cameras', address: './#/settings/cameras' },
   {

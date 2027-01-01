@@ -669,6 +669,8 @@ export interface MockOptions {
   modelsFor?: readonly string[];
   /** Public filters with a Mode condition are there from the start. */
   modeFilters?: boolean;
+  /** Two plate formats of the admin's own are there from the start: a long name, and one the reader cannot read. */
+  ownPlateFormats?: boolean;
   /** The worker that reads a Smart search sentence is away: a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
   /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
@@ -856,6 +858,29 @@ export function createMockControlPlane(
       values: { 'retention.event_mode': 'share', 'retention.event_quality': 'split' },
     });
     settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  }
+
+  if (options.ownPlateFormats) {
+    settingsStore.updateGlobal({
+      values: {
+        'plates.own_formats': [
+          {
+            id: 'own-vans',
+            name: 'Vans of the neighbours across the road',
+            script: 'latin',
+            mask: 'L 99 LL',
+            sets: [{ name: 'L', characters: 'ABC' }],
+          },
+          {
+            id: 'own-yard',
+            name: 'Yard',
+            script: 'cyrillic',
+            mask: 'L 99 LL',
+            sets: [{ name: 'L', characters: 'Ж' }],
+          },
+        ],
+      },
+    });
   }
 
   /** The routes of event search and footage days. Their visibility is `mockPhase1b`'s own. */
