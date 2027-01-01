@@ -17,10 +17,11 @@ import { AsAdmin } from '../test/asAdmin';
 import { chooseOption } from '../test/chooseOption';
 import { slowServer } from '../test/slowServer';
 import { AudioEncoderCard } from './audio/AudioEncoderCard';
+import { SavedText } from './cases/SavedText';
 import { MailServerCard } from './settings/MailServerCard';
 import { ModeAutotrackCard } from './settings/ModeAutotrackCard';
 import { ModesSection } from './settings/ModesSection';
-import { MyEmailRow } from './settings/NotificationsSection';
+import { MyEmailRow, usePushDevices, YourDevicesCard } from './settings/NotificationsSection';
 import { StreamTunePanel } from './StreamTune';
 import { useSettingsScope } from './settings/useSettingsScope';
 import { useZoneDraft } from './zones/zoneDraft';
@@ -176,6 +177,76 @@ test('my e-mail address typed on while it is being saved stays', async () => {
   await user.type(field, 'm');
   await answer();
   expect(field).toHaveValue('me@example.com');
+});
+
+test('my e-mail address cleared while it is being saved ends up cleared, and never shows what is not stored', async () => {
+  const { api, sent, answer } = slowServer('putMyEmail');
+  const user = show(api, <MyEmailRow />);
+  const field = screen.getByLabelText('E-mail address');
+  await user.clear(field);
+  await user.type(field, 'me@example.com{Enter}');
+  await user.clear(field);
+  await user.tab();
+  await answer();
+  await answer();
+  expect(sent).toEqual([['me@example.com'], [null]]);
+  expect(field).toHaveValue('');
+});
+
+test('the name of my device typed on while it is being saved stays, and goes as the field is left', async () => {
+  const { api, sent, answer } = slowServer('renamePushDevice');
+  await api.addPushDevice({
+    endpoint: 'https://push.example.com/made-up',
+    keys: { p256dh: 'k', auth: 'a' },
+    label: 'Phone',
+  });
+  const Mine = () => <YourDevicesCard push={usePushDevices()} />;
+  const user = show(api, <Mine />);
+  await user.click(await screen.findByRole('button', { name: 'Rename Phone' }));
+  const field = screen.getByLabelText('Name of Phone');
+  await user.type(field, ' two{Enter}');
+  await user.type(field, ' red');
+  await answer();
+  expect(field).toHaveValue('Phone two red');
+  await user.tab();
+  await answer();
+  expect(sent.map(([, name]) => name)).toEqual(['Phone two', 'Phone two red']);
+  // Said once it is stored, and the field is gone.
+  expect(await screen.findByText('Phone two red')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+test('a case text left twice is saved in the order written', async () => {
+  const sent: string[] = [];
+  const done: (() => void)[] = [];
+  const user = show(
+    slowServer('updateCase').api,
+    <SavedText
+      label="Summary"
+      kind="area"
+      value=""
+      onSave={(text) =>
+        new Promise((resolve) => {
+          sent.push(text);
+          done.push(resolve);
+        })
+      }
+    />,
+  );
+  const field = screen.getByLabelText('Summary');
+  await user.type(field, 'One');
+  await user.tab();
+  await user.type(field, ' two');
+  await user.tab();
+  // The second waits for the first: the later text is the one that stays stored.
+  expect(sent).toEqual(['One']);
+  await act(async () => {
+    done[0]?.();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(sent).toEqual(['One', 'One two']);
+  });
 });
 
 test('a zone drawn or renamed while the zones are being saved stays, and none is made twice', async () => {
