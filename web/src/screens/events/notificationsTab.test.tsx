@@ -544,14 +544,13 @@ async function slowPanel() {
   const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
   if (!gate) throw new Error('no Gate filter');
   await harness.api.putMyFilterSubscription(gate.id, { channels: null, level: 'normal' });
-  const put = harness.api.putMyFilterSubscription;
   const waiting: (() => void)[] = [];
   const api: typeof harness.api = {
     ...harness.api,
     putMyFilterSubscription: (id, draft) =>
       new Promise((resolve, reject) => {
         waiting.push(() => {
-          put(id, draft).then(resolve, reject);
+          harness.api.putMyFilterSubscription(id, draft).then(resolve, reject);
         });
       }),
   };
