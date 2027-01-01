@@ -180,7 +180,8 @@ test('a camera is added in the browser, shows live, and a click on the time scro
     const testStep = page.getByRole('dialog', { name: 'Test streams' });
     const measured = testStep.getByRole('table', { name: 'Measured streams' });
     await expect(measured.getByRole('row')).toHaveCount(3, { timeout: 40_000 });
-    await expect(measured).toContainText('H.264, 1280×720, 25 fps');
+    // Over the first second alone: one frame whose own time is 20 ms off already reads as 24 or 26.
+    await expect(measured).toContainText(/H\.264, 1280×720, 2[456] fps/);
     // The preview in the wizard is live video already, from the adoption's own preview: the
     // camera is not adopted yet, so it has no live stream.
     await expectMoving(frontVideo(testStep), 640, 'wizard preview');
