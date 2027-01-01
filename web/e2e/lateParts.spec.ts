@@ -7,7 +7,9 @@ import { expect, test } from './fixtures';
  */
 
 // The browser writes each file that did not come to the console: this test takes them away itself.
-test.use({ allowedErrors: [[/Failed to load resource/], { option: true }] });
+test.use({
+  allowedErrors: [/Failed to load resource|Failed to fetch dynamically|Unable to preload CSS/],
+});
 
 const DAYS = 'Keep events for';
 

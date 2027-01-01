@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -15,6 +15,7 @@ import { Tabs } from '../components/Tabs';
 import { Status } from '../components/Status';
 import { describeError } from './errors';
 import { areaHref, type ScreenProps } from './areas';
+import { lazyPart } from './lazyPart';
 import { ScreenPending } from './ScreenPending';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
@@ -62,12 +63,12 @@ export const STORAGE_TABS = [
 ];
 
 /** The access tokens, whose code is asked for when their section opens: the settings' own is near its budget. */
-const ApiSection = lazy(async () => ({
+const ApiSection = lazyPart(async () => ({
   default: (await import('./settings/ApiSection')).ApiSection,
 }));
 
 /** The users and their panel, later for the same reason. */
-const UsersSection = lazy(async () => ({
+const UsersSection = lazyPart(async () => ({
   default: (await import('./settings/UsersSection')).UsersSection,
 }));
 

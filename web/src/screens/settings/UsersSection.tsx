@@ -121,7 +121,7 @@ interface OpenPanel {
  * opens the person's panel; "Add user" opens an empty one. For administrators only: anyone else
  * is shown nothing, and the server refuses the calls anyway.
  */
-export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void } = {}) {
+export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const api = useApi();
   const { isAdmin } = usePermissions();
   const phone = useMediaQuery(PHONE_QUERY);

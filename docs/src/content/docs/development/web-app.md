@@ -44,6 +44,10 @@ A screen's code can fail to come for two reasons. A tab may have been left open 
 2. If the page names another entry script than the one running, a newer build is there, and the page reloads once. The try is remembered for the running build in the tab's session storage, so it never loops.
 3. Otherwise the page does not reload by itself: Bullseye is out of reach, or it is the same build. The shell stays, and the screen says it could not be loaded and offers Reload. This also happens if a reload is asked for but does not happen, for example when a leave question is answered Stay.
 
+A part of a screen that loads later (`lazyPart` in `web/src/screens/lazyPart.tsx`, such as the users and the access
+tokens in Settings) never reloads the page, because what is not saved beside it would be lost. It says in its own place
+that it could not be loaded and offers Try again. When the server has a newer build, it offers Reload instead.
+
 Live's camera settings and replay panels have boundaries of their own, so a failed panel leaves the one-camera view in place.
 
 ## Design tokens

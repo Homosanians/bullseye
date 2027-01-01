@@ -12,6 +12,7 @@ import { pageVersionIn } from './api/connection';
  * per running build, remembered in the tab's session storage so nothing loops. Out of reach, or
  * the same build, the shell stays and the screen offers Reload: an installed app never reloads
  * into the browser's offline page.
+ * A part of a screen (`screens/lazyPart.tsx`) never reloads the page: what is not saved beside it would go.
  */
 
 const TRIED_KEY = 'bullseye:stale-build-reload';
@@ -63,7 +64,7 @@ function mayReload(): boolean {
 }
 
 /** Whether the server sends another build than this page runs; false when it cannot be asked. */
-async function newerBuildServed(): Promise<boolean> {
+export async function newerBuildServed(): Promise<boolean> {
   try {
     const served = await page.readEntry();
     return served !== null && served !== runningEntry();
@@ -85,4 +86,38 @@ export async function reloadForNewerBuild(): Promise<boolean> {
   }
   page.reload();
   return true;
+}
+
+/** A sheet that did not come: some browsers have none for it, others one whose rules cannot be read. */
+function didNotCome({ sheet }: HTMLLinkElement): boolean {
+  try {
+    sheet?.cssRules.item(0);
+    return sheet === null;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Asks again for each style sheet that did not come, and waits for it. The bundler asks once: the next
+ * import of the same code would find the link there and draw the part without its styles.
+ */
+export async function loadSheetsAgain(): Promise<void> {
+  const links = document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
+  await Promise.all(
+    [...links].filter(didNotCome).map(
+      (link) =>
+        new Promise<void>((resolve, reject) => {
+          const again = link.cloneNode() as HTMLLinkElement;
+          again.addEventListener('load', () => {
+            resolve();
+          });
+          again.addEventListener('error', () => {
+            // The words `isChunkLoadError` knows a part's missing code by.
+            reject(new Error(`Unable to preload CSS for ${link.href}`));
+          });
+          link.replaceWith(again);
+        }),
+    ),
+  );
 }
