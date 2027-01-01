@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Modules.Added;
 
@@ -28,6 +29,10 @@ public sealed record ModuleAnswer(AddedModule Module, string? Refusal, IReadOnly
 /// The modules people added, as they are now. The built-in ones are fixed at the start (<see cref="ModuleRegistry"/>); these come, change and go
 /// while the server runs, so the list is taken from the store after each change and whoever reads it has one whole list. What is changed here is
 /// decided on the module as it is in the write, never on this list.
+/// <para>
+/// It does not follow a key: that one was used, was last used at some moment or has ended after a day without use is told by no one. Who needs
+/// that asks the store (<see cref="AddedModuleStore.FindByKey"/>, <see cref="AddedModuleStore.List"/>).
+/// </para>
 /// </summary>
 public sealed class AddedModules
 {
@@ -39,6 +44,9 @@ public sealed class AddedModules
     private readonly ILogger? _logger;
     private readonly Lock _reading = new();
     private volatile Snapshot _now;
+
+    /// <summary>True when the list could not be read after a change: whoever asks for it next tries again.</summary>
+    private volatile bool _isStale;
 
     /// <param name="builtinIds">The ids of Bullseye's own modules, which no added one may take.</param>
     public AddedModules(AddedModuleStore store, IReadOnlySet<string> builtinIds, ILogger? logger = null)
@@ -60,25 +68,27 @@ public sealed class AddedModules
     }
 
     /// <summary>
-    /// Raised for each module that a change was of, once the list has it, and for every one when developer mode is switched. That a module asked
-    /// something of Bullseye, or sent an event, is no change of it.
+    /// Raised with the number of each module that a change was of, once the list has it, and of every one when developer mode is switched. It says
+    /// that something changed and not what: of two changes at once the older may be told last, so a listener reads the list (<see cref="Find"/>,
+    /// <see cref="IsOn"/>), which is never older than what it is told of. That a module asked something of Bullseye, or sent an event, is no
+    /// change of it.
     /// </summary>
-    public event Action<AddedModule>? Changed;
+    public event Action<long>? Changed;
 
     /// <summary>Every module, the first added first, those being removed and what remains of removed ones too.</summary>
-    public IReadOnlyList<AddedModule> All => _now.All;
+    public IReadOnlyList<AddedModule> All => Now().All;
 
     /// <summary>The group of each module that has a name, on or off (<see cref="ModuleFilters"/> says which are shown).</summary>
     public IEnumerable<FilterListGroup> FilterGroups =>
         All.Where(module => module is { Stage: ModuleStage.Live, Manifest: not null })
             .Select((module, place) => new FilterListGroup(module.Source, module.NameIn(null), FirstGroupOrder + place));
 
-    public AddedModule? Find(string source) => _now.BySource.GetValueOrDefault(source);
+    public AddedModule? Find(string source) => Now().BySource.GetValueOrDefault(source);
 
     /// <summary>Whether the module does anything now: a person allowed it and has not switched it off, and developer mode is on.</summary>
     public bool IsOn(string source)
     {
-        Snapshot now = _now;
+        Snapshot now = Now();
         return now.DeveloperMode && now.BySource.GetValueOrDefault(source) is { Stage: ModuleStage.Live, Allowed: true, On: true, Manifest: not null };
     }
 
@@ -159,6 +169,23 @@ public sealed class AddedModules
         return change(held);
     }) ?? throw NoSuchModule();
 
+    private Snapshot Now()
+    {
+        if (_isStale)
+        {
+            try
+            {
+                Refresh();
+            }
+            catch (SqliteException)
+            {
+                // The list of before is the best there is. What a module may do is asked of the store at each request, and not of this.
+            }
+        }
+
+        return _now;
+    }
+
     private Snapshot Read()
     {
         IReadOnlyList<AddedModule> all = _store.List();
@@ -173,14 +200,23 @@ public sealed class AddedModules
         lock (_reading)
         {
             before = _now;
-            _now = now = Read();
+            try
+            {
+                _now = now = Read();
+                _isStale = false;
+            }
+            catch
+            {
+                _isStale = true;
+                throw;
+            }
         }
 
         foreach (AddedModule module in now.All)
         {
             if (before.DeveloperMode != now.DeveloperMode || before.BySource.GetValueOrDefault(module.Source) is not { } was || !IsSame(was, module))
             {
-                AddedModuleStore.Tell(Changed, listener => listener(module), _logger);
+                AddedModuleStore.Tell(Changed, listener => listener(module.Number), _logger);
             }
         }
     }

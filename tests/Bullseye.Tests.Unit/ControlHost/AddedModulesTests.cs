@@ -240,7 +240,7 @@ public sealed class AddedModulesTests : IDisposable
         _modules.SetCameras(number, ["dune", "pantry"]);
         _told = 0;
         var heard = new List<long>();
-        _modules.Changed += module => heard.Add(module.Number);
+        _modules.Changed += heard.Add;
 
         _modules.SetCameras(number, ["pantry", "dune"]);
         _modules.SetOn(number, true);
@@ -259,7 +259,7 @@ public sealed class AddedModulesTests : IDisposable
     {
         long first = Allowed(), second = Allowed();
         var heard = new List<(long, bool)>();
-        _modules.Changed += module => heard.Add((module.Number, _modules.IsOn(module.Source)));
+        _modules.Changed += number => heard.Add((number, _modules.IsOn(ModuleSource.Of(number))));
 
         // That a module was there meanwhile is no change of it.
         _store.Change(first, module => module with { LastSeen = Start.AddHours(1), CountedEvents = 4, CountedDay = new DateOnly(2026, 12, 30) });
@@ -296,7 +296,7 @@ public sealed class AddedModulesTests : IDisposable
         using var goOn = new ManualResetEventSlim();
         var states = new List<bool>();
         int calls = 0;
-        _modules.Changed += module =>
+        _modules.Changed += changed =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -306,7 +306,7 @@ public sealed class AddedModulesTests : IDisposable
 
             lock (states)
             {
-                states.Add(module.On);
+                states.Add(_modules.Find(ModuleSource.Of(changed))!.On);
             }
         };
 
