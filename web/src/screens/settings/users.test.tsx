@@ -866,3 +866,140 @@ test('one who is no administrator has made no token, and the server is not asked
   expect(await screen.findByRole('dialog', { name: 'Delete Ann?' })).not.toHaveTextContent('token');
   expect(requests).not.toContain('GET api/v1/access-tokens');
 });
+
+/*
+ * An answer may come after its panel was left. It then belongs to nobody's panel: the one that is open now, and what was chosen in it,
+ * stay as they are, and a refusal is said on the page.
+ */
+
+const REFUSED = () =>
+  Response.json(
+    { type: 'about:blank', title: 'The server is busy', detail: 'Try again.', status: 503 },
+    { status: 503 },
+  );
+
+/** Ben's panel, opened with a choice that is not saved. */
+async function openBenAndChoose(user: ReturnType<typeof userEvent.setup>) {
+  const ben = await openRow(user, 'Ben');
+  await user.click(within(ben).getByRole('radio', { name: 'View only' }));
+  return ben;
+}
+
+function expectBenKept(ben: HTMLElement) {
+  expect(screen.getByRole('form', { name: 'User Ben' })).toBe(ben);
+  expect(within(ben).getByRole('radio', { name: 'View only' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+}
+
+const statusCell = (name: string) => {
+  const row = within(screen.getByRole('table', { name: 'Users' }))
+    .getByRole('button', { name: new RegExp(`^${name}`) })
+    .closest('tr');
+  return within(row as HTMLElement);
+};
+
+test("an answer for one user never closes another's panel, nor drops what was chosen there", async () => {
+  let held = Promise.resolve();
+  renderUsers(async (method, _url, sent) => {
+    if (method === 'PATCH') await held;
+    return sent;
+  });
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(ann).not.toBeInTheDocument();
+  });
+
+  let answer = () => {};
+  held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await user.click(within(await openRow(user, 'Ann')).getByRole('button', { name: 'Enable' }));
+  const ben = await openBenAndChoose(user);
+  answer();
+  await waitFor(() => {
+    expect(statusCell('Ann').getByText('Active')).toBeInTheDocument();
+  });
+  expectBenKept(ben);
+  // What was chosen is still known as unsaved: another row asks first.
+  await user.click(
+    within(screen.getByRole('table', { name: 'Users' })).getByRole('button', { name: /^Ann/ }),
+  );
+  expect(
+    await screen.findByRole('dialog', { name: 'Discard unsaved changes?' }),
+  ).toBeInTheDocument();
+});
+
+test("a user deleted late takes nobody else's panel along", async () => {
+  const { intercept, answer } = holding('DELETE');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Delete' }));
+  const ask = await screen.findByRole('dialog', { name: 'Delete Ann?' });
+  await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const ben = await openBenAndChoose(user);
+  answer();
+  await waitFor(() => {
+    expect(
+      within(screen.getByRole('table', { name: 'Users' })).queryByRole('button', { name: /^Ann/ }),
+    ).not.toBeInTheDocument();
+  });
+  expectBenKept(ben);
+});
+
+test('the answer to a panel that was closed leaves the same user, opened again, alone', async () => {
+  const { intercept, answer } = holding('PATCH');
+  renderUsers(intercept);
+  const user = userEvent.setup();
+  const first = await openRow(user, 'Ann');
+  await user.click(within(first).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const again = await openRow(user, 'Ann');
+  await user.click(within(again).getByRole('radio', { name: 'Live only' }));
+  answer();
+  await waitFor(() => {
+    expect(statusCell('Ann').getByText('Disabled')).toBeInTheDocument();
+  });
+  expect(screen.getByRole('form', { name: 'User Ann' })).toBe(again);
+  expect(within(again).getByRole('radio', { name: 'Live only' })).toBeChecked();
+});
+
+test('a refusal for a user whose panel is gone is said on the page, by name', async () => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  renderUsers(async (method, _url, sent) => {
+    if (method !== 'PATCH') return sent;
+    await held;
+    return REFUSED();
+  });
+  const user = userEvent.setup();
+  const ann = await openRow(user, 'Ann');
+  await user.click(within(ann).getByRole('button', { name: 'Disable' }));
+  const ask = await screen.findByRole('dialog', { name: 'Disable' });
+  await user.click(within(ask).getByRole('button', { name: 'Disable' }));
+  await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  const ben = await openBenAndChoose(user);
+  const name = within(ben).getByRole('textbox', { name: 'Name' });
+  await user.click(name);
+  refuse();
+
+  expect(
+    await screen.findByText('Ann was not changed. The server is busy. Try again.'),
+  ).toBeInTheDocument();
+  expectBenKept(ben);
+  // Whoever is typing goes on typing.
+  expect(name).toHaveFocus();
+});
