@@ -121,6 +121,14 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('varied') === '1'
         ? { varied: true }
         : {}),
+      // ?modeFilters=1 starts with filters that check the mode, which Settings › Modes lists.
+      ...(new URLSearchParams(window.location.search).get('modeFilters') === '1'
+        ? { modeFilters: true }
+        : {}),
+      // ?ownFormats=1 starts with two plate formats of the admin's own.
+      ...(new URLSearchParams(window.location.search).get('ownFormats') === '1'
+        ? { ownPlateFormats: true }
+        : {}),
       // ?retention=demo: events kept in a share and Gate's regular high quality capped at 12 h.
       ...(new URLSearchParams(window.location.search).get('retention') === 'demo'
         ? { retentionDemo: true }

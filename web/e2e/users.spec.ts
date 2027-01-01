@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
+import { hitArea } from './hitArea';
 
 /*
  * Settings › Users & Access in the built app with the mocked box. The mock keeps its state for one
@@ -250,6 +251,21 @@ test('the docked panel leaves the table readable beside it', async ({ page }) =>
   expect(after.width).toBeLessThan(before.width);
 });
 
+test.describe('in a narrow window with a mouse', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('the list that adds a camera stays inside its field, its words whole', async ({ page }) => {
+    await page.goto('./#/settings/users');
+    await page.getByRole('button', { name: /^Ben/ }).click();
+    const list = page.getByRole('group', { name: 'Cameras they may watch' }).getByRole('combobox');
+    await expect(list).toBeVisible();
+    await fontsReady(page);
+    const field = await settledBox(list.locator('xpath=..'));
+    const button = await settledBox(list);
+    expect(button.y + button.height).toBeLessThanOrEqual(field.y + field.height + 0.5);
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
@@ -290,7 +306,10 @@ test.describe('on a phone', () => {
     await expectTall(scope.getByRole('combobox'), 'the add-camera list');
     await scope.getByRole('combobox').click();
     await page.getByRole('option').nth(1).click();
-    await expectTall(scope.getByRole('button', { name: /^Remove / }), 'a chip remove button');
+    // Drawn smaller than its target, which is what a finger finds of it.
+    const remove = await hitArea(scope.getByRole('button', { name: /^Remove / }));
+    expect(remove.height, 'a chip remove button is too short').toBeGreaterThanOrEqual(TARGET);
+    expect(remove.width, 'a chip remove button is too narrow').toBeGreaterThanOrEqual(TARGET);
     // The choices stack: none runs off the side.
     for (const group of await form.getByRole('radiogroup').all()) {
       const box = await group.boundingBox();
@@ -315,10 +334,13 @@ test.describe('on a phone', () => {
     await page.goto('./#/settings/users');
     await page.getByRole('button', { name: /^Ann/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Ann' });
-    await expectTall(
-      dialog.getByRole('group', { name: 'Actions' }).getByRole('button'),
-      'an action',
-    );
+    // Drawn as high as their words; what a finger finds of them is higher.
+    const actions = dialog.getByRole('group', { name: 'Actions' }).getByRole('button');
+    await expect(actions.first()).toBeVisible();
+    for (const action of await actions.all()) {
+      const reach = await hitArea(action);
+      expect(reach.height, 'an action is too short').toBeGreaterThanOrEqual(TARGET);
+    }
     await dialog.getByRole('button', { name: 'Send reset link' }).click();
     await page
       .getByRole('dialog', { name: 'Send an invite to reset the password' })

@@ -15,7 +15,14 @@ export interface ChipProps {
 
 export function Chip({ label, avatar = false, onRemove, className }: ChipProps) {
   return (
-    <span className={cx(styles.chip, !avatar && styles.noAvatar, className)}>
+    <span
+      className={cx(
+        styles.chip,
+        !avatar && styles.noAvatar,
+        onRemove && styles.removable,
+        className,
+      )}
+    >
       {avatar && <span className={styles.avatar} aria-hidden="true" />}
       <span className={styles.label} title={label}>
         {label}

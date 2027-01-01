@@ -190,13 +190,6 @@
 
   .logToolbar .logTabs {
     width: 100%;
-    height: auto;
-  }
-
-  .logToolbar .logTabs button,
-  .logFilterButton,
-  .logPhoneTools input {
-    min-height: var(--size-touch);
   }
 
   .logToolbar .logTabs button {

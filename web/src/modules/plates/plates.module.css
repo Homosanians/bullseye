@@ -121,10 +121,9 @@
   gap: var(--space-3);
 }
 
-.actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
+/* In a card's head a long name takes more lines; its links stay on one. */
+.headLinks.headLinks {
+  flex-wrap: nowrap;
 }
 
 .facts {
@@ -185,6 +184,13 @@
   gap: var(--space-1) var(--space-3);
   min-width: 0;
   padding: var(--space-1) 0;
+}
+
+/* Touch: links that went to a line of their own stand a finger from the next format's. */
+@media (pointer: coarse) {
+  .ownItem {
+    padding-block: var(--space-2);
+  }
 }
 
 .ownItem + .ownItem {
@@ -251,7 +257,7 @@
 }
 
 /* A format's Edit and Remove stay at the line's end, also when its badge wraps. */
-.ownItem .actions {
+.ownLinks.ownLinks {
   margin-left: auto;
 }
 

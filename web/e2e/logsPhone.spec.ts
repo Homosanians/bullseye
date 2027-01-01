@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { hitArea } from './hitArea';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
@@ -62,9 +63,10 @@ test('the logs read as a list and every control is a 44 px target', async ({ pag
     page.getByRole('button', { name: /^Filters/ }),
     page.getByRole('searchbox', { name: 'Search the log' }),
   ]) {
-    const box = await control.boundingBox();
-    expect(box?.height).toBeGreaterThanOrEqual(44);
-    expect(box?.width).toBeGreaterThanOrEqual(44);
+    // A tab's pill is drawn inside its target, the track's whole height.
+    const reach = await hitArea(control);
+    expect(reach.height).toBeGreaterThanOrEqual(44);
+    expect(reach.width).toBeGreaterThanOrEqual(44);
   }
   // The newest event is first and shows its words, severity and time.
   const first = list.getByRole('listitem').first();

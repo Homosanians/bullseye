@@ -40,6 +40,23 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * Touch: one line of chips is one control high, as the field is when empty. The input is a finger's
+ * target as well: like a chip's remove button it passes its line by 4 px over and under, which the
+ * gap between two lines parts.
+ */
+@media (pointer: coarse) {
+  .field {
+    gap: var(--space-2);
+    padding-block: calc((var(--size-control) - var(--size-chip-control)) / 2 - var(--border-width));
+  }
+
+  .field input {
+    height: var(--size-touch-target);
+    margin-block: calc((var(--size-chip-control) - var(--size-touch-target)) / 2);
+  }
+}
+
 .field input::placeholder {
   color: var(--color-text-placeholder);
 }

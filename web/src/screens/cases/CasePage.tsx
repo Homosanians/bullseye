@@ -637,23 +637,18 @@ export function CasePage({ caseId }: { caseId: string }) {
           {(editable || data.canShare || deletable) && (
             <ActionLinks label="Case actions">
               {editable && (
-                <Button
-                  variant="link"
-                  className={styles.touchLink}
-                  onClick={() => void toggleStatus()}
-                >
+                <Button variant="link" onClick={() => void toggleStatus()}>
                   {open ? 'Mark as closed' : 'Reopen'}
                 </Button>
               )}
               {data.canShare && (
-                <a className={styles.textAction} href={api.caseDownloadUrl(caseId)} download>
+                <a href={api.caseDownloadUrl(caseId)} download>
                   Download
                 </a>
               )}
               {deletable && (
                 <Button
                   variant="linkDanger"
-                  className={styles.touchLink}
                   onClick={() => {
                     setQuestion(WHOLE_CASE);
                   }}

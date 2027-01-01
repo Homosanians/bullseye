@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { Vehicle } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -190,7 +191,7 @@ export function PlateVehicles() {
                 title={vehicle.name}
                 action={
                   canManage && (
-                    <span className={styles.actions}>
+                    <ActionLinks label={vehicle.name} className={styles.headLinks}>
                       <Button
                         variant="link"
                         onClick={() => {
@@ -217,7 +218,7 @@ export function PlateVehicles() {
                       >
                         {t('plates.deleteVehicle')} {t('filters.namedStay', { name: vehicle.name })}
                       </ConfirmAction>
-                    </span>
+                    </ActionLinks>
                   )
                 }
               >

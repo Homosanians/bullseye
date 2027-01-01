@@ -10,6 +10,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { useFilters } from '../../filters/useFilters';
 import { filterHref } from '../events/eventsAddress';
 import { SuggestedSetup } from './SuggestedSetup';
+import styles from './settings.module.css';
 
 /** Whether the conditions hold a Mode condition, at the top or in one of their OR groups. */
 export function checksMode(all: readonly FilterCondition[]): boolean {
@@ -72,7 +73,7 @@ export function ModeFiltersCard() {
           {t('modes.filtersNone')}
         </EmptyState>
       ) : (
-        <ActionLinks label={title}>
+        <ActionLinks label={title} className={styles.modeLinks}>
           {listed.map((filter) => (
             <a key={filter.id} href={filterHref(filter.id)}>
               {filter.name}

@@ -1113,7 +1113,6 @@ function LogsView({ path }: ScreenProps) {
             <div className={logStyles.logPhoneTools}>
               {searchField}
               <Button
-                className={logStyles.logFilterButton}
                 onClick={() => {
                   setSheet(true);
                 }}

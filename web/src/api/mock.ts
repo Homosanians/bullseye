@@ -667,6 +667,10 @@ export interface MockOptions {
    * switch on a module whose models the catalogue does not have yet, and its screens are drawn.
    */
   modelsFor?: readonly string[];
+  /** Public filters with a Mode condition are there from the start. */
+  modeFilters?: boolean;
+  /** Two plate formats of the admin's own are there from the start: a long name, and one the reader cannot read. */
+  ownPlateFormats?: boolean;
   /** The worker that reads a Smart search sentence is away: a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
   /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
@@ -856,6 +860,29 @@ export function createMockControlPlane(
     settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
   }
 
+  if (options.ownPlateFormats) {
+    settingsStore.updateGlobal({
+      values: {
+        'plates.own_formats': [
+          {
+            id: 'own-vans',
+            name: 'Vans of the neighbours across the road',
+            script: 'latin',
+            mask: 'L 99 LL',
+            sets: [{ name: 'L', characters: 'ABC' }],
+          },
+          {
+            id: 'own-yard',
+            name: 'Yard',
+            script: 'cyrillic',
+            mask: 'L 99 LL',
+            sets: [{ name: 'L', characters: 'Ж' }],
+          },
+        ],
+      },
+    });
+  }
+
   /** The routes of event search and footage days. Their visibility is `mockPhase1b`'s own. */
   /** The box's zone, as its settings say. */
   const boxZone = () => {
@@ -917,6 +944,7 @@ export function createMockControlPlane(
   /** The filters routes: the built-ins, `mockPhase1d`'s rules and views as filters, and its own. */
   const filters = createMockFilters({
     now,
+    modeFilters: options.modeFilters === true,
     userId: () => phase1b.userId(),
     moduleGroups: () => phase1f.filterGroups(),
     isAdmin: () => phase1b.me().isAdmin,
