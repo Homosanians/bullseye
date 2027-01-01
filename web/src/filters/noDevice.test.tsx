@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -16,8 +16,8 @@ import { ListCard } from './ListCard';
 
 /*
  * Notify me is on, its notices go by push, and no device of mine is set up: nothing would come. Every
- * place that says Notify me says so in one line, with the way to set a device up. The mock starts with
- * no device, each level by push and e-mail.
+ * place that says Notify me says so in one line, with the way to set a device up. The mock starts as a
+ * new server does: no device, no mail server, each level by push and e-mail.
  */
 
 afterEach(() => {
@@ -46,6 +46,17 @@ function server(answers: Record<string, () => Response | Promise<Response>> = {}
 
 const made = (api: ApiClient, name = 'Gate cars') =>
   api.createFilter({ name, visibility: 'private', conditions: { version: 1, all: [] } });
+
+/** A mail server, so that e-mail reaches me: I have an address. */
+const setUpMail = (api: ApiClient) =>
+  api.putMailServer({
+    host: 'mail.example',
+    port: 587,
+    security: 'starttls',
+    userName: '',
+    fromAddress: 'bullseye@example.com',
+  });
+const BY_EMAIL = 'E-mail reaches you. None of your devices gets notifications.';
 
 const addDevice = (api: ApiClient) =>
   api.addPushDevice({
@@ -207,6 +218,164 @@ test('the editor says it as Notify me is turned on, before Save, and asks before
   });
 });
 
+test('from a draft, Save and continue keeps the filter and goes on; refused, it stays with the refusal shown', async () => {
+  let refuse = true;
+  const { api, asked } = server();
+  const create = api.createFilter.bind(api);
+  const user = show(
+    {
+      ...api,
+      createFilter: (draft) => (refuse ? Promise.reject(new Error('away')) : create(draft)),
+    },
+    editor(),
+  );
+  const leave = async () => {
+    await user.click(await screen.findByRole('link', { name: LINK }));
+    return screen.findByRole('dialog', { name: 'Leave the filter?' });
+  };
+  const ask = await leave();
+  expect(within(ask).getAllByRole('button').map((one) => one.textContent)).toEqual(
+    expect.arrayContaining(['Keep editing', 'Discard changes', 'Save and continue']),
+  );
+  await user.click(within(ask).getByRole('button', { name: 'Save and continue' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(window.location.hash).toBe('');
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(/./);
+
+  refuse = false;
+  await user.click(within(await leave()).getByRole('button', { name: 'Save and continue' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/preferences/device');
+  });
+  const made = (await api.listFilters()).filters.find((one) => one.name === 'New filter');
+  expect(made).toBeDefined();
+  expect(asked).toContain(`PUT filters/${made?.id ?? ''}/subscription`);
+});
+
+test('kept editing while it saves, the filter is saved and the page stays', async () => {
+  let answer: () => void = () => undefined;
+  const { api } = server();
+  const create = api.createFilter.bind(api);
+  const user = show(
+    {
+      ...api,
+      createFilter: (draft) =>
+        new Promise((resolve, reject) => {
+          answer = () => {
+            create(draft).then(resolve, reject);
+          };
+        }),
+    },
+    editor(),
+  );
+  await user.click(await screen.findByRole('link', { name: LINK }));
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  await user.click(within(ask).getByRole('button', { name: 'Save and continue' }));
+  await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+  answer();
+  await waitFor(async () => {
+    expect((await api.listFilters()).filters.some((one) => one.name === 'New filter')).toBe(true);
+  });
+  expect(window.location.hash).toBe('');
+});
+
+test('conditions that cannot be saved are not offered to be', async () => {
+  const { api } = server();
+  const all = (await api.listFilters()).filters.find((one) => one.builtIn === 'all_events');
+  if (all === undefined) throw new Error('no All events');
+  await api.putMyFilterSubscription(all.id, { channels: null, nudge: 0 });
+  const user = show(api, editor(all, false));
+  const link = await screen.findByRole('link', { name: LINK });
+  await user.click(screen.getByRole('button', { name: 'Person' }));
+  await user.click(link);
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  expect(within(ask).getByRole('button', { name: 'Discard changes' })).toBeVisible();
+  expect(within(ask).queryByRole('button', { name: 'Save and continue' })).toBeNull();
+});
+
+test('a press for a new tab or window asks nothing: the draft stays here', async () => {
+  const { api } = server();
+  show(api, editor());
+  const link = await screen.findByRole('link', { name: LINK });
+  // jsdom opens no tab: only whether the press was left to the browser is seen.
+  const presses = [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }].map(
+    (how) => fireEvent.click(link, how),
+  );
+  expect(presses).toEqual([true, true, true, true]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the line is announced as the switch brings it', async () => {
+  const { api } = server();
+  const { id } = await made(api);
+  const user = show(api, card(id));
+  const notify = await notifyRead();
+  expect(await screen.findByText('Person A')).toBeInTheDocument();
+  const regions = screen.getAllByRole('status');
+  await user.click(notify);
+  const line = await screen.findByText(WORDS);
+  // A region that was there, empty: one that comes filled is often not read out.
+  expect(regions).toContain(line.closest('[role="status"]'));
+});
+
+test('a phone set up elsewhere takes the line away as the page comes back into view, and its room stays', async () => {
+  const { api } = server();
+  const { id } = await made(api);
+  await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+  show(api, card(id));
+  expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
+  await addDevice(api);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => {
+    expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+  });
+  // What is under it does not jump: the line is hidden where it stood.
+  expect(screen.getByText(WORDS).closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
+test('while the line shows, my devices are read again every 30 s, and no more once it is gone', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { api, asked } = server();
+    const { id } = await made(api);
+    await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+    show(api, card(id));
+    expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
+    const reads = () => asked.filter((route) => route === `GET ${DEVICES}`).length;
+    expect(reads()).toBe(1);
+    await addDevice(api);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+    });
+    expect(reads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(reads()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a refused refresh hides the line: none a while ago is not known to be none now', async () => {
+  let refuse = false;
+  const { api } = server();
+  const list = api.listPushDevices.bind(api);
+  const { id } = await made(api);
+  await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+  show(
+    { ...api, listPushDevices: () => (refuse ? Promise.reject(new Error('away')) : list()) },
+    card(id),
+  );
+  expect(await screen.findByRole('link', { name: LINK })).toBeInTheDocument();
+  refuse = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => {
+    expect(screen.queryByRole('link', { name: LINK })).toBeNull();
+  });
+});
+
 test('the sentence does not say that a filter by push alone notifies me while I have no device', async () => {
   const { api } = server();
   await api.putDelivery({
@@ -228,12 +397,47 @@ test('the sentence does not say that a filter by push alone notifies me while I 
   expect(screen.queryByText(WORDS)).toBeNull();
 });
 
-test('a filter that also goes by e-mail still notifies me, and says what push lacks', async () => {
+test('on a new server, with no device and no mail server, the sentence says that nothing comes, as the line does', async () => {
   const { api } = server();
   show(api, editor());
   const notify = await screen.findByRole('region', { name: 'Notify me' });
   expect(within(notify).getByText(WORDS)).toBeInTheDocument();
+  expect(sentence()).toHaveTextContent('Does not notify me: no device is set up.');
+});
+
+test('a mail server without an address of mine brings nothing either', async () => {
+  const { api } = server();
+  await setUpMail(api);
+  await api.putMyEmail(null);
+  show(api, editor());
+  expect(await screen.findByText(WORDS)).toBeInTheDocument();
+  expect(sentence()).toHaveTextContent('Does not notify me: no device is set up.');
+});
+
+test('where e-mail really reaches me the filter notifies me, and the line says so without a warning', async () => {
+  const { api } = server();
+  await setUpMail(api);
+  show(api, editor());
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  expect(within(notify).getByText(BY_EMAIL)).toBeInTheDocument();
+  expect(within(notify).getByText(BY_EMAIL).closest('[data-tone]')).toHaveAttribute(
+    'data-tone',
+    'info',
+  );
+  expect(within(notify).getByRole('link', { name: LINK })).toBeInTheDocument();
   expect(sentence()).toHaveTextContent('Notifies me.');
+});
+
+test('a filter by e-mail alone says that e-mail is not set up, and nothing of devices', async () => {
+  const { api } = server();
+  await api.putDelivery({
+    channels: { normal: ['email'], important: ['email'], critical: ['email'] },
+  });
+  show(api, editor());
+  await waitFor(() => {
+    expect(sentence()).toHaveTextContent('Does not notify me. E-mail is not set up.');
+  });
+  expect(screen.queryByText(WORDS)).toBeNull();
 });
 
 test.each([
@@ -267,6 +471,27 @@ test('a row opened while it is off has the line already, so the switch pressed d
   const panel = await screen.findByRole('dialog', { name: 'Gate cars' });
   expect(within(panel).getByRole('switch', { name: 'Notify me' })).not.toBeChecked();
   expect(await within(panel).findByText(WORDS)).toBeInTheDocument();
+});
+
+test('a row that is off is judged by the level its filter goes at', async () => {
+  const { api } = server();
+  await api.putDelivery({
+    channels: { normal: ['email'], important: ['email'], critical: ['push'] },
+  });
+  const { id } = await api.createFilter({
+    name: 'Back gate',
+    visibility: 'public',
+    conditions: { version: 1, all: [] },
+  });
+  show(api, <NotificationsList devices={[]} />);
+  expect(await screen.findByRole('button', { name: /^Back gate/ })).toBeInTheDocument();
+  expect(screen.queryByText(WORDS)).toBeNull();
+  cleanup();
+
+  await api.addFilterRule(id, { kind: 'urgency', params: { level: 'critical' } });
+  show(api, <NotificationsList devices={[]} />);
+  expect(await screen.findByRole('button', { name: /^Back gate/ })).toBeInTheDocument();
+  expect(screen.getByText(WORDS)).toBeInTheDocument();
 });
 
 test("a camera's Notifications tab says it over its rows", async () => {

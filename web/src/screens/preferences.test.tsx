@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -376,4 +376,50 @@ test('Preferences on its own moves no focus to a part of it', async () => {
   window.location.hash = '#/preferences';
   renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
   expect(await screen.findByRole('heading', { name: 'This device', level: 2 })).not.toHaveFocus();
+});
+
+test('only the heading that is landed on can take the focus', async () => {
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+  const landed = await screen.findByRole('heading', { name: 'This device', level: 2 });
+  const others = screen
+    .getAllByRole('heading', { level: 2 })
+    .filter((one) => one !== landed && one.hasAttribute('tabindex'));
+  expect(landed).toHaveAttribute('tabindex', '-1');
+  expect(others).toEqual([]);
+});
+
+test('the landing is kept as the cards grow, until the person scrolls', async () => {
+  const sizes: { grew: () => void; stopped: boolean }[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly own: { grew: () => void; stopped: boolean };
+      constructor(grew: () => void) {
+        this.own = { grew, stopped: false };
+      }
+      observe(what: Element) {
+        if (what.contains(document.activeElement) && what.matches('div')) sizes.push(this.own);
+      }
+      unobserve() {
+        return undefined;
+      }
+      disconnect() {
+        this.own.stopped = true;
+      }
+    },
+  );
+  window.location.hash = '#/preferences/device';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+  const heading = await screen.findByRole('heading', { name: 'This device', level: 2 });
+  await waitFor(() => {
+    expect(heading).toHaveFocus();
+  });
+  const landing = sizes.at(-1);
+  if (landing === undefined) throw new Error('nothing keeps the landing');
+  expect(landing.stopped).toBe(false);
+
+  fireEvent.wheel(heading);
+
+  expect(landing.stopped).toBe(true);
 });
