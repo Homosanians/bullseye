@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
@@ -102,5 +102,47 @@ for (const [width, height] of WIDTHS) {
     });
     if (width < 1230) await page.getByRole('button', { name: /^Saved filter/ }).click();
     await expect(page.getByText('Back gate', { exact: true }).first()).toBeVisible();
+  });
+}
+
+/** A phone of mine is set up: the demo starts with no device. */
+const withPhone = () => {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its response below
+  const read = Response.prototype.json;
+  Response.prototype.json = async function (this: Response) {
+    const answer = (await read.call(this)) as { items?: unknown[] } | null;
+    // The demo's answers do not say what was asked: an empty list stands for my devices.
+    if (answer?.items?.length !== 0) return answer;
+    const made = new Date().toISOString();
+    return {
+      items: [{ id: 'phone', label: 'Phone', created: made, lastSuccess: null, failures: 0 }],
+    };
+  };
+};
+
+/** How far what stands under the line's empty region moves up once the region is taken away. */
+const roomOf = (region: Locator) =>
+  region.evaluate((empty) => {
+    const under = empty.nextElementSibling;
+    if (empty.childNodes.length > 0 || under === null)
+      throw new Error('not an empty region over something');
+    const before = under.getBoundingClientRect().top;
+    empty.remove();
+    return before - under.getBoundingClientRect().top;
+  });
+
+for (const [width, height] of WIDTHS) {
+  test(`at ${String(width)} px the line takes no room from someone who has a device`, async ({
+    page,
+  }) => {
+    await page.addInitScript(withPhone);
+    await page.setViewportSize({ width, height });
+    await page.goto('./#/events/notifications');
+    const first = page.getByRole('switch', { name: 'Camera offline' });
+    await expect(first).toBeVisible();
+    await expect(page.getByText(WORDS)).toHaveCount(0);
+    const tab = page.getByRole('tabpanel', { name: 'Notifications' });
+    const empty = '[role="status"]:empty:has(+ div [role="switch"], + ul [role="switch"])';
+    expect(await roomOf(tab.locator(empty).first())).toBe(0);
   });
 }
