@@ -1003,3 +1003,109 @@ test('a refusal for a user whose panel is gone is said on the page, by name', as
   // Whoever is typing goes on typing.
   expect(name).toHaveFocus();
 });
+
+/*
+ * Two administrators at once: Save sends what was changed in this panel, and nothing of what it only showed.
+ */
+
+/** The list with what each change sent, and another administrator's own client on the same server. */
+function renderShared(options: MockOptions = TEAM) {
+  const box = createMockControlPlane(Date.now(), options);
+  const sent: Record<string, unknown>[] = [];
+  const fetch: Fetch = (input, init) => {
+    if (init?.method === 'PATCH') {
+      sent.push(JSON.parse(init.body as string) as Record<string, unknown>);
+    }
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <UsersSection />
+    </ApiContext>,
+  );
+  return { sent, other: createApiClient({ fetch: box.fetch }) };
+}
+
+const savedUser = async (api: ReturnType<typeof createApiClient>, id: string) =>
+  (await api.listUsers()).find((one) => one.id === id);
+
+test('saving a name does not raise somebody another administrator has lowered meanwhile', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', {
+    level: 'viewOnly',
+    viewScope: { kind: 'noneExcept', cameras: ['gate'] },
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({
+    name: 'Cleo Lee',
+    level: 'viewOnly',
+    viewScope: { kind: 'noneExcept', cameras: ['gate'] },
+  });
+});
+
+test('after an answer that knew better, the panel shows it and keeps what was typed', async () => {
+  const { sent, other } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.type(within(form).getByRole('textbox', { name: 'Name' }), ' Lee');
+  await other.updateUser('cleo', { level: 'viewOnly' });
+  await user.click(within(form).getByRole('button', { name: 'Disable' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Disable' })).getByRole('button', {
+      name: 'Disable',
+    }),
+  );
+  await waitFor(() => {
+    expect(within(form).getByRole('radio', { name: 'View only' })).toBeChecked();
+  });
+  expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('Cleo Lee');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent).toEqual([{ disabled: true }, { name: 'Cleo Lee' }]);
+  expect(await savedUser(other, 'cleo')).toMatchObject({ level: 'viewOnly', status: 'disabled' });
+});
+
+test('an administrator who is lowered gets the cameras the panel shows, as the server asks for them', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Cleo');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await user.click(
+    within(
+      await screen.findByRole('dialog', { name: 'Take administrator rights from Cleo?' }),
+    ).getByRole('button', { name: 'Save' }),
+  );
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent[0]).toMatchObject({
+    level: 'liveOnly',
+    viewScope: { kind: 'allExcept', cameras: [] },
+  });
+  expect(sent[0]).not.toHaveProperty('name');
+  expect(sent[0]).not.toHaveProperty('email');
+});
+
+test('changing the level of one who is no administrator leaves their cameras out', async () => {
+  const { sent } = renderShared();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'Live only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(form).not.toBeInTheDocument();
+  });
+  expect(sent[0]).toMatchObject({ level: 'liveOnly' });
+  expect(sent[0]).not.toHaveProperty('viewScope');
+});
