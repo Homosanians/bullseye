@@ -122,7 +122,7 @@ The flat "What notifies me" list looked bad. The approved design (`screens/event
   - then "Send a test" (`POST subscriptions/{id}/test`, to me only, marked as a test) and "Pause 1 h" ("Resume" while paused): two equal secondary buttons side by side, text only, their state on the button itself (busy, "Sent", a refused one's ring and reason);
   - last a plain link "Edit the filter", no "›".
   **Don't:** the whole subscription form with its own Save, a "Level" label, a duration field cut to "The came…", or the two actions as faint text links.
-- **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
+- **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`, which says what a filter does and begins one (**New filter**, `NEW_FILTER_HREF`: the editor with Notify me on). **Don't:** "Nothing can notify you yet" with no way on; New filter under a search that found nothing, or while the filters could not be read.
 - "Notifications sent" and, for an administrator, "Subscriptions of others" follow the list as before.
   - "Subscriptions of others": "User" and "Subscribe them to" are settings rows (`SettingRow` with a `Select`), the label left and the select right, as in Settings. **Don't:** a select across the whole card with its label above it.
 

@@ -200,7 +200,8 @@ Anyone who sees the vehicle can do this: the filter is theirs alone.
   already, a new one gets a number: "Grey van 2".
 - **Under the filter's name one sentence says what is set** and whether it notifies you: "Grey van, on any
   camera. Notifies me." It says so only when something would come: a pause says until when, and with no
-  channel on for it, or with none in your Settings, it says that. If you are shown none of the names in the
+  channel on for it, with none in your Settings, or with push alone and no
+  [device set up](./notifications.md#when-no-device-is-set-up), it says that. If you are shown none of the names in the
   filter, it says nothing of notices, as nothing would come.
 - **A vehicle needs no list for this.** The filter matches the plates the vehicle has when it is read, so
   a plate you add to the vehicle counts from then on. **A read is of one vehicle, decided once for

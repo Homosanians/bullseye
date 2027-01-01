@@ -245,6 +245,23 @@ The server sends push through the browser makers' push services: Google, Mozilla
 Microsoft. It must reach them over HTTPS. **Check connections** under **Settings › Network ›
 Connectivity** tests this.
 
+### When no device is set up
+
+Turning **Notify me** on is not enough by itself: push needs at least one device of yours. While you have
+none, a line says "None of your devices gets notifications.", with **Set up a device**. The link opens
+**Preferences** at **This device**, where you turn push on, or read why this browser cannot have it. You see
+the line:
+
+- in a filter's editor, and on the card of a face or plate list, while its **Notify me** is on;
+- in **Events › Notifications** and in a camera's **Notifications** tab, over the rows.
+
+It is shown only when the filter would use push, and only when none of your devices is set up: if your phone
+is, a computer that is not says nothing. The sentence under the filter's name then reads "Does not notify
+me: no device is set up." If e-mail is on for the filter too, it still says "Notifies me."
+
+If nothing can notify you at all, the Notifications tab offers **New filter**: it opens the editor of a new
+filter with **Notify me** on. Nothing is made until you save it.
+
 ## E-mail
 
 E-mail notices and [invites](./users.md#adding-a-user-invites) go through a mail server that
