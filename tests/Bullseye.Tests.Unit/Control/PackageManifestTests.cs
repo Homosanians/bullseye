@@ -46,6 +46,9 @@ public class PackageManifestTests
         ("no English name", manifest => ((JsonObject)manifest["name"]!).Remove("en"), "name.en"),
         ("no English name of a kind", manifest => ((JsonObject)manifest["events"]![0]!["name"]!).Remove("en"), "events[0].name.en"),
         ("a language that is none", manifest => manifest["name"]!["Deutsch!"] = "Kontakt", "name.Deutsch!"),
+
+        // Too short for the schema and no text for the reader: still one error.
+        ("an empty name", manifest => manifest["name"]!["en"] = string.Empty, "name.en"),
         ("a name of spaces", manifest => manifest["name"]!["en"] = "  ", "name.en"),
         ("an id with a capital", manifest => manifest["id"] = "Door", "id"),
         ("an id of 33 characters", manifest => manifest["id"] = new string('a', 33), "id"),
