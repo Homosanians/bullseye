@@ -720,7 +720,7 @@ button.cardBody:focus-visible {
   cursor: pointer;
 }
 
-.playerButton:hover:not(:disabled) {
+.playerButton:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--color-surface-chip);
 }
 
@@ -729,7 +729,8 @@ button.cardBody:focus-visible {
   outline-offset: 2px;
 }
 
-.playerButton:disabled {
+.playerButton:disabled,
+.playerButton[aria-disabled='true'] {
   color: var(--color-text-placeholder);
   cursor: default;
 }

@@ -456,7 +456,6 @@ interface BodyProps {
   onChange: (path: GlobalLivePath, value: boolean | string) => void;
   /** A setting whose own save failed: its control is marked (README rule 23). */
   failureOf: (path: GlobalLivePath) => SaveFailure | null;
-  bodyRef: Ref<HTMLDivElement>;
   /** Columns' form and numbers: a list in the sheet and on touch; off above the most on a phone. */
   columns: { list: boolean; phone: boolean; auto: number; most: number };
   /** Whether "Other cameras" has a say here: the one-camera view lies side by side. */
@@ -478,7 +477,6 @@ function Body({
   readOnly,
   onChange,
   failureOf,
-  bodyRef,
   columns,
   thumbs,
   phoneUpright,
@@ -499,8 +497,7 @@ function Body({
     setPicking(false);
   };
   return (
-    // The wrapper stays while the picker opens and closes: the read-only focus finds the dialog from it.
-    <div ref={bodyRef}>
+    <div>
       {picking && timelineCameras ? (
         <TimelineCamerasPicker cameras={timelineCameras} onClose={closePicker} />
       ) : (
@@ -772,14 +769,12 @@ export function ViewOptions({
   const close = () => {
     setOpen(false);
   };
-  const bodyRef = useRef<HTMLDivElement>(null);
   const body = (
     <Body
       settings={settings}
       readOnly={readOnly}
       onChange={onChange}
       failureOf={failures.of}
-      bodyRef={bodyRef}
       columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
       thumbs={!sheet && !sideways && !thumbsBottom}
       phoneUpright={phoneUpright}
@@ -793,13 +788,6 @@ export function ViewOptions({
       }
     />
   );
-  // The control that was pressed is disabled now: the focus goes to the panel, never to the page.
-  useEffect(() => {
-    if (!readOnly) return;
-    const panel = bodyRef.current?.closest<HTMLElement>('[role="dialog"]');
-    if (panel && !panel.contains(document.activeElement)) panel.focus();
-    else if (panel && document.activeElement?.matches(':disabled')) panel.focus();
-  }, [readOnly]);
   const measure = useCallback(() => trigger.current?.getBoundingClientRect() ?? null, []);
 
   return (

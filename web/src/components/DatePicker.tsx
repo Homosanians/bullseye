@@ -545,6 +545,7 @@ function Popover({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         className={styles.datePopover}
         style={place ?? { top: 0, left: 0, opacity: 0 }}
       >

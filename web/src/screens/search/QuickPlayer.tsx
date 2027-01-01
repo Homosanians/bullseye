@@ -214,12 +214,13 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
       role="group"
       aria-label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} actions`}
     >
-      {/* The frame's own, not the item's player's: a pressed arrow is still there, and has the focus, at the next item. */}
+      {/* The frame's own, not the item's player's: a pressed arrow is still there, and has the focus, at the next item.
+          With nowhere to go it only says so: switched off it would lose the focus, and the player's keys with it. */}
       <button
         type="button"
         className={styles.playerButton}
         data-trap-skip=""
-        disabled={onPrevious === null}
+        aria-disabled={onPrevious === null || undefined}
         aria-label={`Previous ${noun}`}
         title={`Previous ${noun}${previousWords} ([)`}
         onClick={() => {
@@ -232,7 +233,7 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
         type="button"
         className={styles.playerButton}
         data-trap-skip=""
-        disabled={onNext === null}
+        aria-disabled={onNext === null || undefined}
         aria-label={`Next ${noun}`}
         title={`Next ${noun}${nextWords} (])`}
         onClick={() => {
