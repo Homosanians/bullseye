@@ -582,6 +582,34 @@ test('the refusal of an older attempt does not take the place of a newer one’s
   expect(screen.queryByText('The current password is wrong.')).not.toBeInTheDocument();
 });
 
+test.each([true, false])(
+  'a change that goes through behind the open form is said once that closes, though the next attempt is refused (in the form: %s)',
+  async (inForm) => {
+    const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+    await cancel(dialog);
+    const again = await openForm();
+    await answer(changed(), 0);
+    await send(again);
+    if (inForm) await answer(refused(), 1);
+    await cancel(again);
+    if (!inForm) await answer(refused(), 1);
+    expect(screen.getByText(CHANGED)).toBeVisible();
+    expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+  },
+);
+
+test('a refusal behind the open form is not said once the next attempt ended with no clear answer', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  const again = await openForm();
+  await answer(refused(), 0);
+  await send(again);
+  await answer(broken(), 1);
+  await cancel(again);
+  expect(screen.getByText('Your password may have been changed')).toBeVisible();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
 test('an attempt made after a change went through is judged by itself', async () => {
   const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
   await cancel(dialog);
