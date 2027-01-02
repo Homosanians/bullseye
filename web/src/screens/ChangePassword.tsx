@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
@@ -12,6 +12,7 @@ import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
+import type { LatePasswordAnswer, OwnPassword } from './ownPassword';
 import styles from './screens.module.css';
 import { UnprotectedNote } from './UnprotectedNote';
 
@@ -25,6 +26,8 @@ export interface ChangePasswordProps {
   onDone: () => void;
   /** Cancel; not offered (and not used) when `forced`. */
   onCancel?: () => void;
+  /** Hears each answer, also one that comes after the form was closed: Cancel does not stop what was sent. */
+  ownPassword?: OwnPassword;
 }
 
 interface Failures {
@@ -68,12 +71,24 @@ function failuresOf(error: unknown): Failures {
   return { general: [message.title, message.detail].filter(Boolean).join('. ') };
 }
 
+/** A refusal is the server's own word; without one (no answer, or a broken one) the change may have been made. */
+function answerOf(error: unknown): LatePasswordAnswer {
+  if (!(error instanceof ApiError) || error.status >= 500) return { kind: 'unknown' };
+  const { current, next, general } = failuresOf(error);
+  return { kind: 'notChanged', reason: current ?? next ?? general ?? null };
+}
+
 /**
  * The form that changes the signed-in user's password: the current one, the new one and the new
  * one again. The fields are uncontrolled, as the sign-in form's: a typed password lives only in
  * its field, is read once when the form is sent, and is emptied at that moment.
  */
-export function ChangePassword({ forced = false, onDone, onCancel }: ChangePasswordProps) {
+export function ChangePassword({
+  forced = false,
+  onDone,
+  onCancel,
+  ownPassword,
+}: ChangePasswordProps) {
   const api = useApi();
   const current = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLInputElement>(null);
@@ -89,6 +104,17 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
     current.current?.focus();
     return () => {
       clearTimeout(unlock.current);
+    };
+  }, []);
+
+  const formOpened = ownPassword?.formOpened;
+  useEffect(() => formOpened?.(), [formOpened]);
+
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
     };
   }, []);
 
@@ -111,7 +137,14 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
     if (again.current) again.current.value = '';
     setPending(true);
     setFailures({});
-    api.changePassword(old, typed).then(onDone, (error: unknown) => {
+    const answered = ownPassword?.send();
+    const done = () => {
+      answered?.({ kind: 'changed' }, !closed.current);
+      if (!closed.current) onDone();
+    };
+    api.changePassword(old, typed).then(done, (error: unknown) => {
+      answered?.(answerOf(error), !closed.current);
+      if (closed.current) return;
       setPending(false);
       const refused = failuresOf(error);
       setFailures(refused);
@@ -169,7 +202,7 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
             Cancel
           </Button>
         )}
-        <Button variant="primary" type="submit" disabled={pending || locked}>
+        <Button variant="primary" type="submit" busy={pending} disabled={locked}>
           Change password
         </Button>
       </div>
@@ -181,13 +214,15 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
 export function ChangePasswordDialog({
   onDone,
   onClose,
+  ownPassword,
 }: {
   onDone: () => void;
   onClose: () => void;
+  ownPassword: OwnPassword;
 }) {
   return (
     <Modal title="Change password" onClose={onClose}>
-      <ChangePassword onDone={onDone} onCancel={onClose} />
+      <ChangePassword onDone={onDone} onCancel={onClose} ownPassword={ownPassword} />
     </Modal>
   );
 }

@@ -133,7 +133,14 @@ test('Play opens the clip in place over its own window, and the brackets go to t
     'href',
     expect.stringMatching(/^#\/live\/shed\?at=\d+$/),
   );
-  expect(within(dialog).getByRole('button', { name: 'Previous clip' })).toBeDisabled();
+  // Nothing before the first clip: said, not switched off, so the arrow keeps the focus and the keys go on.
+  const previous = within(dialog).getByRole('button', { name: 'Previous clip' });
+  expect(previous).toHaveAttribute('aria-disabled', 'true');
+  expect(previous).toBeEnabled();
+  previous.focus();
+  await user.keyboard('{Enter}');
+  expect(previous).toHaveFocus();
+  expect(slider).toHaveAttribute('aria-valuemin', String(Date.parse(first.start)));
 
   within(dialog).getByRole('button', { name: 'Next frame' }).focus();
   await user.keyboard(']');

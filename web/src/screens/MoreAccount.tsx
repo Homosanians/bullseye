@@ -8,6 +8,8 @@ import { Status } from '../components/Status';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { areaHref } from './areas';
 import { ChangePasswordDialog } from './ChangePassword';
+import { latePasswordWords } from './LatePasswordAnswer';
+import type { OwnPassword } from './ownPassword';
 import styles from './screens.module.css';
 import { useRoleWords } from './UserMenu';
 
@@ -16,17 +18,21 @@ export interface MoreAccountProps {
   /** Who is signed in: their role is said under their name. */
   me?: Me | null;
   onSignOut: () => void;
+  /** The changes of their own password, with the answer that came after the dialog was closed. */
+  ownPassword: OwnPassword;
 }
 
 /**
  * The account part of the phone's More sheet, which has no avatar: who is signed in (name and role)
  * with the theme menu beside them, then Preferences, Change password and Sign out.
  */
-export function MoreAccount({ userName, me = null, onSignOut }: MoreAccountProps) {
+export function MoreAccount({ userName, me = null, onSignOut, ownPassword }: MoreAccountProps) {
   const { t } = useTranslation('core');
   const role = useRoleWords(me);
   const [changing, setChanging] = useState(false);
   const [changed, setChanged] = useState(false);
+  // The sheet covers the page and its message, so the same is said here while it is open.
+  const words = ownPassword.late === null ? null : latePasswordWords(t, ownPassword.late);
   return (
     <div className={styles.moreAccount}>
       <div className={styles.moreAccountRow}>
@@ -68,9 +74,13 @@ export function MoreAccount({ userName, me = null, onSignOut }: MoreAccountProps
           onClose={() => {
             setChanging(false);
           }}
+          ownPassword={ownPassword}
         />
       )}
       <Status className="sr-only">{changed ? 'Password changed.' : null}</Status>
+      <Status className={styles.morePasswordAnswer}>
+        {words && [words.title, words.reason].filter(Boolean).join('. ')}
+      </Status>
     </div>
   );
 }

@@ -1304,3 +1304,40 @@ test('the way a turn goes follows the camera’s swapped axes, and the prior fol
     dy: -0.25,
   });
 });
+
+test('by hand no step gives the focus to Cancel: the guide has it until the step has a button of its own', async () => {
+  const { guide, region } = await renderCalibration(cameraFrames(), QUICK, null);
+  const hand = within(guide).getByRole('button', { name: 'By hand' });
+  hand.focus();
+  fireEvent.click(hand);
+  await within(guide).findByText(MARK, {}, LATE);
+  await waitFor(() => {
+    expect(guide).toHaveFocus();
+  });
+
+  // Something marked: Turn is on, and has it. Pressed, it waits and stays on.
+  clickAt(region, { x: 0.5, y: 0.5 });
+  const turn = await within(guide).findByRole('button', { name: /^Turn the camera (left|right)$/ });
+  await waitFor(() => {
+    expect(turn).toHaveFocus();
+  });
+  fireEvent.click(turn);
+  expect(turn).toBeEnabled();
+  expect(turn).toHaveFocus();
+  // The step that comes, where the thing is to be found again, has one button besides Cancel.
+  await waitFor(() => {
+    expect(within(guide).getByRole('button', { name: 'I can’t find it' })).toHaveFocus();
+  }, LATE);
+});
+
+test('a person who went to Cancel stays there while steps without a button of their own go by', async () => {
+  // Nothing matches after the turn: the camera turns back before the person is asked to click.
+  const { guide } = await renderCalibration(cameraFrames(() => noiseFrame(5)));
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  const cancel = within(guide).getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  const taken = vi.fn();
+  guide.addEventListener('focus', taken);
+  await within(guide).findByText(MARK, {}, LATE);
+  expect(taken).not.toHaveBeenCalled();
+});

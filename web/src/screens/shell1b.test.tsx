@@ -1,12 +1,13 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { MOCK_USER_PASSWORD } from '../api/mockPhase1b';
 import { MOCK_ADMIN_PASSWORD, createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { App } from '../App';
 import { Root } from '../Root';
+import { stubViewportWidth } from '../test/viewport';
 import { LiveSocketContext } from '../video/context';
 import { createMockLiveSocket } from '../video/mockLive';
 import { sessionLost } from '../api/sessionLost';
@@ -24,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.location.hash = '';
 });
 
@@ -45,7 +47,7 @@ function renderShell({
   mustChange?: boolean;
   signedOut?: boolean;
   /** Answers a request itself instead of the mocked box. */
-  intercept?: (method: string, url: string) => Response | undefined;
+  intercept?: (method: string, url: string) => Response | Promise<Response> | undefined;
 } = {}): Rendered {
   const box = createMockControlPlane(Date.now(), as ? { as } : {});
   if (mustChange) box.requirePasswordChange(as ? 'ben' : 'you');
@@ -337,6 +339,287 @@ test('the user menu offers to change the password, in a dialog that Cancel close
   expect(within(dialog).getByLabelText('Current password')).toHaveFocus();
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+/** The change of the signed-in user's own password, sent from the account menu and answered when the test says so. */
+async function sendOwnPassword(phone = false) {
+  const answers: ((with_: Response | Error) => void)[] = [];
+  const shell = renderShell({
+    intercept: (method, url) =>
+      method === 'PUT' && url.endsWith('session/password')
+        ? new Promise<Response>((resolve, reject) => {
+            answers.push((with_) => {
+              if (with_ instanceof Error) reject(with_);
+              else resolve(with_);
+            });
+          })
+        : undefined,
+  });
+  const user = userEvent.setup();
+  const openForm = async () => {
+    if (phone) {
+      if (screen.queryByRole('dialog', { name: 'More' }) === null)
+        await user.click(await screen.findByRole('button', { name: 'More' }));
+      await user.click(screen.getByRole('button', { name: 'Change password' }));
+    } else {
+      await user.click(await screen.findByRole('button', { name: /Signed in as/ }));
+      await user.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    }
+    return screen.findByRole('dialog', { name: 'Change password' });
+  };
+  const send = async (form: HTMLElement) => {
+    await user.type(within(form).getByLabelText('Current password'), 'an-old-password-1');
+    await user.type(within(form).getByLabelText('New password'), 'a-new-password-1');
+    await user.type(within(form).getByLabelText('New password again'), 'a-new-password-1');
+    await user.click(within(form).getByRole('button', { name: 'Change password' }));
+  };
+  const dialog = await openForm();
+  await send(dialog);
+  return {
+    ...shell,
+    user,
+    dialog,
+    openForm,
+    send,
+    cancel: (form: HTMLElement) => user.click(within(form).getByRole('button', { name: 'Cancel' })),
+    /** The server's answer to one attempt, the first unless said, and what it sets off. */
+    answer: async (with_: Response | Error, attempt = 0) => {
+      answers[attempt]?.(with_);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    },
+  };
+}
+
+const changed = () => new Response(null, { status: 204 });
+const refused = () =>
+  new Response(
+    JSON.stringify({
+      type: 'urn:bullseye:problem:sign-in-refused',
+      title: 'The current password is wrong',
+      status: 422,
+    }),
+    { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+  );
+const CHANGED = 'Your password was changed';
+const NOT_CHANGED = 'Your password was not changed';
+
+test.each(['Cancel', 'Close'])(
+  'a password change that goes through after %s says so on the page, until it is dismissed',
+  async (button) => {
+    const { user, dialog, answer } = await sendOwnPassword();
+    await user.click(within(dialog).getByRole('button', { name: button }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
+
+    const menu = screen.getByRole('button', { name: /Signed in as/ });
+    menu.blur();
+    await answer(changed());
+    expect(screen.getByText(CHANGED)).toBeVisible();
+    expect(screen.getAllByText(/password.*changed/i)).toHaveLength(1);
+    // The person is at something else by now.
+    expect(menu).not.toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
+  },
+);
+
+test('a password change that is refused after Cancel says so, and why', async () => {
+  const { user, dialog, answer } = await sendOwnPassword();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await answer(refused());
+  expect(screen.getByText(NOT_CHANGED)).toBeVisible();
+  expect(screen.getByText('The current password is wrong.')).toBeVisible();
+
+  // Changing it again answers the message.
+  await user.click(screen.getByRole('button', { name: /Signed in as/ }));
+  await user.click(screen.getByRole('menuitem', { name: 'Change password' }));
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test('a password change with no answer after Cancel does not claim that nothing was changed', async () => {
+  const { user, dialog, answer } = await sendOwnPassword();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await answer(new TypeError('Failed to fetch'));
+  expect(screen.getByText('Your password may have been changed')).toBeVisible();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test('a password change answered in its dialog is said there alone', async () => {
+  const { user, dialog, answer } = await sendOwnPassword();
+  const send = within(dialog).getByRole('button', { name: 'Change password' });
+  // Busy, not off: it keeps the focus while it waits.
+  expect(send).toBeEnabled();
+  expect(send).toHaveAttribute('aria-busy', 'true');
+  await answer(refused());
+  expect(within(dialog).getByText('The current password is wrong.')).toBeVisible();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+
+  await user.type(within(dialog).getByLabelText('Current password'), 'an-old-password-1');
+  await user.type(within(dialog).getByLabelText('New password'), 'a-new-password-1');
+  await user.type(within(dialog).getByLabelText('New password again'), 'a-new-password-1');
+  await user.click(send);
+  await answer(changed(), 1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
+});
+
+test('on a phone a late answer stands in the More sheet while it is open, and on the page after', async () => {
+  stubViewportWidth(390);
+  const { user, dialog, cancel, answer } = await sendOwnPassword(true);
+  await cancel(dialog);
+  const sheet = screen.getByRole('dialog', { name: 'More' });
+  await answer(refused());
+  // A status region is filled a moment after it is drawn.
+  expect(await within(sheet).findByText(new RegExp(NOT_CHANGED))).toBeVisible();
+
+  await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByText(NOT_CHANGED)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText(new RegExp(NOT_CHANGED))).not.toBeInTheDocument();
+});
+
+test('on a phone a late answer that comes after the More sheet is closed is said on the page', async () => {
+  stubViewportWidth(390);
+  const { user, dialog, cancel, answer } = await sendOwnPassword(true);
+  await cancel(dialog);
+  await user.click(
+    within(screen.getByRole('dialog', { name: 'More' })).getByRole('button', { name: 'Close' }),
+  );
+  await answer(refused());
+  expect(screen.getByText(NOT_CHANGED)).toBeVisible();
+});
+
+const broken = () => new Response('<html></html>', { status: 500 });
+
+test('a server error after Cancel does not claim that no answer came, and says how to find out', async () => {
+  const { dialog, cancel, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  await answer(broken());
+  expect(screen.getByText('Your password may have been changed')).toBeVisible();
+  expect(screen.queryByText(/No answer/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Open Change password again/)).toBeVisible();
+});
+
+test('after signing out nothing is said of the password change that was still on its way', async () => {
+  const { user, dialog, cancel, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  await user.click(screen.getByRole('button', { name: /Signed in as/ }));
+  await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+  await screen.findByRole('heading', { name: 'Sign in' });
+  await answer(changed());
+  expect(screen.queryByText(new RegExp(CHANGED))).not.toBeInTheDocument();
+});
+
+test('a change that goes through takes away the refusal of the attempt before it', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  const again = await openForm();
+  await answer(refused(), 0);
+  await send(again);
+  await answer(changed(), 1);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test('a refusal that comes after a later attempt went through says nothing', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  await send(await openForm());
+  await answer(changed(), 1);
+  await answer(refused(), 0);
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test.each([
+  [0, 1],
+  [1, 0],
+])(
+  'of two cancelled attempts, one that went through is what is said, whichever answers first (%i then %i)',
+  async (...order) => {
+    const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+    await cancel(dialog);
+    const again = await openForm();
+    await send(again);
+    await cancel(again);
+    // The first went through, so the second's old password is wrong.
+    for (const attempt of order) await answer(attempt === 0 ? changed() : refused(), attempt);
+    expect(screen.getByText(CHANGED)).toBeVisible();
+    expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+  },
+);
+
+test('an attempt whose end is not known is not denied by the refusal of the next one', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  await answer(broken(), 0);
+  const again = await openForm();
+  await send(again);
+  await cancel(again);
+  await answer(refused(), 1);
+  expect(screen.getByText('Your password may have been changed')).toBeVisible();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test('the refusal of an older attempt does not take the place of a newer one’s', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  const again = await openForm();
+  await send(again);
+  await cancel(again);
+  const tooShort = new Response(
+    JSON.stringify({
+      type: 'urn:bullseye:problem:validation',
+      title: 'Check the fields',
+      status: 400,
+      errors: [{ path: 'newPassword', message: 'The newer reason.' }],
+    }),
+    { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+  );
+  await answer(tooShort, 1);
+  await answer(refused(), 0);
+  expect(screen.getByText('The newer reason.')).toBeVisible();
+  expect(screen.queryByText('The current password is wrong.')).not.toBeInTheDocument();
+});
+
+test.each([true, false])(
+  'a change that goes through behind the open form is said once that closes, though the next attempt is refused (in the form: %s)',
+  async (inForm) => {
+    const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+    await cancel(dialog);
+    const again = await openForm();
+    await answer(changed(), 0);
+    await send(again);
+    if (inForm) await answer(refused(), 1);
+    await cancel(again);
+    if (!inForm) await answer(refused(), 1);
+    expect(screen.getByText(CHANGED)).toBeVisible();
+    expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+  },
+);
+
+test('a refusal behind the open form is not said once the next attempt ended with no clear answer', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  const again = await openForm();
+  await answer(refused(), 0);
+  await send(again);
+  await answer(broken(), 1);
+  await cancel(again);
+  expect(screen.getByText('Your password may have been changed')).toBeVisible();
+  expect(screen.queryByText(NOT_CHANGED)).not.toBeInTheDocument();
+});
+
+test('an attempt made after a change went through is judged by itself', async () => {
+  const { dialog, cancel, openForm, send, answer } = await sendOwnPassword();
+  await cancel(dialog);
+  await answer(changed(), 0);
+  const again = await openForm();
+  await send(again);
+  await cancel(again);
+  await answer(refused(), 1);
+  expect(screen.getByText(NOT_CHANGED)).toBeVisible();
 });
 
 test('a share address shows the public page without signing in, and so does an invite address', async () => {

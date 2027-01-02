@@ -64,7 +64,7 @@ function skippedByTab(target: HTMLElement, within: HTMLElement): boolean {
 }
 
 /** The open layers, innermost last: only the innermost one answers Escape and Tab. */
-const open: object[] = [];
+const open: { look: () => void }[] = [];
 /** How the page scrolled before the first of them opened: they may close in any order. */
 let scrolled = '';
 
@@ -76,6 +76,7 @@ export interface FocusTrapOptions {
    * else the first focusable element that is not marked `data-trap-skip` (a close button);
    * `container`: the container itself. When the layer's content changes (a dialog's next step) and
    * the focused element went with it (the focus fell to `<body>`), the focus moves in again the same way.
+   * A focused control that is only switched off leaves it to the container, and has it again once it is on.
    */
   initialFocus?: 'content' | 'container';
 }
@@ -106,7 +107,7 @@ export function useFocusTrap(
     const previous = document.activeElement;
     const element = container.current;
     if (!element) return;
-    const self = {};
+    const self: (typeof open)[number] = { look: () => undefined };
     open.push(self);
 
     // `inert` takes the page behind out of the Tab order, the pointer's reach and the
@@ -130,7 +131,6 @@ export function useFocusTrap(
     const focusIn = () => {
       (startOn.current === 'container' ? element : (firstFocus(element) ?? element)).focus();
     };
-    focusIn();
 
     // Where a focus that has left a control is going. The browser leaves the old control, then runs
     // what that changed (an (i) tip closes), and only then focuses the new one: in between the
@@ -140,19 +140,51 @@ export function useFocusTrap(
     const onFocusOut = (event: globalThis.FocusEvent) => {
       goingTo = event.relatedTarget;
     };
-    const onFocusIn = () => {
+    // The control that had the focus last, and the same one while the layer holds the focus for it.
+    let last: HTMLElement | null = null;
+    let heldFor: HTMLElement | null = null;
+    // Whether the focus went to a layer over this one, and has not been back since.
+    let away = false;
+    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
       goingTo = null;
+      // A layer over this one has the focus: this one keeps its own control for when that layer goes.
+      away = open[open.length - 1] !== self;
+      if (away || target === element) return;
+      heldFor = null;
+      last = target instanceof HTMLElement && element.contains(target) ? target : null;
     };
     element.addEventListener('focusout', onFocusOut);
     document.addEventListener('focusin', onFocusIn);
+    // Heard by the listeners above: the control the layer opens on may be the one that is switched off.
+    focusIn();
 
     // A step that replaces the focused control (a dialog's next page) drops the focus to <body>: it
-    // comes back in, never left behind the dialog.
+    // comes back in, never left behind the dialog. A control that is switched off, often by its own
+    // press, loses it too, in some browsers at once and in others later: the layer itself holds it
+    // until the control is on again, as the next Enter would press whatever else had it.
     const bringBack = () => {
       if (open[open.length - 1] !== self) return;
-      // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
       const active = document.activeElement;
-      if (active !== null && active !== document.body) return;
+      const nowhere = active === null || active === document.body;
+      if (heldFor !== null && (nowhere || active === element)) {
+        const control = heldFor;
+        if (element.contains(control) && control.matches(':disabled')) {
+          if (nowhere) element.focus({ preventScroll: true });
+          return;
+        }
+        heldFor = null;
+        if (element.contains(control)) control.focus({ preventScroll: true });
+        else focusIn();
+        return;
+      }
+      // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
+      const off = active === last && last !== null && last.matches(':disabled');
+      if (!nowhere && !off) return;
+      if (last !== null && element.contains(last) && last.matches(':disabled')) {
+        heldFor = last;
+        element.focus({ preventScroll: true });
+        return;
+      }
       if (goingTo !== null) {
         // Looked at again once it has had the time to arrive.
         goingTo = null;
@@ -160,10 +192,21 @@ export function useFocusTrap(
         recheck = setTimeout(bringBack, 0);
         return;
       }
+      // The layer that was over this one is gone, and its opener was still off as it gave the focus back.
+      if (away && last !== null && element.contains(last) && isDrawn(last)) {
+        last.focus({ preventScroll: true });
+        if (document.activeElement === last) return;
+      }
       focusIn();
     };
+    self.look = bringBack;
     const watch = typeof MutationObserver === 'function' ? new MutationObserver(bringBack) : null;
-    watch?.observe(element, { childList: true, subtree: true });
+    watch?.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled'],
+    });
 
     function onKeyDown(event: KeyboardEvent) {
       if (!element || open[open.length - 1] !== self) return;
@@ -184,7 +227,10 @@ export function useFocusTrap(
         return;
       }
       const active = document.activeElement;
-      if (event.shiftKey && (active === firstStop || !element.contains(active))) {
+      if (
+        event.shiftKey &&
+        (active === firstStop || active === element || !element.contains(active))
+      ) {
         event.preventDefault();
         lastStop.focus();
       } else if (!event.shiftKey && (active === lastStop || !element.contains(active))) {
@@ -213,6 +259,11 @@ export function useFocusTrap(
       if (open.length === 0) document.body.style.overflow = scrolled;
       // After `inert` is gone: an inert element cannot take the focus.
       if (previous instanceof HTMLElement) previous.focus();
+      // The control that opened this layer may be off, and take no focus: then the layer under this one
+      // holds it, as soon as the page is as this change leaves it.
+      queueMicrotask(() => {
+        open[open.length - 1]?.look();
+      });
     };
     // The trap starts once, when the layer mounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps

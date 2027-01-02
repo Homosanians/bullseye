@@ -1,6 +1,5 @@
 import { FolderPlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
@@ -11,7 +10,7 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
 import { SavingFields } from '../../components/SavingFields';
 import { Select } from '../../components/Select';
-import { Toast, ToastRow } from '../../components/Toast';
+import { Toast, ToastCorner, ToastRow } from '../../components/Toast';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -317,9 +316,8 @@ export function AddedToast({
   added: { caseId: string; title: string } | null;
   onDismiss: () => void;
 }) {
-  return createPortal(
-    // Not a ToastRegion: that is role "status", and the page already has its one status region.
-    <div aria-live="polite" data-toasts="" className={addToCaseStyles.toastCorner}>
+  return (
+    <ToastCorner data-toasts="">
       {added && (
         <Toast title={`Added to ${added.title}`} dismissAfterMs={TOAST_MS} onDismiss={onDismiss}>
           <ToastRow done>
@@ -327,8 +325,7 @@ export function AddedToast({
           </ToastRow>
         </Toast>
       )}
-    </div>,
-    document.body,
+    </ToastCorner>
   );
 }
 

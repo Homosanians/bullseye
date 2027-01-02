@@ -3711,6 +3711,12 @@ a.cardStorage:hover {
   padding: 0 var(--space-2);
 }
 
+/* What became of a password change that was closed before its answer, under the account's rows. */
+.morePasswordAnswer {
+  padding: var(--space-2);
+  color: var(--color-text-primary);
+}
+
 /* Preferences' words take the row, so its chevron sits at the end. */
 .morePreferences {
   flex: 1;

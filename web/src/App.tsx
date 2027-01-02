@@ -43,6 +43,8 @@ import { isSearchShortcut, requestSearch } from './screens/settings/search/short
 import { MoreAccount } from './screens/MoreAccount';
 import { modulesOn, useModules } from './modules/useModules';
 import { ModulePage } from './modules/ModulePage';
+import { useOwnPassword, type OwnPassword } from './screens/ownPassword';
+import { LatePasswordToast } from './screens/LatePasswordAnswer';
 import { UserMenu } from './screens/UserMenu';
 
 /*
@@ -133,12 +135,14 @@ function ShellTopBar({
   userName,
   me,
   onSignOut,
+  ownPassword,
 }: {
   siteName: string;
   phone: boolean;
   userName: string;
   me: Me | null;
   onSignOut: () => void;
+  ownPassword: OwnPassword;
 }) {
   const slots = useTopBarSlotTargets();
   return (
@@ -146,7 +150,11 @@ function ShellTopBar({
       siteName={siteName}
       className={styles.topbar}
       // The account is the bar's far right end, after the screen's View options and Full screen.
-      account={!phone && <UserMenu userName={userName} me={me} onSignOut={onSignOut} />}
+      account={
+        !phone && (
+          <UserMenu userName={userName} me={me} onSignOut={onSignOut} ownPassword={ownPassword} />
+        )
+      }
       {...slots}
     >
       {/* Home or Away, before the health: a mode, never drawn as a status. */}
@@ -226,6 +234,7 @@ export function App({
   const title = showGallery ? 'Components' : refused ? 'Not found' : (shownArea?.label ?? '');
   const Screen = area?.screen;
   const main = useRef<HTMLElement>(null);
+  const ownPassword = useOwnPassword();
 
   useEffect(() => {
     document.title = `${title} – Bullseye`;
@@ -286,6 +295,7 @@ export function App({
             userName={session.userName ?? ''}
             me={me}
             onSignOut={onSignOut}
+            ownPassword={ownPassword}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
               updated: one calm word for every screen, and one live region that says it once. Else,
@@ -327,9 +337,17 @@ export function App({
               items={barItems}
               moreItems={moreItems}
               activeId={activeId}
-              more={<MoreAccount userName={session.userName ?? ''} me={me} onSignOut={onSignOut} />}
+              more={
+                <MoreAccount
+                  userName={session.userName ?? ''}
+                  me={me}
+                  onSignOut={onSignOut}
+                  ownPassword={ownPassword}
+                />
+              }
             />
           )}
+          <LatePasswordToast answer={ownPassword.late} onDismiss={ownPassword.forget} />
         </div>
       </TopBarSlotsProvider>
     </MeContext>

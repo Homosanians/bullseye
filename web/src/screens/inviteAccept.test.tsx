@@ -178,3 +178,22 @@ test('a reload of the invite page still finds the invite, though the address dro
     await screen.findByText('Welcome, Cleo. Choose a password for Bullseye.'),
   ).toBeInTheDocument();
 });
+
+test('Set password is busy while it is sent, and stays on, so it keeps the focus', async () => {
+  const box = createMockControlPlane(Date.now(), {});
+  window.location.hash = await inviteFor(box, 'Cleo');
+  const api = createApiClient({ fetch: box.fetch });
+  render(
+    <ApiContext value={{ ...api, acceptInvite: () => new Promise(() => undefined) }}>
+      <InviteAccept />
+    </ApiContext>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('Password'), 'a-made-up-secret-1');
+  await user.type(screen.getByLabelText('Password again'), 'a-made-up-secret-1');
+  const send = screen.getByRole('button', { name: 'Set password' });
+  await user.click(send);
+  expect(send).toBeEnabled();
+  expect(send).toHaveAttribute('aria-busy', 'true');
+  expect(send).toHaveFocus();
+});

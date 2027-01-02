@@ -10,6 +10,18 @@ Bullseye keeps two kinds of choices apart:
   menu at the top right (your name and role, then **Preferences**, **Change password** and
   **Sign out**). On a phone, open **More**: the same items sit under your name.
 
+**Change password** asks for your current password and the new one twice. Changing it signs you out
+everywhere else: this browser stays signed in, every other browser and phone asks for the new
+password. [Access tokens](./api.md#revoke) keep working. Once it is sent, closing the window does not stop
+it. What became of it then stands on the page until you dismiss it:
+
+- **Your password was changed.**
+- **Your password was not changed**, and why.
+- **Your password may have been changed.** The server gave no clear answer, for example because it
+  restarted. Open **Change password** again: if the old password is refused, the new one is in place.
+
+On a phone the same words stand in the **More** sheet while it is open.
+
 A user who is not an admin has no Settings in the menu. An old link to a Settings page opens
 Preferences for them.
 

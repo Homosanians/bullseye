@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useContext, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
@@ -117,8 +117,18 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   const root = useRef<HTMLElement>(null);
   /** The step's body: its choices and its buttons. */
   const body = useRef<HTMLDivElement>(null);
-  /** The step whose button had the focus last: a new step moves it on. */
+  /** The step the focus was placed for last: a new step moves it on. */
   const focused = useRef<string | null>(null);
+  /** The button pressed last: it shows the wait, and stays on, so that it keeps the focus. */
+  const [pressed, setPressed] = useState<string | null>(null);
+  const press = (name: string, run: () => void) => ({
+    waiting: pending && pressed === name,
+    disabled: pending && pressed !== name,
+    onClick: () => {
+      setPressed(name);
+      run();
+    },
+  });
   const key =
     phase.kind === 'choose' ||
     phase.kind === 'starting' ||
@@ -126,17 +136,23 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
     phase.kind === 'failed'
       ? phase.kind
       : `${phase.kind}:${phase.axis}${phase.kind === 'mark' && phase.at !== null ? ':marked' : ''}`;
-  // The focus goes to the button of each step as it comes, and back to it when it fell to the page (a button turned pending).
+  // The focus goes to the first button of each step as it comes. Never to Cancel, which the next Enter would press:
+  // a step with no other button that is on leaves the focus with the guide itself.
   useEffect(() => {
     const now = document.activeElement;
-    if (focused.current === key && now !== null && now !== document.body) return;
-    const button = body.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    if (button) {
-      button.focus();
-      focused.current = key;
-    } else {
-      root.current?.focus();
-    }
+    const nowhere =
+      now === null ||
+      now === document.body ||
+      now === root.current ||
+      (now.matches(':disabled') && root.current?.contains(now) === true);
+    if (focused.current === key && !nowhere) return;
+    const button = body.current?.querySelector<HTMLButtonElement>(
+      'button:not(:disabled, [data-cancel])',
+    );
+    focused.current = key;
+    // Who went to Cancel stays there while steps with nothing else to press go by.
+    if (!button && now?.matches('[data-cancel]')) return;
+    (button ?? root.current)?.focus();
   }, [key, pending]);
   return (
     <aside
@@ -155,6 +171,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
             type="button"
             className={styles.ptzPanelClose}
             aria-label="Cancel calibration"
+            data-cancel=""
             onClick={calibration.cancel}
           >
             <Icon icon={X} size="sm" />
@@ -170,18 +187,19 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
         {phase.kind === 'choose' && automatic && <MethodChoice calibration={calibration} />}
         <div className={styles.ptzPresetsActions}>
           {phase.kind === 'ready' && (
-            // eslint-disable-next-line bullseye/saving-fields -- The way is chosen before anything is sent.
-            <Button variant="primary" disabled={pending} onClick={calibration.turn}>
+            <Button variant="primary" {...press('turn', calibration.turn)}>
               Turn the camera
             </Button>
           )}
           {phase.kind === 'mark' && (
             <Button
               variant="primary"
-              disabled={pending || phase.at === null}
-              title={phase.at === null ? NO_POINT : undefined}
-              aria-describedby={phase.at === null ? noPoint : undefined}
-              onClick={calibration.turn}
+              {...press('turn', calibration.turn)}
+              {...(phase.at === null && {
+                disabled: true,
+                title: NO_POINT,
+                'aria-describedby': noPoint,
+              })}
             >
               {calibration.turnWay === null
                 ? 'Turn the camera'
@@ -190,21 +208,22 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
           )}
           {phase.kind === 'mark' && (
             <Button
-              disabled={pending || phase.at === null}
-              title={phase.at === null ? NO_POINT : undefined}
-              aria-describedby={phase.at === null ? noPoint : otherWayLine}
-              onClick={calibration.turnOther}
+              {...press('other', calibration.turnOther)}
+              {...(phase.at === null
+                ? { disabled: true, title: NO_POINT, 'aria-describedby': noPoint }
+                : { 'aria-describedby': otherWayLine })}
             >
               Turn the other way
             </Button>
           )}
           {phase.kind === 'mark' && calibration.canRetry && (
-            <Button disabled={pending} onClick={calibration.retry}>
-              Try automatic again
-            </Button>
+            <Button {...press('retry', calibration.retry)}>Try automatic again</Button>
           )}
           {phase.kind === 'find' && (
-            <Button disabled={pending || !calibration.canTurnLess} onClick={calibration.turnLess}>
+            <Button
+              {...press('less', calibration.turnLess)}
+              {...(!calibration.canTurnLess && { disabled: true })}
+            >
               I can’t find it
             </Button>
           )}
@@ -212,19 +231,16 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
             <>
               <Button
                 variant="primary"
-                disabled={pending}
                 aria-describedby={refineLine}
-                onClick={calibration.refine}
+                {...press('refine', calibration.refine)}
               >
                 Refine automatically
               </Button>
-              <Button disabled={pending} onClick={calibration.skip}>
-                Skip
-              </Button>
+              <Button {...press('skip', calibration.skip)}>Skip</Button>
             </>
           )}
           {phase.kind === 'failed' && phase.restart && (
-            <Button variant="primary" disabled={pending} onClick={calibration.restart}>
+            <Button variant="primary" {...press('restart', calibration.restart)}>
               Start again
             </Button>
           )}
@@ -236,7 +252,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
               <Button onClick={calibration.again}>Calibrate again</Button>
             </>
           ) : (
-            <Button onClick={calibration.cancel}>
+            <Button data-cancel="" onClick={calibration.cancel}>
               {phase.kind === 'failed' ? 'Close' : 'Cancel'}
             </Button>
           )}

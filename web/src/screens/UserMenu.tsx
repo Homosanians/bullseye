@@ -10,6 +10,7 @@ import { Status } from '../components/Status';
 import { navigate } from '../navigation';
 import { areaHref } from './areas';
 import { ChangePasswordDialog } from './ChangePassword';
+import type { OwnPassword } from './ownPassword';
 import { LEVEL_LABEL } from './settings/PermissionTree';
 import { useDismiss } from './useDismiss';
 
@@ -18,6 +19,8 @@ export interface UserMenuProps {
   /** Who is signed in: their role is said under their name. */
   me?: Me | null;
   onSignOut: () => void;
+  /** The changes of their own password, with the answer that came after the dialog was closed. */
+  ownPassword: OwnPassword;
 }
 
 /** A person's role, as the account menu says it under their name: Administrator, or their level. */
@@ -31,7 +34,7 @@ export function useRoleWords(me: Me | null | undefined): string | null {
  * The round avatar of the top bar: a menu with who is signed in (name and role), then Preferences,
  * Change password and Sign out.
  */
-export function UserMenu({ userName, me = null, onSignOut }: UserMenuProps) {
+export function UserMenu({ userName, me = null, onSignOut, ownPassword }: UserMenuProps) {
   const { t } = useTranslation('core');
   const role = useRoleWords(me);
   const [open, setOpen] = useState(false);
@@ -125,6 +128,7 @@ export function UserMenu({ userName, me = null, onSignOut }: UserMenuProps) {
           onClose={() => {
             setChanging(false);
           }}
+          ownPassword={ownPassword}
         />
       )}
       <Status className="sr-only">{changed ? 'Password changed.' : null}</Status>

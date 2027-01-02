@@ -1,19 +1,44 @@
 import { CircleCheck, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Toast.module.css';
 
+/** The one corner all toasts share, made when it is first needed: two at once stand one above the other. */
+let corner: HTMLElement | null = null;
+
+function toastCorner(): HTMLElement {
+  if (corner?.isConnected !== true) {
+    corner = document.createElement('div');
+    corner.className = styles.corner ?? '';
+    document.body.append(corner);
+  }
+  return corner;
+}
+
 /**
- * Where toasts appear. It is a polite live region and must be in the page before
- * the first toast: a screen reader announces a region whose content changes, and
- * often not one that appears already filled. Render it always, with or without a toast.
+ * Where a toast appears: the corner of the window, above the bottom bar on a phone, and in `<body>`, so
+ * that no panel cuts it off. A polite live region, which must be in the page before the first toast: a
+ * screen reader announces a region whose content changes, and often not one that appears already
+ * filled. Render it always, with or without a toast. It has no role: a page that has its own status
+ * region uses this one, any other `ToastRegion`.
  */
-export function ToastRegion({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div role="status" data-toasts="" className={className}>
+export function ToastCorner({ children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return createPortal(
+    <div aria-live="polite" {...rest}>
       {children}
-    </div>
+    </div>,
+    toastCorner(),
+  );
+}
+
+/** `ToastCorner` as the page's status region. */
+export function ToastRegion({ children }: { children: ReactNode }) {
+  return (
+    <ToastCorner role="status" data-toasts="">
+      {children}
+    </ToastCorner>
   );
 }
 
@@ -82,12 +107,14 @@ export interface ToastRowProps {
   icon?: LucideIcon;
   /** Ends the row with the green check circle. */
   done?: boolean;
+  /** Words that must be read to their end, such as a reason: they wrap, and are never cut. */
+  whole?: boolean;
   children: ReactNode;
 }
 
-export function ToastRow({ icon, done = false, children }: ToastRowProps) {
+export function ToastRow({ icon, done = false, whole = false, children }: ToastRowProps) {
   return (
-    <div className={styles.row}>
+    <div className={cx(styles.row, whole && styles.whole)}>
       {icon && <Icon icon={icon} className={styles.icon} />}
       <span className={styles.text}>{children}</span>
       {done && (

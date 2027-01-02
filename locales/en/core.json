@@ -2250,6 +2250,12 @@
     "changePassword": "Change password",
     "signOut": "Sign out"
   },
+  "ownPassword": {
+    "changed": "Your password was changed",
+    "notChanged": "Your password was not changed",
+    "unknown": "Your password may have been changed",
+    "unknownReason": "Bullseye could not say. Open Change password again: if the old password is refused, the new one is in place."
+  },
   "preferences": {
     "title": "Preferences",
     "account": "Account",
