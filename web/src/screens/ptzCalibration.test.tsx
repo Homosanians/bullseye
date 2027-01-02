@@ -1329,3 +1329,15 @@ test('by hand no step gives the focus to Cancel: the guide has it until the step
     expect(within(guide).getByRole('button', { name: 'I can’t find it' })).toHaveFocus();
   }, LATE);
 });
+
+test('a person who went to Cancel stays there while steps without a button of their own go by', async () => {
+  // Nothing matches after the turn: the camera turns back before the person is asked to click.
+  const { guide } = await renderCalibration(cameraFrames(() => noiseFrame(5)));
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  const cancel = within(guide).getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  const taken = vi.fn();
+  guide.addEventListener('focus', taken);
+  await within(guide).findByText(MARK, {}, LATE);
+  expect(taken).not.toHaveBeenCalled();
+});
