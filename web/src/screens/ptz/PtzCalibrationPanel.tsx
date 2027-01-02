@@ -117,7 +117,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   const root = useRef<HTMLElement>(null);
   /** The step's body: its choices and its buttons. */
   const body = useRef<HTMLDivElement>(null);
-  /** The step that gave its button the focus last: a new step moves it on. */
+  /** The step the focus was placed for last: a new step moves it on. */
   const focused = useRef<string | null>(null);
   /** The button pressed last: it shows the wait, and stays on, so that it keeps the focus. */
   const [pressed, setPressed] = useState<string | null>(null);
@@ -149,7 +149,9 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
     const button = body.current?.querySelector<HTMLButtonElement>(
       'button:not(:disabled, [data-cancel])',
     );
-    if (button) focused.current = key;
+    focused.current = key;
+    // Who went to Cancel stays there while steps with nothing else to press go by.
+    if (!button && now?.matches('[data-cancel]')) return;
     (button ?? root.current)?.focus();
   }, [key, pending]);
   return (
@@ -169,6 +171,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
             type="button"
             className={styles.ptzPanelClose}
             aria-label="Cancel calibration"
+            data-cancel=""
             onClick={calibration.cancel}
           >
             <Icon icon={X} size="sm" />
