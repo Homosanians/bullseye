@@ -552,9 +552,14 @@ public static class ControlApp
         // The filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
-        // The filter groups: the core's four, each module's from its manifest, and any registered beside them (an additive extension point).
-        builder.Services.AddSingleton(services => new FilterListGroups(
-            [.. services.GetRequiredService<ModuleRegistry>().FilterGroups, .. services.GetServices<FilterListGroup>()]));
+        // The filter groups: the core's four, each module's from its manifest, and any registered beside them (an additive extension point). Made anew
+        // each time they are asked for: a module a person adds has its group from then on.
+        builder.Services.AddTransient(services => new FilterListGroups(
+            [
+                .. services.GetRequiredService<ModuleRegistry>().FilterGroups,
+                .. services.GetRequiredService<Modules.Added.AddedModules>().FilterGroups,
+                .. services.GetServices<FilterListGroup>(),
+            ]));
         builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
@@ -1467,6 +1472,20 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>().Changed += modules.Tell;
             return modules;
         });
+        builder.Services.AddSingleton(services =>
+        {
+            // One that failed to load is a built-in module too: no added one takes its id.
+            ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+            return new Modules.Added.AddedModules(
+                services.GetRequiredService<Modules.Added.AddedModuleStore>(),
+                registry.All.Select(module => module.Id).Concat(registry.Failed.Select(module => module.Id)).ToHashSet(StringComparer.Ordinal),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory));
+        });
+        builder.Services.AddSingleton<Modules.Added.ModulePresence>();
+        builder.Services.AddSingleton<Modules.Added.ModuleStates>();
+        builder.Services.AddSingleton<Modules.Added.ModuleChannel>();
+        builder.Services.AddKeyedSingleton(Modules.Added.ModuleChannel.PingKey, Modules.Added.ModuleChannel.Ping);
         builder.Services.AddSingleton(services => new Tokens.RefusedRights(services.GetRequiredService<Tokens.AccessTokens>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Api.TokenGuard(services.GetRequiredService<TimeProvider>()));
 
@@ -1794,6 +1813,11 @@ public static class ControlApp
             DescribeApi(openApi);
             Integration.IntegrationDocument.Describe(openApi);
         });
+        builder.Services.AddOpenApi(Modules.Added.ModuleAddresses.DocumentName, openApi =>
+        {
+            DescribeApi(openApi);
+            Integration.IntegrationDocument.DescribePreview(openApi);
+        });
         builder.Services.ConfigureHttpJsonOptions(json =>
         {
             json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
@@ -1957,6 +1981,7 @@ public static class ControlApp
         ReplayApi.Map(api);
         I18nApi.Map(api);
         Integration.IntegrationApi.Map(app);
+        Modules.Added.ModuleAddresses.Map(app);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
@@ -2075,7 +2100,8 @@ public static class ControlApp
             app.Services.GetRequiredService<SignInService>();
 
             // Listens from now on: a key that ends with its maker is told and logged, though no module was asked for yet.
-            app.Services.GetRequiredService<Modules.Added.AddedModuleStore>();
+            // And the list of them hears of each change before anyone else does.
+            app.Services.GetRequiredService<Modules.Added.AddedModules>();
 
             // Existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());

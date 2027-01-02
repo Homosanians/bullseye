@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Modules.Added;
 using Bullseye.Control.Host.Tokens;
 
@@ -74,10 +75,12 @@ public static class ModuleRefusals
     /// What keeps the module from doing anything as things are now, whatever its rights: one of the reasons, or null. What holds for every module
     /// comes first, then what it waits for.
     /// </summary>
-    internal static string? StandingOf(ModuleCaller module, AddedModuleStore modules) =>
-        !modules.DeveloperMode ? DeveloperModeOff
-        : !module.Allowed ? NotAllowedYet
-        : !module.On ? Off
+    internal static string? StandingOf(ModuleCaller module, AddedModuleStore modules) => StandingOf(modules.DeveloperMode, module.Allowed, module.On);
+
+    internal static string? StandingOf(bool developerMode, bool isAllowed, bool isOn) =>
+        !developerMode ? DeveloperModeOff
+        : !isAllowed ? NotAllowedYet
+        : !isOn ? Off
         : null;
 
     /// <summary>The reasons of <see cref="StandingOf"/> in a sentence for who writes the module.</summary>

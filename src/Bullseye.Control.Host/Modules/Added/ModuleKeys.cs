@@ -3,12 +3,6 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Modules.Added;
 
-/// <summary>What is known of a module's key, which is stored as a hash alone.</summary>
-/// <param name="MakerId">The administrator who made it, and with whom it goes.</param>
-/// <param name="FirstUsed">When it was first used; null while it never was.</param>
-/// <param name="EndedWhy">One of <see cref="ModuleKeys"/>'s reasons; null while it has not ended.</param>
-public sealed record ModuleKeyFacts(string MakerId, string MakerName, DateTimeOffset MadeAt, DateTimeOffset? FirstUsed, string? EndedWhy);
-
 /// <summary>
 /// The keys of the added modules, in the rows of <c>added_modules</c>: one each, SHA-256 alone (<see cref="Tokens.TokenKey"/>). A key has no
 /// expiry, but one that no one has used within a day of being made has gone astray, and stops.

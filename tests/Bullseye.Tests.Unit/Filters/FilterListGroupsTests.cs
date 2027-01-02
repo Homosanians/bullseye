@@ -110,6 +110,16 @@ public sealed class FilterListGroupsTests
         Assert.Throws<InvalidOperationException>(() => new FilterListGroups([new FilterListGroup("blank", " ", 1)]));
     }
 
+    [Theory]
+    [InlineData("module:7")]
+    [InlineData("module:07")]
+    public void The_filter_of_an_added_module_that_is_not_known_is_never_Shared(string owner)
+    {
+        var filter = new Filter("f", "Door opened", null, FilterVisibility.Public, null, null, 1, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch) { Module = owner };
+
+        Assert.Equal(owner, new FilterListGroups([]).GroupOf(filter, "ann"));
+    }
+
     [Fact]
     public void The_core_names_no_module()
     {

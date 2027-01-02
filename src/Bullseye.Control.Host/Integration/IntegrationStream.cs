@@ -26,9 +26,6 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <summary>The most a stream is silent: a heartbeat is sent then, with the cursor as far as the journal was read.</summary>
     public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long a program may take over one message before it is let go as too slow.</summary>
-    public static readonly TimeSpan SendWithin = TimeSpan.FromSeconds(10);
-
     /// <summary>
     /// Closes the stream of an added module whose key is good and that may not read now: a person can change that at any time, so it is to ask
     /// again later. <see cref="VideoRelay.SessionEndedCode"/> says that the key is no good, which asking again does not mend.
@@ -53,71 +50,25 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
     /// <param name="aborted">Cancelled when the line is gone.</param>
     public async Task ServeAsync(WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken aborted, CancellationToken stopping)
     {
-        using var done = CancellationTokenSource.CreateLinkedTokenSource(aborted, stopping, watch.Ended);
-
-        // The program's side is read on a token of its own: cancelling a read aborts the socket, and the close must still go out. So the
-        // server's stop does not cancel it either: the program is told, and the reading ends with its answer or a moment later.
-        using var stopListening = CancellationTokenSource.CreateLinkedTokenSource(aborted);
-        Task listening = ListenAsync();
-        var pass = new Pass(this, socket, watch, start, boundary, done.Token, stopListening.Token);
-        bool failed = false;
-        try
-        {
-            await pass.RunAsync().ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is OperationCanceledException or WebSocketException || pass.TooSlow)
-        {
-            // Ended: the token, the host, the program, or a message it did not take in time.
-        }
-#pragma warning disable CA1031 // Whatever failed, the program is told that the stream is over and comes again with its cursor.
-        catch (Exception error)
-#pragma warning restore CA1031
-        {
-            // A line that is gone fails a send in other ways too, and that is no failure of ours.
-            failed = !done.IsCancellationRequested;
-            if (failed)
-            {
-                ControlLog.ProgramStreamFailed(_logger, error.GetType().Name);
-            }
-        }
-
-        (int code, string reason) = await EventsApi.CloseAsync(
+        (int code, string reason) = await ProgramLine.ServeAsync(
             socket,
-            pass.Sending,
-            listening,
-            stopListening,
+            line => new Pass(this, line, watch, start, boundary).RunAsync(),
+            () => watch.Reason is { } ended ? (ended is TokenWatch.Expired or TokenWatch.Revoked ? VideoRelay.SessionEndedCode : NotNowCode, ended) : null,
+            error => ControlLog.ProgramStreamFailed(_logger, error.GetType().Name),
             _time,
-            () => pass.TooSlow ? (EventsApi.TooSlowCode, "too slow")
-                : watch.Reason is { } ended ? (ended is TokenWatch.Expired or TokenWatch.Revoked ? VideoRelay.SessionEndedCode : NotNowCode, ended)
-                : stopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away")
-                : failed ? ((int)WebSocketCloseStatus.InternalServerError, "internal error")
-                : ((int)WebSocketCloseStatus.NormalClosure, string.Empty),
-            aborted).ConfigureAwait(false);
+            watch.Ended,
+            aborted,
+            stopping).ConfigureAwait(false);
         ControlLog.EventStreamEnded(_logger, reason.Length > 0 ? reason : "closed", code);
-
-        // However the reading ends, a line found dead included, there is nobody to send to any more.
-        async Task ListenAsync()
-        {
-            await EventsApi.ListenAsync(socket, done, stopListening.Token).ConfigureAwait(false);
-            await done.CancelAsync().ConfigureAwait(false);
-        }
     }
 
     /// <summary>One stream's way through the journal.</summary>
-    /// <param name="done">Cancelled when the stream is to end.</param>
-    /// <param name="cut">Cancelled when a send may be broken off: that aborts the socket, and the close must still go out.</param>
-    private sealed class Pass(IntegrationStream stream, WebSocket socket, IProgramWatch watch, EventCursor start, long boundary, CancellationToken done, CancellationToken cut)
+    private sealed class Pass(IntegrationStream stream, ProgramLine line, IProgramWatch watch, EventCursor start, long boundary)
     {
         private TaskCompletionSource _changed = NewSignal();
         private long _cursor = start.Change;
         private bool _live;
         private long _sentAt;
-
-        /// <summary>The last message, taken or not; null before the first.</summary>
-        public Task? Sending { get; private set; }
-
-        /// <summary>The program did not take a message within <see cref="SendWithin"/>.</summary>
-        public bool TooSlow { get; private set; }
 
         public async Task RunAsync()
         {
@@ -144,7 +95,7 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
                 try
                 {
                     TimeSpan left = Heartbeat - stream._time.GetElapsedTime(_sentAt);
-                    await changed.Task.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, stream._time, done).ConfigureAwait(false);
+                    await changed.Task.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, stream._time, line.Done).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {
@@ -193,12 +144,12 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
         /// </summary>
         private async Task<EventPage> NextPageAsync()
         {
-            using IDisposable? turn = !_live && _cursor < boundary ? await stream._reads.EnterCatchUpAsync(done).ConfigureAwait(false) : null;
+            using IDisposable? turn = !_live && _cursor < boundary ? await stream._reads.EnterCatchUpAsync(line.Done).ConfigureAwait(false) : null;
             _ = watch.Look();
 
             // Looked at for each page, not only by what is sent: a program that hung up, a token that is refused or a server that stops ends the
             // reading here.
-            done.ThrowIfCancellationRequested();
+            line.Done.ThrowIfCancellationRequested();
             return stream._store.ChangedAfter(_cursor, PageSize, live: true);
         }
 
@@ -213,22 +164,12 @@ internal sealed class IntegrationStream(EventStore store, EventSubjects subjects
 
         private async Task SendAsync(string type, long cursor, IntegrationEvent? told = null)
         {
-            done.ThrowIfCancellationRequested();
+            line.Done.ThrowIfCancellationRequested();
             _sentAt = stream._time.GetTimestamp();
             var message = new IntegrationMessage(
                 type, stream._time.GetUtcNow(), stream._cursors.Seal(start with { Change = cursor }), told, told is not null && !_live ? true : null);
 
-            // Neither the end of the stream nor the limit cancels the send: that would abort the socket, and the close must still go out.
-            Sending = socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, stream._json), WebSocketMessageType.Text, true, cut);
-            try
-            {
-                await Sending.WaitAsync(SendWithin, stream._time, done).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                TooSlow = true;
-                throw;
-            }
+            await line.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, stream._json)).ConfigureAwait(false);
         }
 
         private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);

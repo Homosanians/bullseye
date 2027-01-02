@@ -7,7 +7,7 @@ namespace Bullseye.Control.Host.Integration;
 /// <param name="Timeout">
 /// How long the answer may take. It is long, because a ping waits its turn behind every message on the way, and many programs answer it only
 /// when they have read that far: one that works on each event and reads on may well take half a minute. A program that has stopped reading is
-/// found sooner by <see cref="IntegrationStream.SendWithin"/>.
+/// found sooner by <see cref="ProgramLine.SendWithin"/>.
 /// </param>
 public sealed record StreamPing(TimeSpan Interval, TimeSpan Timeout)
 {

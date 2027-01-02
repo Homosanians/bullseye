@@ -70,7 +70,7 @@ internal sealed class StreamWaits(TimeProvider time, EventBus bus) : TimeProvide
         lock (_gate)
         {
             // A stream times two things: how long a message may be on its way, and its wait.
-            line.Wait = dueTime == IntegrationStream.SendWithin ? null : kept;
+            line.Wait = dueTime == ProgramLine.SendWithin ? null : kept;
         }
 
         return kept;

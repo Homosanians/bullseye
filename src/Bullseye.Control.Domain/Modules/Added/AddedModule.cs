@@ -1,7 +1,6 @@
 using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Domain.Modules.Added;
 
-namespace Bullseye.Control.Host.Modules.Added;
+namespace Bullseye.Control.Domain.Modules.Added;
 
 /// <summary>A module a person added: what it says of itself, and what they allowed it. Never its key, never the key's hash.</summary>
 /// <param name="Number">Its number, drawn at random so that it is never another module's (<see cref="ModuleSource"/>).</param>
@@ -88,6 +87,12 @@ public sealed record ModuleCaller(
     /// <summary>The module as access control decides on it. Whether it is allowed, on and live is asked before.</summary>
     public ModuleActor ToActor() => AddedModule.ActorOf(Source, Rights, Cameras);
 }
+
+/// <summary>What is known of a module's key, which is stored as a hash alone.</summary>
+/// <param name="MakerId">The administrator who made it, and with whom it goes.</param>
+/// <param name="FirstUsed">When it was first used; null while it never was.</param>
+/// <param name="EndedWhy">Why it ended, in one word; null while it has not.</param>
+public sealed record ModuleKeyFacts(string MakerId, string MakerName, DateTimeOffset MadeAt, DateTimeOffset? FirstUsed, string? EndedWhy);
 
 public enum ModuleStage
 {
