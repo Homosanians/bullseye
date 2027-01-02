@@ -9,6 +9,11 @@
   max-width: calc(100vw - 2 * var(--space-4));
 }
 
+/* A region with no toast takes no gap of the column. */
+.corner > :empty {
+  position: absolute;
+}
+
 /*
  * The toast's width and its two row heights have no token; the literals are the
  * measured values (360, 40 and 44 px).

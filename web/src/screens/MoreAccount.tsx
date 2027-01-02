@@ -55,7 +55,6 @@ export function MoreAccount({ userName, me = null, onSignOut, ownPassword }: Mor
         className={styles.moreSignOut}
         onClick={() => {
           setChanged(false);
-          ownPassword.forget();
           setChanging(true);
         }}
       >

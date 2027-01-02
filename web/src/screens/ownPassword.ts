@@ -1,60 +1,121 @@
 import { useMemo, useRef, useState } from 'react';
 
-/** What became of a password change whose form was closed before the answer. */
+/** What became of a change of the signed-in user's own password. `unknown`: no answer, or none that says what it did. */
 export type LatePasswordAnswer =
   { kind: 'changed' } | { kind: 'notChanged'; reason: string | null } | { kind: 'unknown' };
 
+export type End = 'changed' | 'refused' | 'unknown';
+
 /**
- * The changes of the signed-in user's own password that this page sent, and what is still to be said
- * of them. Cancel does not stop one, so several can be on their way at once and answer in any order.
+ * One change that was sent, kept until all it can say has been said. Cancel does not stop one, so several
+ * can be on their way at once and be answered in any order.
  */
+export interface Attempt {
+  id: number;
+  /** `null` while it is not answered. */
+  answer: LatePasswordAnswer | null;
+  /** Its end is unknown, and the person has been told so. */
+  said?: true;
+  /** It was on its way as a success was said: only a success of its own is still news. */
+  overtaken?: true;
+}
+
+type Attempts = readonly Attempt[];
+
+/**
+ * The one message of the page, always worked out from the attempts, never kept. Nothing while the form
+ * is open: the page is behind it, and what came meanwhile is said once it closes. A success wins over
+ * all else. "Not changed" is said only when no attempt can still have changed it.
+ */
+export function messageOf(attempts: Attempts, formOpen: boolean): LatePasswordAnswer | null {
+  if (formOpen) return null;
+  const answers = attempts.map((one) => one.answer);
+  const changed = answers.find((answer) => answer?.kind === 'changed');
+  if (changed) return changed;
+  const news = attempts.some((one) => one.answer !== null && one.said !== true);
+  if (!news) return null;
+  if (answers.some((answer) => answer === null || answer.kind === 'unknown')) {
+    return { kind: 'unknown' };
+  }
+  return answers.at(-1) ?? null;
+}
+
+export function sent(attempts: Attempts, id: number): Attempts {
+  return [...attempts, { id, answer: null }];
+}
+
+/** A success was said: what had ended is settled by it, and so is a refusal still to come. */
+function settled(attempts: Attempts): Attempts {
+  return attempts
+    .filter((one) => one.answer === null)
+    .map((one): Attempt => ({ ...one, overtaken: true }));
+}
+
+/** An attempt is answered; `inForm`: the form it was sent from is still open, and shows it. */
+export function answered(
+  attempts: Attempts,
+  id: number,
+  answer: LatePasswordAnswer,
+  inForm: boolean,
+): Attempts {
+  const attempt = attempts.find((one) => one.id === id);
+  if (attempt === undefined) return attempts;
+  const others = attempts.filter((one) => one !== attempt);
+  if (answer.kind === 'changed' && inForm) return settled(others);
+  if (answer.kind !== 'changed' && attempt.overtaken) return others;
+  if (answer.kind === 'notChanged' && inForm) return others;
+  return attempts.map((one) => (one === attempt ? { ...one, answer } : one));
+}
+
+/**
+ * The message is dismissed, or the form is opened again: what it said is settled. An unknown end stays
+ * one, so that the next refusal is not taken for "not changed".
+ */
+export function forgotten(attempts: Attempts): Attempts {
+  if (attempts.some((one) => one.answer?.kind === 'changed')) return settled(attempts);
+  return attempts
+    .filter((one) => one.answer?.kind !== 'notChanged')
+    .map((one): Attempt => (one.answer === null ? one : { ...one, said: true }));
+}
+
+/** The changes of their own password this page sent, for the form that sends them and the page that says what came of them. */
 export interface OwnPassword {
-  /** What the page says, until it is dismissed or the form is opened again. */
+  /** What the page says now. */
   late: LatePasswordAnswer | null;
   forget: () => void;
-  /** An attempt is sent. Call what it returns with its answer, and whether its form was closed by then. */
-  sent: () => (answer: LatePasswordAnswer, closed: boolean) => void;
+  /** The form is on the screen. Call what it returns once it is gone. */
+  formOpened: () => () => void;
+  /** An attempt is sent. Call what it returns with its answer, and whether its form is still open. */
+  send: () => (answer: LatePasswordAnswer, inForm: boolean) => void;
 }
 
 export function useOwnPassword(): OwnPassword {
-  const [late, setLate] = useState<LatePasswordAnswer | null>(null);
-  const attempts = useRef({
-    /** How many were sent: each one's number. */
-    sent: 0,
-    /** The last one sent before a change was known to have gone through: what those before it answer is settled by that. */
-    settled: 0,
-    /** The newest one that was refused. */
-    refused: 0,
-    /** One ended with no answer that says what it did, and none has gone through since. */
-    unsure: false,
-  });
-  return useMemo(
+  const [attempts, setAttempts] = useState<Attempts>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const lastId = useRef(0);
+  // The same functions for good: the form's effect runs once for each form.
+  const acts = useMemo(
     () => ({
-      late,
       forget: () => {
-        setLate(null);
+        setAttempts(forgotten);
       },
-      sent: () => {
-        const all = attempts.current;
-        all.sent += 1;
-        const mine = all.sent;
-        return (answer, closed) => {
-          if (mine <= all.settled) return;
-          if (answer.kind === 'changed') {
-            all.settled = all.sent;
-            all.unsure = false;
-            setLate(closed ? answer : null);
-          } else if (answer.kind === 'unknown' || all.unsure) {
-            // A refusal may be for the very reason that the unsure one went through.
-            all.unsure = true;
-            if (closed) setLate({ kind: 'unknown' });
-          } else if (mine > all.refused) {
-            all.refused = mine;
-            setLate(closed ? answer : null);
-          }
+      formOpened: () => {
+        setAttempts(forgotten);
+        setFormOpen(true);
+        return () => {
+          setFormOpen(false);
+        };
+      },
+      send: () => {
+        lastId.current += 1;
+        const id = lastId.current;
+        setAttempts((was) => sent(was, id));
+        return (answer: LatePasswordAnswer, inForm: boolean) => {
+          setAttempts((was) => answered(was, id, answer, inForm));
         };
       },
     }),
-    [late],
+    [],
   );
+  return { late: messageOf(attempts, formOpen), ...acts };
 }

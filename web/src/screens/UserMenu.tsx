@@ -98,7 +98,6 @@ export function UserMenu({ userName, me = null, onSignOut, ownPassword }: UserMe
             onClick={() => {
               setOpen(false);
               setChanged(false);
-              ownPassword.forget();
               setChanging(true);
             }}
           >

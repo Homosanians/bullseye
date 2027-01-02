@@ -961,7 +961,12 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
       onSignOut={() => {
         signedOut += 1;
       }}
-      ownPassword={{ late: null, forget: () => undefined, sent: () => () => undefined }}
+      ownPassword={{
+        late: null,
+        forget: () => undefined,
+        formOpened: () => () => undefined,
+        send: () => () => undefined,
+      }}
     />,
   );
 
@@ -1124,7 +1129,12 @@ test('the account menu closes when the focus leaves it', async () => {
       <UserMenu
         userName="Admin"
         onSignOut={() => undefined}
-        ownPassword={{ late: null, forget: () => undefined, sent: () => () => undefined }}
+        ownPassword={{
+          late: null,
+          forget: () => undefined,
+          formOpened: () => () => undefined,
+          send: () => () => undefined,
+        }}
       />
       <button type="button">After</button>
     </>,

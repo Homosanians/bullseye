@@ -131,7 +131,12 @@ const FORMS: Form[] = [
       <ChangePasswordDialog
         onDone={nothing}
         onClose={nothing}
-        ownPassword={{ late: null, forget: nothing, sent: () => nothing }}
+        ownPassword={{
+          late: null,
+          forget: nothing,
+          formOpened: () => nothing,
+          send: () => nothing,
+        }}
       />
     ),
     fill: async (user) => {

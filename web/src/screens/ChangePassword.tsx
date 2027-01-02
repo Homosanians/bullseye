@@ -107,6 +107,9 @@ export function ChangePassword({
     };
   }, []);
 
+  const formOpened = ownPassword?.formOpened;
+  useEffect(() => formOpened?.(), [formOpened]);
+
   const closed = useRef(false);
   useEffect(() => {
     closed.current = false;
@@ -134,13 +137,13 @@ export function ChangePassword({
     if (again.current) again.current.value = '';
     setPending(true);
     setFailures({});
-    const answered = ownPassword?.sent();
+    const answered = ownPassword?.send();
     const done = () => {
-      answered?.({ kind: 'changed' }, closed.current);
+      answered?.({ kind: 'changed' }, !closed.current);
       if (!closed.current) onDone();
     };
     api.changePassword(old, typed).then(done, (error: unknown) => {
-      answered?.(answerOf(error), closed.current);
+      answered?.(answerOf(error), !closed.current);
       if (closed.current) return;
       setPending(false);
       const refused = failuresOf(error);
