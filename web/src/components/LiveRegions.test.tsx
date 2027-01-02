@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Status } from './Status';
-import { Toast, ToastRegion, ToastRow } from './Toast';
+import { Toast, ToastCorner, ToastRegion, ToastRow } from './Toast';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -162,4 +162,21 @@ test('error boundary: renders its children when nothing is wrong', () => {
   );
 
   expect(screen.getByText('Devices')).toBeInTheDocument();
+});
+
+test('two toasts at once stand in one corner, one above the other', () => {
+  render(
+    <>
+      <ToastCorner>
+        <Toast title="One" />
+      </ToastCorner>
+      <ToastRegion>
+        <Toast title="Two" />
+      </ToastRegion>
+    </>,
+  );
+  const corner = (words: string) =>
+    screen.getByText(words).closest('[aria-live], [role]')?.parentElement;
+  expect(corner('One')).not.toBe(document.body);
+  expect(corner('One')).toBe(corner('Two'));
 });
