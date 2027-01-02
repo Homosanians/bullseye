@@ -183,7 +183,7 @@ test('a hairline is --border-width: no border written as 1px', () => {
  */
 const TOUCH_KNOWN = [
   // A toast's row height: a layout height, not a target (Toast.module.css says so).
-  'components/Toast.module.css: height: 44px',
+  'components/Toast.module.css: min-height: 44px',
   // The click-to-move ring: a mark drawn where the picture was clicked; it takes no pointer.
   'screens/ptz/ptz.module.css: width: 44px',
   'screens/ptz/ptz.module.css: height: 44px',
