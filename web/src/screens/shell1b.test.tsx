@@ -470,7 +470,8 @@ test('on a phone a late answer stands in the More sheet while it is open, and on
   await cancel(dialog);
   const sheet = screen.getByRole('dialog', { name: 'More' });
   await answer(refused());
-  expect(within(sheet).getByText(new RegExp(NOT_CHANGED))).toBeVisible();
+  // A status region is filled a moment after it is drawn.
+  expect(await within(sheet).findByText(new RegExp(NOT_CHANGED))).toBeVisible();
 
   await user.click(within(sheet).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
