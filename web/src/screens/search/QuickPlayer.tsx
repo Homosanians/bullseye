@@ -206,14 +206,43 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   // The header's actions (the items either side, the download, the timeline) are the player's,
   // drawn into the frame's title bar: the frame stays while another item plays.
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
-  const { noun } = rest.neighbours;
+  const { noun, onPrevious, onNext, previousWords = '', nextWords = '' } = rest.neighbours;
   const actions = (
     <div
       ref={setHeader}
       className={styles.playerHeader}
       role="group"
       aria-label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} actions`}
-    />
+    >
+      {/* The frame's own, not the item's player's: a pressed arrow is still there, and has the focus, at the next item.
+          With nowhere to go it only says so: switched off it would lose the focus, and the player's keys with it. */}
+      <button
+        type="button"
+        className={styles.playerButton}
+        data-trap-skip=""
+        aria-disabled={onPrevious === null || undefined}
+        aria-label={`Previous ${noun}`}
+        title={`Previous ${noun}${previousWords} ([)`}
+        onClick={() => {
+          onPrevious?.();
+        }}
+      >
+        <Icon icon={ChevronLeft} />
+      </button>
+      <button
+        type="button"
+        className={styles.playerButton}
+        data-trap-skip=""
+        aria-disabled={onNext === null || undefined}
+        aria-label={`Next ${noun}`}
+        title={`Next ${noun}${nextWords} (])`}
+        onClick={() => {
+          onNext?.();
+        }}
+      >
+        <Icon icon={ChevronRight} />
+      </button>
+    </div>
   );
   const body = (
     <PlayerBody
@@ -681,7 +710,7 @@ function PlayerBody({
     });
   };
 
-  const { noun, onPrevious, onNext } = neighbours;
+  const { onPrevious, onNext } = neighbours;
   const onKeyDown = (keyEvent: KeyboardEvent) => {
     if (typing(keyEvent) || keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey) return;
     const target = keyEvent.target as HTMLElement;
@@ -921,32 +950,6 @@ function PlayerBody({
       {header !== null &&
         createPortal(
           <>
-            <button
-              type="button"
-              className={styles.playerButton}
-              data-trap-skip=""
-              disabled={onPrevious === null}
-              aria-label={`Previous ${noun}`}
-              title={`Previous ${noun}${neighbours.previousWords ?? ''} ([)`}
-              onClick={() => {
-                onPrevious?.();
-              }}
-            >
-              <Icon icon={ChevronLeft} />
-            </button>
-            <button
-              type="button"
-              className={styles.playerButton}
-              data-trap-skip=""
-              disabled={onNext === null}
-              aria-label={`Next ${noun}`}
-              title={`Next ${noun}${neighbours.nextWords ?? ''} (])`}
-              onClick={() => {
-                onNext?.();
-              }}
-            >
-              <Icon icon={ChevronRight} />
-            </button>
             {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
             <span className={styles.playerTip} title={downloadTitle}>
               <button

@@ -57,35 +57,13 @@ public static class JsonBody
         where T : class
     {
         ArgumentNullException.ThrowIfNull(context);
-        HttpRequest request = context.Request;
-        if (!request.HasJsonContentType())
-        {
-            return Refuse<T>(context, "body_not_json", StatusCodes.Status415UnsupportedMediaType, "The request body must be JSON");
-        }
-
-        if (request.ContentLength > maxBytes)
-        {
-            return Refuse<T>(context, "body_too_large", StatusCodes.Status413PayloadTooLarge, "The request body is too large");
-        }
-
         byte[] buffer = ArrayPool<byte>.Shared.Rent(maxBytes + 1);
         try
         {
-            int length = 0;
-            while (length <= maxBytes)
+            (int length, IResult? problem) = await FillAsync(context, buffer, maxBytes).ConfigureAwait(false);
+            if (problem is not null)
             {
-                int read = await request.Body.ReadAsync(buffer.AsMemory(length, maxBytes + 1 - length), context.RequestAborted).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                length += read;
-            }
-
-            if (length > maxBytes)
-            {
-                return Refuse<T>(context, "body_too_large", StatusCodes.Status413PayloadTooLarge, "The request body is too large");
+                return new Read<T>(null, problem);
             }
 
             options ??= AppOptions(context);
@@ -101,13 +79,53 @@ public static class JsonBody
             }
 
             return value is null
-                ? Refuse<T>(context, "body_unreadable", StatusCodes.Status400BadRequest, "The request body is not what this route takes")
+                ? new Read<T>(null, Refuse(context, "body_unreadable", StatusCodes.Status400BadRequest, "The request body is not what this route takes"))
                 : new Read<T>(value, null);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
+    }
+
+    /// <summary>The body as it came, for a route that reads the JSON itself and says more of what is wrong with it; held to its type and limit as in <see cref="ReadAsync{T}"/>.</summary>
+    public static async Task<Read<byte[]>> ReadBytesAsync(HttpContext context, int maxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(maxBytes + 1);
+        try
+        {
+            (int length, IResult? problem) = await FillAsync(context, buffer, maxBytes).ConfigureAwait(false);
+            return problem is null ? new Read<byte[]>(buffer[..length], null) : new Read<byte[]>(null, problem);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
+    /// <summary>Reads the body into <paramref name="buffer"/>, which has room for one byte more than the limit: how long it is, or the problem.</summary>
+    private static async Task<(int Length, IResult? Problem)> FillAsync(HttpContext context, byte[] buffer, int maxBytes)
+    {
+        HttpRequest request = context.Request;
+        if (!request.HasJsonContentType())
+        {
+            return (0, Refuse(context, "body_not_json", StatusCodes.Status415UnsupportedMediaType, "The request body must be JSON"));
+        }
+
+        int length = 0;
+        while (!(request.ContentLength > maxBytes) && length <= maxBytes)
+        {
+            int read = await request.Body.ReadAsync(buffer.AsMemory(length, maxBytes + 1 - length), context.RequestAborted).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return (length, null);
+            }
+
+            length += read;
+        }
+
+        return (0, Refuse(context, "body_too_large", StatusCodes.Status413PayloadTooLarge, "The request body is too large"));
     }
 
     /// <summary>The app's JSON options, which a route's own options start from.</summary>
@@ -117,14 +135,17 @@ public static class JsonBody
         return context.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
     }
 
-    private static Read<T> Refuse<T>(HttpContext context, string reason, int status, string title)
-        where T : class
+    private static IResult Refuse(HttpContext context, string reason, int status, string title)
     {
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
         PathString path = context.Request.Path;
         IPAddress? source = ClientAddress.Of(context);
-        ControlLog.BodyRefused(logger, path, source, reason);
+        if (!context.LogRefusedBody(logger, path, reason))
+        {
+            ControlLog.BodyRefused(logger, path, source, reason);
+        }
+
         context.RequestServices.GetRequiredService<ApiMeasurements>().Refused(reason);
-        return new Read<T>(null, Problems.Of(status, Problems.Validation, title));
+        return Problems.Of(status, Problems.Validation, title);
     }
 }

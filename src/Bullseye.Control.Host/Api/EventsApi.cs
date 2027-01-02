@@ -101,6 +101,9 @@ public static class EventsApi
 
     private static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(2);
 
+    /// <summary>The most a close may take in all. The server waits <see cref="ControlApp.ShutdownTimeout"/> for everything when it stops, and no one on the other side is to use that up.</summary>
+    private static readonly TimeSpan CloseWithin = TimeSpan.FromSeconds(4);
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -414,18 +417,26 @@ public static class EventsApi
 
     /// <summary>
     /// Closes a stream that has ended, telling the other side why, and answers what it was told. <paramref name="why"/> is asked once the last
-    /// send is over, or was given up. The last send and the close have <see cref="CloseGrace"/> each to go out; then the socket is aborted.
+    /// send is over, or was given up. The last send, the close and its answer have <see cref="CloseGrace"/> each, and <see cref="CloseWithin"/>
+    /// together, whatever the other side does; then the socket is aborted.
     /// </summary>
     /// <param name="sending">The last send, which may still be going; null when nothing was sent.</param>
     /// <param name="listening"><see cref="ListenAsync"/>, until <paramref name="stopListening"/>.</param>
     internal static async Task<(int Code, string Reason)> CloseAsync(
         WebSocket socket, Task? sending, Task listening, CancellationTokenSource stopListening, TimeProvider time, Func<(int Code, string Reason)> why, CancellationToken aborted)
     {
+        long begun = time.GetTimestamp();
+        TimeSpan Left()
+        {
+            TimeSpan left = CloseWithin - time.GetElapsedTime(begun);
+            return left < TimeSpan.Zero ? TimeSpan.Zero : left < CloseGrace ? left : CloseGrace;
+        }
+
         // A send still going when the stream ended gets a moment to finish; a browser that does not read is let go.
         bool clear = true;
         if (sending is { IsCompleted: false })
         {
-            clear = await Task.WhenAny(sending, Task.Delay(CloseGrace, time, CancellationToken.None)).ConfigureAwait(false) == sending;
+            clear = await EndsWithinAsync(sending, Left(), time).ConfigureAwait(false);
         }
 
         if (sending is { IsCompleted: true })
@@ -451,7 +462,7 @@ public static class EventsApi
             try
             {
                 // The close needs room on the way as every message does, and the other side may have stopped reading just now.
-                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).WaitAsync(CloseGrace, time, CancellationToken.None).ConfigureAwait(false);
+                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).WaitAsync(Left(), time, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -464,10 +475,19 @@ public static class EventsApi
         }
 
         // The browser answers a close with its own; if it does not, the socket is given up after a moment.
-        await Task.WhenAny(listening, Task.Delay(CloseGrace, time, CancellationToken.None)).ConfigureAwait(false);
+        await EndsWithinAsync(listening, Left(), time).ConfigureAwait(false);
         await stopListening.CancelAsync().ConfigureAwait(false);
         await listening.ConfigureAwait(false);
         return (code, reason);
+    }
+
+    /// <summary>True when the task ended, well or not, within that time. It is not stopped, and its failure is not thrown.</summary>
+    private static async Task<bool> EndsWithinAsync(Task task, TimeSpan within, TimeProvider time)
+    {
+        using var ended = new CancellationTokenSource();
+        bool inTime = await Task.WhenAny(task, Task.Delay(within, time, ended.Token)).ConfigureAwait(false) == task;
+        await ended.CancelAsync().ConfigureAwait(false);
+        return inTime;
     }
 
     /// <summary>How often the event stream says <c>{"type":"heartbeat"}</c>: the page takes 45 s without a message for a dead socket.</summary>

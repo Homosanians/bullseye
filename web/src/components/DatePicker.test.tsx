@@ -282,6 +282,14 @@ function Host({ onPick }: { onPick: (day: string) => void }) {
   );
 }
 
+test('the popover itself can hold the focus, as every dialog does for a control that is off', async () => {
+  render(<Host onPick={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+  const popover = screen.getByRole('dialog');
+  popover.focus();
+  expect(popover).toHaveFocus();
+});
+
 test('the popover takes the focus to the day, keeps it inside, and gives it back on Escape', async () => {
   render(<Host onPick={vi.fn()} />);
   const opener = screen.getByRole('button', { name: 'Open' });

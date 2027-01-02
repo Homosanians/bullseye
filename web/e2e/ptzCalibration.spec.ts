@@ -118,3 +118,41 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
     /^0\.4[01]\d?$/,
   );
 });
+
+test('while a turn is sent a second Enter does not press Cancel, and a refused one gives its button the focus again', async ({
+  page,
+}) => {
+  const run = (name: '__holdSaves' | '__mockDown', on: boolean) =>
+    page.evaluate(
+      ([of, value]) => {
+        (window as unknown as Record<string, (on: boolean) => void>)[of]?.(value);
+      },
+      [name, on] as const,
+    );
+  await page.goto('./#/settings/cameras');
+  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
+  const camera = page.getByRole('dialog', { name: 'Yard' });
+  await camera.getByRole('tab', { name: 'Settings' }).click();
+  await camera.getByRole('button', { name: 'Calibrate click to move…' }).click();
+  const guide = page.getByRole('complementary', { name: 'Calibrate click to move' });
+  await expect.poll(async () => callsOf(await sent(page))).toEqual(['POST calibration/start']);
+  await expect(guide).toContainText('Click something easy to recognise in the picture.');
+  await page.mouse.click(700, 420);
+
+  const turn = guide.getByRole('button', { name: /^Turn the camera (left|right)$/ });
+  await expect(turn).toBeEnabled();
+  await run('__holdSaves', true);
+  await turn.focus();
+  await page.keyboard.press('Enter');
+  // It waits, shows so, and keeps the focus.
+  await expect(turn).toHaveAttribute('aria-busy', 'true');
+  await expect(turn).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(guide).toBeVisible();
+
+  await run('__mockDown', true);
+  await run('__holdSaves', false);
+  await expect(turn).not.toHaveAttribute('aria-busy');
+  await expect(turn).toBeFocused();
+  await run('__mockDown', false);
+});

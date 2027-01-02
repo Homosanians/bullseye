@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Modules.Added;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules.Added;
@@ -68,6 +69,34 @@ public static class TokenGate
             : new ModuleEventsWatch(services.GetRequiredService<AddedModuleStore>(), accounts, who.Key, time);
     }
 
+    /// <summary>A watch over the key the request's module sent, for as long as its channel is open.</summary>
+    internal static ModuleWatch WatchModule(this HttpContext context)
+    {
+        LetInProgram who = Who(context);
+        IServiceProvider services = context.RequestServices;
+        return new ModuleWatch(
+            services.GetRequiredService<AddedModuleStore>(), services.GetRequiredService<AccountStore>(), who.Program.Module!.Number, who.Key, services.GetRequiredService<TimeProvider>());
+    }
+
+    /// <summary>
+    /// Logs that the body of an added module's request was refused, one line a minute for each <paramref name="reason"/>: its key alone lets it
+    /// send as many as its budget has. False when the request is no module's, and nothing was logged.
+    /// </summary>
+    internal static bool LogRefusedBody(this HttpContext context, ILogger logger, string path, string reason)
+    {
+        if (context.Program() is not { Module: not null } program)
+        {
+            return false;
+        }
+
+        if (Guard(context).FirstInWindow("body " + reason, program.Id, out int leftOut))
+        {
+            ControlLog.ModuleBodyRefused(logger, program.Id, path, reason, leftOut);
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Marks a route of the app a token may call as well. Whether one may is decided by <see cref="Access.RequireAccess"/>: on a route without
     /// it, or with an action no token may do, no token is taken after all.
@@ -112,12 +141,12 @@ public static class TokenGate
             throw new ArgumentException("No module may do this, so the route would let nobody in.", nameof(action));
         }
 
-        return route
+        route
             .WithMetadata(new ModuleRouteMetadata(action, always))
             .AddEndpointFilter(async (context, next) =>
                 ModuleRefusal(context.HttpContext, Who(context.HttpContext).Program.Module!, action, always) ?? await next(context).ConfigureAwait(false))
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        return always && action is null ? route : route.ProducesProblem(StatusCodes.Status403Forbidden);
     }
 
     /// <summary>
@@ -258,12 +287,18 @@ public static class TokenGate
         // As the module is once its use is written, which may be later than it was found. One that was removed since has no key any more.
         if (modules.Use(found, key, now) is not { } module)
         {
-            return RefuseModule(context, found, "its key has ended", cameraId: null, RefusedModule("The key is not valid any more."));
+            return RefuseGone(context, found);
         }
 
         LetIn(context, new LetInProgram(ProgramCaller.Of(module), Principal.Of(module.ToActor()), key));
         return null;
     }
+
+    /// <summary>The answer to a module that was removed while its request was on its way.</summary>
+    internal static IResult RefuseGone(HttpContext context) => RefuseGone(context, Who(context).Program.Module!);
+
+    private static IResult RefuseGone(HttpContext context, ModuleCaller module) =>
+        RefuseModule(context, module, "its key has ended", cameraId: null, RefusedModule("The key is not valid any more."));
 
     /// <summary>
     /// Decides <paramref name="action"/> for the request's program: the answer that refuses it, or null when it may go on, which is then
@@ -559,26 +594,33 @@ public sealed class TokenGuard(TimeProvider time)
     public const int MaxSources = 10_000;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, long> _logged = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long At, int LeftOut)> _logged = new(StringComparer.Ordinal);
 
     /// <summary>Wrong keys, per source.</summary>
     public SignInThrottle Throttle { get; } = new(time);
 
     /// <summary>True for the first refusal of <paramref name="kind"/> for <paramref name="bucket"/>, a source or a token's id, in a window: the one to log.</summary>
-    public bool FirstInWindow(string kind, string bucket)
+    public bool FirstInWindow(string kind, string bucket) => FirstInWindow(kind, bucket, out _);
+
+    /// <inheritdoc cref="FirstInWindow(string, string)"/>
+    /// <param name="leftOut">How many were not logged since the last one that was, for the line to say.</param>
+    public bool FirstInWindow(string kind, string bucket, out int leftOut)
     {
         string key = kind + "|" + bucket;
         long now = time.GetTimestamp();
         lock (_gate)
         {
-            if (_logged.TryGetValue(key, out long at) && time.GetElapsedTime(at, now) < LogWindow)
+            bool isKnown = _logged.TryGetValue(key, out (long At, int LeftOut) last);
+            leftOut = last.LeftOut;
+            if (isKnown && time.GetElapsedTime(last.At, now) < LogWindow)
             {
+                _logged[key] = (last.At, ++leftOut);
                 return false;
             }
 
             if (_logged.Count >= MaxSources)
             {
-                foreach (string old in _logged.Where(entry => time.GetElapsedTime(entry.Value, now) >= LogWindow).Select(entry => entry.Key).ToList())
+                foreach (string old in _logged.Where(entry => time.GetElapsedTime(entry.Value.At, now) >= LogWindow).Select(entry => entry.Key).ToList())
                 {
                     _logged.Remove(old);
                 }
@@ -589,7 +631,7 @@ public sealed class TokenGuard(TimeProvider time)
                 }
             }
 
-            _logged[key] = now;
+            _logged[key] = (now, 0);
             return true;
         }
     }

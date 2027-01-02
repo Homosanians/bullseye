@@ -528,7 +528,7 @@ public sealed class StreamTests
         await socket.WaitingAsync();
         await clock.UntilAsync(time => time.ActiveTimers == 1);
 
-        clock.Advance(IntegrationStream.SendWithin - TimeSpan.FromMilliseconds(1));
+        clock.Advance(ProgramLine.SendWithin - TimeSpan.FromMilliseconds(1));
         Assert.Null(socket.CloseCode);
         clock.Advance(TimeSpan.FromMilliseconds(1));
 
@@ -608,7 +608,7 @@ public sealed class StreamTests
         var socket = new BlockingSocket(sends: 1);
         await using Served served = Serve(world, socket, last, last, TokenRights.Read, expires: world.Start.AddTicks(1));
         await socket.WaitingAsync();
-        while (await time.NextDelayAsync() != IntegrationStream.SendWithin)
+        while (await time.NextDelayAsync() != ProgramLine.SendWithin)
         {
         }
 
