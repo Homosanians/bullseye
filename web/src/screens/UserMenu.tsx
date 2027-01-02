@@ -9,7 +9,8 @@ import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
 import { navigate } from '../navigation';
 import { areaHref } from './areas';
-import { ChangePasswordDialog, type LatePasswordAnswer } from './ChangePassword';
+import { ChangePasswordDialog } from './ChangePassword';
+import type { OwnPassword } from './ownPassword';
 import { LEVEL_LABEL } from './settings/PermissionTree';
 import { useDismiss } from './useDismiss';
 
@@ -18,8 +19,8 @@ export interface UserMenuProps {
   /** Who is signed in: their role is said under their name. */
   me?: Me | null;
   onSignOut: () => void;
-  /** The answer to a password change that came after its dialog was closed; null once it is being changed again. */
-  onLatePassword: (answer: LatePasswordAnswer | null) => void;
+  /** The changes of their own password, with the answer that came after the dialog was closed. */
+  ownPassword: OwnPassword;
 }
 
 /** A person's role, as the account menu says it under their name: Administrator, or their level. */
@@ -33,7 +34,7 @@ export function useRoleWords(me: Me | null | undefined): string | null {
  * The round avatar of the top bar: a menu with who is signed in (name and role), then Preferences,
  * Change password and Sign out.
  */
-export function UserMenu({ userName, me = null, onSignOut, onLatePassword }: UserMenuProps) {
+export function UserMenu({ userName, me = null, onSignOut, ownPassword }: UserMenuProps) {
   const { t } = useTranslation('core');
   const role = useRoleWords(me);
   const [open, setOpen] = useState(false);
@@ -97,7 +98,7 @@ export function UserMenu({ userName, me = null, onSignOut, onLatePassword }: Use
             onClick={() => {
               setOpen(false);
               setChanged(false);
-              onLatePassword(null);
+              ownPassword.forget();
               setChanging(true);
             }}
           >
@@ -128,7 +129,7 @@ export function UserMenu({ userName, me = null, onSignOut, onLatePassword }: Use
           onClose={() => {
             setChanging(false);
           }}
-          onLateAnswer={onLatePassword}
+          ownPassword={ownPassword}
         />
       )}
       <Status className="sr-only">{changed ? 'Password changed.' : null}</Status>

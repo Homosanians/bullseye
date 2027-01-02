@@ -1008,7 +1008,7 @@ export function Devices({
         </ConfirmDialog>
       )}
 
-      <ToastRegion className={styles.toastCorner}>
+      <ToastRegion>
         {added && (
           <Toast
             title="Camera added"

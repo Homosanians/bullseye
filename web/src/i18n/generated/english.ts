@@ -2461,7 +2461,8 @@ export const english = {
       changed: 'Your password was changed',
       notChanged: 'Your password was not changed',
       unknown: 'Your password may have been changed',
-      unknownReason: 'No answer came. If the old password is refused, sign in with the new one.',
+      unknownReason:
+        'Bullseye could not say. Open Change password again: if the old password is refused, the new one is in place.',
     },
     preferences: {
       title: 'Preferences',

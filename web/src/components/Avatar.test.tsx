@@ -23,7 +23,7 @@ test("the top bar's account button shows the user's initials, as the Users table
     <UserMenu
       userName="homosanians"
       onSignOut={() => undefined}
-      onLatePassword={() => undefined}
+      ownPassword={{ late: null, forget: () => undefined, sent: () => () => undefined }}
     />,
   );
   const button = screen.getByRole('button', { name: 'Signed in as homosanians' });

@@ -1,5 +1,8 @@
 .corner {
   position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
   z-index: var(--z-toast);

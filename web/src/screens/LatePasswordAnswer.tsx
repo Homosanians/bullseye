@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Toast, ToastCorner, ToastRow } from '../components/Toast';
-import type { LatePasswordAnswer } from './ChangePassword';
+import type { LatePasswordAnswer } from './ownPassword';
 
 /** What a late answer says: what became of the password, and why or what to do. */
 export function latePasswordWords(

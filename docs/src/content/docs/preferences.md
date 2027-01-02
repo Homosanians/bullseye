@@ -12,9 +12,15 @@ Bullseye keeps two kinds of choices apart:
 
 **Change password** asks for your current password and the new one twice. Changing it signs you out
 everywhere else: this browser stays signed in, every other browser and phone asks for the new
-password. Once it is sent, closing the window does not stop it. If the answer comes after that,
-Bullseye says on the page whether your password was changed, and if not, why. The message stays until
-you dismiss it.
+password. [Access tokens](./api.md#revoke) keep working. Once it is sent, closing the window does not stop
+it. What became of it then stands on the page until you dismiss it:
+
+- **Your password was changed.**
+- **Your password was not changed**, and why.
+- **Your password may have been changed.** The server gave no clear answer, for example because it
+  restarted. Open **Change password** again: if the old password is refused, the new one is in place.
+
+On a phone the same words stand in the **More** sheet while it is open.
 
 A user who is not an admin has no Settings in the menu. An old link to a Settings page opens
 Preferences for them.

@@ -5,30 +5,40 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Toast.module.css';
 
-/**
- * Where toasts appear. It is a polite live region and must be in the page before
- * the first toast: a screen reader announces a region whose content changes, and
- * often not one that appears already filled. Render it always, with or without a toast.
- */
-export function ToastRegion({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div role="status" data-toasts="" className={className}>
-      {children}
-    </div>
-  );
+/** The one corner all toasts share, made when it is first needed: two at once stand one above the other. */
+let corner: HTMLElement | null = null;
+
+function toastCorner(): HTMLElement {
+  if (corner?.isConnected !== true) {
+    corner = document.createElement('div');
+    corner.className = styles.corner ?? '';
+    document.body.append(corner);
+  }
+  return corner;
 }
 
 /**
- * The corner of the window for a toast that belongs to no one page: above the bottom bar on a phone,
- * in `<body>`, so that no panel cuts it off. A polite region as `ToastRegion` is, always rendered, but
- * with no role: the page has its own status region.
+ * Where a toast appears: the corner of the window, above the bottom bar on a phone, and in `<body>`, so
+ * that no panel cuts it off. A polite live region, which must be in the page before the first toast: a
+ * screen reader announces a region whose content changes, and often not one that appears already
+ * filled. Render it always, with or without a toast. It has no role: a page that has its own status
+ * region uses this one, any other `ToastRegion`.
  */
 export function ToastCorner({ children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return createPortal(
-    <div aria-live="polite" {...rest} className={styles.corner}>
+    <div aria-live="polite" {...rest}>
       {children}
     </div>,
-    document.body,
+    toastCorner(),
+  );
+}
+
+/** `ToastCorner` as the page's status region. */
+export function ToastRegion({ children }: { children: ReactNode }) {
+  return (
+    <ToastCorner role="status" data-toasts="">
+      {children}
+    </ToastCorner>
   );
 }
 

@@ -12,6 +12,7 @@ import { SavingFields } from '../components/SavingFields';
 import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
+import type { LatePasswordAnswer, OwnPassword } from './ownPassword';
 import styles from './screens.module.css';
 import { UnprotectedNote } from './UnprotectedNote';
 
@@ -25,13 +26,9 @@ export interface ChangePasswordProps {
   onDone: () => void;
   /** Cancel; not offered (and not used) when `forced`. */
   onCancel?: () => void;
-  /** The answer, where it came after the form was closed: Cancel does not stop what was sent. */
-  onLateAnswer?: (answer: LatePasswordAnswer) => void;
+  /** Hears each answer, also one that comes after the form was closed: Cancel does not stop what was sent. */
+  ownPassword?: OwnPassword;
 }
-
-/** What became of a password change whose form was closed before the answer. */
-export type LatePasswordAnswer =
-  { kind: 'changed' } | { kind: 'notChanged'; reason: string | null } | { kind: 'unknown' };
 
 interface Failures {
   current?: string;
@@ -75,7 +72,7 @@ function failuresOf(error: unknown): Failures {
 }
 
 /** A refusal is the server's own word; without one (no answer, or a broken one) the change may have been made. */
-function lateAnswerOf(error: unknown): LatePasswordAnswer {
+function answerOf(error: unknown): LatePasswordAnswer {
   if (!(error instanceof ApiError) || error.status >= 500) return { kind: 'unknown' };
   const { current, next, general } = failuresOf(error);
   return { kind: 'notChanged', reason: current ?? next ?? general ?? null };
@@ -90,7 +87,7 @@ export function ChangePassword({
   forced = false,
   onDone,
   onCancel,
-  onLateAnswer,
+  ownPassword,
 }: ChangePasswordProps) {
   const api = useApi();
   const current = useRef<HTMLInputElement>(null);
@@ -137,15 +134,14 @@ export function ChangePassword({
     if (again.current) again.current.value = '';
     setPending(true);
     setFailures({});
+    const answered = ownPassword?.sent();
     const done = () => {
-      if (closed.current) onLateAnswer?.({ kind: 'changed' });
-      else onDone();
+      answered?.({ kind: 'changed' }, closed.current);
+      if (!closed.current) onDone();
     };
     api.changePassword(old, typed).then(done, (error: unknown) => {
-      if (closed.current) {
-        onLateAnswer?.(lateAnswerOf(error));
-        return;
-      }
+      answered?.(answerOf(error), closed.current);
+      if (closed.current) return;
       setPending(false);
       const refused = failuresOf(error);
       setFailures(refused);
@@ -215,15 +211,15 @@ export function ChangePassword({
 export function ChangePasswordDialog({
   onDone,
   onClose,
-  onLateAnswer,
+  ownPassword,
 }: {
   onDone: () => void;
   onClose: () => void;
-  onLateAnswer: (answer: LatePasswordAnswer) => void;
+  ownPassword: OwnPassword;
 }) {
   return (
     <Modal title="Change password" onClose={onClose}>
-      <ChangePassword onDone={onDone} onCancel={onClose} onLateAnswer={onLateAnswer} />
+      <ChangePassword onDone={onDone} onCancel={onClose} ownPassword={ownPassword} />
     </Modal>
   );
 }

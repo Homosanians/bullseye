@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
@@ -44,9 +43,9 @@ import { isSearchShortcut, requestSearch } from './screens/settings/search/short
 import { MoreAccount } from './screens/MoreAccount';
 import { modulesOn, useModules } from './modules/useModules';
 import { ModulePage } from './modules/ModulePage';
-import type { LatePasswordAnswer } from './screens/ChangePassword';
+import { useOwnPassword, type OwnPassword } from './screens/ownPassword';
 import { LatePasswordToast } from './screens/LatePasswordAnswer';
-import { UserMenu, type UserMenuProps } from './screens/UserMenu';
+import { UserMenu } from './screens/UserMenu';
 
 /*
  * The component gallery is a development page. Only a build made with VITE_GALLERY=1
@@ -136,14 +135,14 @@ function ShellTopBar({
   userName,
   me,
   onSignOut,
-  onLatePassword,
+  ownPassword,
 }: {
   siteName: string;
   phone: boolean;
   userName: string;
   me: Me | null;
   onSignOut: () => void;
-  onLatePassword: UserMenuProps['onLatePassword'];
+  ownPassword: OwnPassword;
 }) {
   const slots = useTopBarSlotTargets();
   return (
@@ -153,12 +152,7 @@ function ShellTopBar({
       // The account is the bar's far right end, after the screen's View options and Full screen.
       account={
         !phone && (
-          <UserMenu
-            userName={userName}
-            me={me}
-            onSignOut={onSignOut}
-            onLatePassword={onLatePassword}
-          />
+          <UserMenu userName={userName} me={me} onSignOut={onSignOut} ownPassword={ownPassword} />
         )
       }
       {...slots}
@@ -240,7 +234,7 @@ export function App({
   const title = showGallery ? 'Components' : refused ? 'Not found' : (shownArea?.label ?? '');
   const Screen = area?.screen;
   const main = useRef<HTMLElement>(null);
-  const [latePassword, setLatePassword] = useState<LatePasswordAnswer | null>(null);
+  const ownPassword = useOwnPassword();
 
   useEffect(() => {
     document.title = `${title} – Bullseye`;
@@ -301,7 +295,7 @@ export function App({
             userName={session.userName ?? ''}
             me={me}
             onSignOut={onSignOut}
-            onLatePassword={setLatePassword}
+            ownPassword={ownPassword}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
               updated: one calm word for every screen, and one live region that says it once. Else,
@@ -348,17 +342,12 @@ export function App({
                   userName={session.userName ?? ''}
                   me={me}
                   onSignOut={onSignOut}
-                  onLatePassword={setLatePassword}
+                  ownPassword={ownPassword}
                 />
               }
             />
           )}
-          <LatePasswordToast
-            answer={latePassword}
-            onDismiss={() => {
-              setLatePassword(null);
-            }}
-          />
+          <LatePasswordToast answer={ownPassword.late} onDismiss={ownPassword.forget} />
         </div>
       </TopBarSlotsProvider>
     </MeContext>
